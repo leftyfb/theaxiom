@@ -144,7 +144,7 @@ def start_download(manager, record, selected, *, update=False, edit_topics=False
             raise ValueError("Educational source is busy")
         job = manager.read(sid)
         if update:
-            if not job.get("installed") or job.get("candidate") or job.get("previous"):
+            if not job.get("installed") or job.get("candidate") or (job.get("previous") and not edit_topics):
                 raise ValueError("Resolve installed, staged or rollback content first")
             old = manager._selection(job["installed"])
             manager.validate_replacement(old, selected, edit_topics)

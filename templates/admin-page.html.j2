@@ -1279,9 +1279,9 @@
             for (const button of panel.querySelectorAll('[data-kolibri-action]')) {
               const action = button.dataset.kolibriAction;
               button.hidden = !({
-                topics: !!status.installed && !status.partial && !status.candidate && !status.previous, select: !status.installed && !status.partial, resume: status.partial && !active, update: !!status.installed && !status.candidate && !status.previous && !status.partial,
+                topics: !!status.installed && !status.partial && !status.candidate, select: !status.installed && !status.partial, resume: status.partial && !active, update: !!status.installed && !status.candidate && !status.previous && !status.partial,
                 publish: !!status.installed && !status.published, unpublish: status.published,
-                'publish-update': status.candidate, rollback: status.previous,
+                'publish-update': status.candidate, rollback: status.previous && !status.candidate && !status.partial,
                 'delete-staged': status.candidate || status.previous || status.partial_update, delete: (!!status.installed || status.partial) && !status.published, recover:status.recovery_pending
               })[action];
               button.disabled = active || !status.configured || (status.recovery_pending && action!=='recover');

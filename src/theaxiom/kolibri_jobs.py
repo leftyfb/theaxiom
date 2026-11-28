@@ -127,7 +127,7 @@ class Jobs:
             if update:
                 old = self._selection(job["installed"])
                 self.validate_replacement(old, selection, edit_topics)
-                if job.get("candidate") or job.get("previous"):
+                if job.get("candidate") or (job.get("previous") and not edit_topics):
                     raise ValueError("Resolve existing staged or rollback package first")
             elif job.get("installed"):
                 raise ValueError("Educational content already installed")
@@ -262,6 +262,9 @@ class Jobs:
         """Promote or roll back the selected artifact without replacing learner DBs."""
         with self._operation(sid):
             job = self.read(sid)
+            if rollback and (job.get("candidate") or job.get("partial")):
+                raise ValueError("Resolve the staged selection before rollback")
+            superseded = job.get("previous") if not rollback else None
             key = "previous" if rollback else "candidate"
             artifact = job.get(key)
             old = job.get("installed")
@@ -282,6 +285,11 @@ class Jobs:
                 self._write(sid, job)
                 self._acknowledge(acknowledge, published)
 
+            # Only a successful promotion supersedes the older rollback package.
+            if superseded and superseded["token"] not in (artifact["token"], old["token"]):
+                self.guard(0)
+                shutil.rmtree(self._package(sid, superseded))
+
     def delete(self, sid, *, staged=False):
         with self._operation(sid):
             job = self.read(sid)
@@ -291,6 +299,8 @@ class Jobs:
                 raise ValueError("Unpublish educational content before deleting")
             self.guard(0)
             fields = ("candidate", "previous") if staged else ("installed", "candidate", "previous")
+            if staged and (job.get("candidate") or job.get("partial")):
+                fields = ("candidate",)
             for field in fields:
                 artifact = job.get(field)
                 if artifact:

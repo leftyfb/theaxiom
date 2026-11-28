@@ -57,8 +57,20 @@ def test_native_job_lifecycle(tmp_path, monkeypatch):
     assert registry.acknowledged()["school"]["version"] == 1
     jobs.switch("school")
     assert registry.acknowledged()["school"]["version"] == 2
+    previous = jobs.read("school")["previous"]
+    before = jobs.read("school")["installed"]
+    for subject in ("c"*32, "d"*32):
+        jobs.download("school", selection(2, (subject,)), update=True, edit_topics=True)
+        assert jobs.read("school")["previous"] == previous
+        with pytest.raises(ValueError, match="staged selection"):
+            jobs.switch("school", rollback=True)
+        jobs.switch("school")
+        assert jobs.read("school")["previous"] == before
+        assert not jobs._package("school", previous).exists()
+        previous, before = before, jobs.read("school")["installed"]
     jobs.switch("school", rollback=True)
-    assert registry.acknowledged()["school"]["version"] == 1
+    assert jobs.read("school")["installed"] == previous
+    assert registry.acknowledged()["school"]["version"] == 2
     jobs.delete("school", staged=True)
     with pytest.raises(ValueError):
         jobs.delete("school")
