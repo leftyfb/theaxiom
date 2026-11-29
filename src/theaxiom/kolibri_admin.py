@@ -119,6 +119,7 @@ def status(manager, record):
         return {"configured": True, "error": "Installed channel does not match profile"}
     return {"configured": True, "active": sid in manager.active,
             "publication_phase": manager.publication_phase.get(sid),
+            "publication_progress": manager.publication_snapshot(sid),
             "recovery_pending": manager.registry.pending.exists(),
             "installed": selection, "published": bool(published),
             "reviewed": bool(job.get("reviewed")),
