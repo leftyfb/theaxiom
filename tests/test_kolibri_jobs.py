@@ -80,7 +80,7 @@ def test_native_job_lifecycle(tmp_path, monkeypatch):
     verified.clear()
     rechecked.clear()
     jobs.recover()
-    assert len(verified) == len(rechecked) == 1
+    assert len(verified) == 2 and not rechecked
     assert registry.acknowledged()["school"]["version"] == 1
     with pytest.raises(ValueError):
         jobs.download("school", selection(2, ("c"*32,)), update=True)
@@ -92,8 +92,8 @@ def test_native_job_lifecycle(tmp_path, monkeypatch):
     jobs.switch("school")
     assert len(verified) == 2
     assert len(rechecked) == 1
-    assert rechecked[0][:3] == verified[0]
-    assert [s["phase"] for s in samples] == ["Verifying staged package", "Verifying installed package"]
+    assert rechecked[0][:3] == verified[1]
+    assert [s["phase"] for s in samples] == ["Verifying installed package", "Verifying staged package"]
     assert all(s["bytes_read"] == s["total_bytes"] == 100 for s in samples)
     assert all(s["last_progress_age_seconds"] is not None for s in samples)
     assert jobs.publication_snapshot("school")["state"] == "completed"
@@ -113,7 +113,7 @@ def test_native_job_lifecycle(tmp_path, monkeypatch):
     rechecked.clear()
     jobs.switch("school", rollback=True)
     assert len(verified) == 2 and len(rechecked) == 1
-    assert rechecked[0][:3] == verified[0]
+    assert rechecked[0][:3] == verified[1]
     assert jobs.read("school")["installed"] == previous
     assert registry.acknowledged()["school"]["version"] == 2
     jobs.delete("school", staged=True)
