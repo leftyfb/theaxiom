@@ -1676,20 +1676,34 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
         elif self.path.split("?", 1)[0] == "/api/kolibri":
+            started = time.perf_counter()
+            timings = {}
             try:
                 params = parse_qs(urlsplit(self.path).query)
                 sid = params.get("source_id", [""])[0]
                 record = next(r for r in SOURCE_CATALOG.get()["sources"] if r["source_id"] == sid)
+                timings["catalog"] = time.perf_counter() - started
+                stage = time.perf_counter()
                 manager = kolibri_admin.configured()
+                timings["native_configuration"] = time.perf_counter() - stage
                 if manager is None:
                     raise ValueError("Optional native Kolibri service is not configured")
+                stage = time.perf_counter()
                 if params.get("parent"):
                     result = kolibri_admin.browse(manager, record, params["parent"][0])
                 else:
                     result = kolibri_admin.status(manager, record)
-                self._send_json(200, result)
+                timings["native_status"] = time.perf_counter() - stage
+                status = 200
             except (StopIteration, OSError, ValueError, sqlite3.Error):
-                self._send_json(409, {"error": "Native educational source unavailable"})
+                status, result = 409, {"error": "Native educational source unavailable"}
+            timings["total"] = time.perf_counter() - started
+            try:
+                self._send_json(status, result, timings=timings)
+            except (BrokenPipeError, ConnectionResetError):
+                return
+            finally:
+                _report_admin_timing("/api/kolibri", timings)
         elif self.path == "/api/publication":
             self._send_json(200, {item["source_id"]: state for item, state in self._pdf_publications()}
                             | {item["source_id"]: state for item, state in self._zim_publications()})
