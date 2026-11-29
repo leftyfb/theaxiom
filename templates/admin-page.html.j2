@@ -1299,6 +1299,13 @@
               details.push('Last byte progress '+duration(idle)+' ago');
               if (idle >= 30) details.push('No recent byte progress; may be stalled');
             } else if (p.phase_elapsed_seconds+age >= 30) details.push('No byte progress reported; may be stalled');
+          } else if (Number.isFinite(p.native_done) && Number.isFinite(p.native_total) && p.native_total > 0) {
+            publicationBar.value = 100*p.native_done/p.native_total;
+            details.unshift(publicationBar.value.toFixed(1)+'% · '+(p.phase === 'Copying selected resources' ? 'Native resource copying' : 'Native import work (includes annotation)'));
+            if (!stale && Number.isFinite(p.native_eta_seconds)) details.push(duration(p.native_eta_seconds)+' remaining (copy phase only)');
+            const idle = (p.last_progress_age_seconds ?? p.phase_elapsed_seconds)+age;
+            if (p.last_progress_age_seconds != null) details.push('Last measured progress '+duration(idle)+' ago');
+            if (idle >= 30) details.push('No recent measured progress');
           } else if (scanning) {
             publicationBar.value = 100*p.files_checked/p.total_files;
             details.unshift(publicationBar.value.toFixed(1)+'% · '+p.files_checked.toLocaleString()+' / '+p.total_files.toLocaleString()+' files checked');
@@ -1352,6 +1359,9 @@
           let label = transfer?.text || (preparing ? job.phase || 'Preparing operation' : '');
           if (transfer && job.phase && job.phase !== 'Downloading resources') {
             label = job.phase + (job.state === 'downloading' && transfer.transferPercent > 0 ? ' · '+transfer.progress : '');
+          }
+          if (active && Number.isFinite(job.reused_bytes) && Number.isFinite(job.network_bytes)) {
+            label += ' · Reused '+size(job.reused_bytes)+' · Network media '+size(job.network_bytes);
           }
           if (stale && (active || header.textContent)) label = (label || header.textContent) + ' · Status delayed; last available sample';
           header.textContent = label;
@@ -1474,7 +1484,16 @@
         panel.querySelector('[data-kolibri-plan]').addEventListener('click',async()=>{
           try {
             reviewed=await post('plan',{nodes:[...chosen],allow_full:allowFull});
-            estimate.textContent=bytes(reviewed.total_bytes)+' · '+reviewed.resources+' resources · '+reviewed.licenses.join(', ');
+            const delta = reviewed.net_change_bytes;
+            estimate.textContent = [
+              'Installed '+size(reviewed.installed_bytes),
+              'Selected '+size(reviewed.total_bytes),
+              'Net change '+(delta < 0 ? '−' : '+')+size(Math.abs(delta)),
+              'Potential reuse '+size(reviewed.reusable_bytes),
+              'Estimated download '+size(reviewed.network_estimate_bytes),
+              'Additional staging (independent copy) '+size(reviewed.staging_bytes),
+              reviewed.resources+' resources', reviewed.licenses.join(', ')
+            ].join(' · ');
             download.hidden=reviewed.missing_license_count!==0;
             save.hidden=updating || reviewed.missing_license_count!==0;
             if (reviewed.missing_license_count) feedback.textContent='Selection contains resources without license metadata.';

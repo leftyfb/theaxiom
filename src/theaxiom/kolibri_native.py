@@ -162,8 +162,75 @@ def _manifest(selection, metadata_size, records):
             "files": records}
 
 
+def reusable_records(root, manifest_sha256):
+    """Read only the trusted prior manifest; reuse is an estimate until copied and hashed."""
+    if not root or not isinstance(manifest_sha256, str) or not SHA256.fullmatch(manifest_sha256):
+        return {}
+    root = Path(root)
+    try:
+        if root.is_symlink() or not root.is_dir():
+            return {}
+        path = root / MANIFEST
+        if not 0 < _regular(path) <= MAX_MANIFEST:
+            return {}
+        data = path.read_bytes()
+        if hashlib.sha256(data).hexdigest() != manifest_sha256:
+            return {}
+        manifest = json.loads(data)
+        return {record["path"]: record for record in manifest["files"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+def reusable_size(plan, records):
+    return sum(item.size for item in plan.files
+               if _matches_record(item, records.get(item.storage_path)))
+
+
+def _matches_record(item, record):
+    return (isinstance(record, dict) and record.get("size") == item.size
+            and record.get("md5") == item.checksum
+            and isinstance(record.get("sha256"), str) and SHA256.fullmatch(record["sha256"]))
+
+
+def _copy_reused(root, target, item, record, guard, stop):
+    """Independent copy: no cross-package hardlinks or shared mutable inodes on NFS."""
+    source = _file(root, item)
+    try:
+        for parent in (root, root/"content", root/"content"/"storage", source.parent.parent, source.parent):
+            if not stat.S_ISDIR(parent.lstat().st_mode):
+                return None
+        fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            before = os.fstat(stream.fileno())
+            if not stat.S_ISREG(before.st_mode) or before.st_size != item.size:
+                return None
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("xb") as output:
+                remaining = item.size
+                while remaining:
+                    if stop():
+                        raise pdf_transport.Cancelled()
+                    block = stream.read(min(CHUNK, remaining))
+                    if not block:
+                        break
+                    guard(len(block))
+                    output.write(block)
+                    remaining -= len(block)
+            if _identity(os.fstat(stream.fileno())) != _identity(before):
+                raise scope.ScopeError("Reusable file changed")
+        digest = _hash(target, item.size, md5=item.checksum)
+        if digest != record["sha256"]:
+            raise scope.ScopeError("Reusable file digest differs")
+        return digest
+    except (OSError, scope.ScopeError):
+        target.unlink(missing_ok=True)
+        return None
+
+
 def acquire(root, selection, *, progress=lambda n, total: None, guard=lambda n: None,
-            stop=lambda: False, resume=False, workers=8, phase=lambda label: None):
+            stop=lambda: False, resume=False, workers=8, phase=lambda label: None,
+            reuse=None, transfer=lambda reused, network: None):
     """Acquire the reviewed scope; only verified resources contribute to progress."""
     if type(workers) is not int or not 1 <= workers <= 8:
         raise ValueError("Invalid acquisition worker count")
@@ -209,12 +276,15 @@ def acquire(root, selection, *, progress=lambda n, total: None, guard=lambda n: 
         for name in files:
             if (Path(parent) / name).relative_to(root).as_posix() not in expected:
                 raise scope.ScopeError("Partial package contains unexpected files.")
-    phase("Checking existing partial files")
+    phase("Checking and reusing existing resources")
     lock = threading.Lock()
     stopped = threading.Event()
     done = 0
     records = {}
     remaining = []
+    reused = network = 0
+    reuse_root, reuse_digest = reuse or (None, None)
+    reuse_records = reusable_records(reuse_root, reuse_digest)
     for item in plan.files:
         if stop():
             raise pdf_transport.Cancelled()
@@ -228,6 +298,17 @@ def acquire(root, selection, *, progress=lambda n, total: None, guard=lambda n: 
             else:
                 records[item.storage_path] = _record(item, digest)
                 done += item.size
+                reused += item.size
+                transfer(reused, network)
+                continue
+        record = reuse_records.get(item.storage_path)
+        if _matches_record(item, record):
+            digest = _copy_reused(Path(reuse_root), target, item, record, guard, stop)
+            if digest is not None:
+                records[item.storage_path] = _record(item, digest)
+                done += item.size
+                reused += item.size
+                transfer(reused, network)
                 continue
         remaining.append(item)
     guard(total - done)
@@ -243,16 +324,24 @@ def acquire(root, selection, *, progress=lambda n, total: None, guard=lambda n: 
         guard(n * workers)
 
     def fetch(item):
-        nonlocal done
+        nonlocal done, network
         target = _file(root, item)
         checked_guard(0)
         target.parent.mkdir(parents=True, exist_ok=True)
 
         def attempt():
+            nonlocal network
             checked_guard(0)
+            previous = 0
+            def received(count):
+                nonlocal previous, network
+                with lock:
+                    network += count-previous
+                    previous = count
+                    transfer(reused, network)
             return _download(selection.base_url + "storage/" + item.storage_path,
                 target, item.size, exact=item.size, md5=item.checksum,
-                guard=checked_guard, total_seconds=3600, pool=connections, stop=is_stopped)
+                guard=checked_guard, total_seconds=3600, pool=connections, stop=is_stopped, progress=received)
 
         def retry(number, delay, error):
             checked_guard(0)
@@ -264,6 +353,7 @@ def acquire(root, selection, *, progress=lambda n, total: None, guard=lambda n: 
             with lock:
                 records[item.storage_path] = _record(item, digest)
                 done += size
+                transfer(reused, network)
                 progress(done, total)
         except BaseException:
             stopped.set()

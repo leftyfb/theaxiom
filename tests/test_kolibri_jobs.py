@@ -249,3 +249,20 @@ def test_live_sample_read_does_not_wait_for_ledger_fsync(tmp_path, monkeypatch):
         if reader.ident is not None:
             reader.join(5)
     assert not worker_errors
+
+
+def test_native_progress_is_not_bytes(tmp_path):
+    import json
+    jobs = kolibri_jobs.Jobs(tmp_path/"jobs", tmp_path/"packages", None, "/bin/kolibri", tmp_path)
+    path = tmp_path/"progress.json"
+    with jobs._operation("school"):
+        jobs._phase("school", "Importing selected lessons")
+        for phase, done, total in (("preparing", None, None), ("copying", 50, 100),
+                                   ("annotating", 75, 100)):
+            path.write_text(json.dumps(dict(phase=phase, done=done, total=total)))
+            jobs._native_sample("school", path)
+            sample = jobs.publication_snapshot("school")
+            assert sample["native_done"] == done
+            assert sample["native_total"] == total
+            assert sample["bytes_read"] is None
+            assert sample["speed_bytes_per_second"] is None

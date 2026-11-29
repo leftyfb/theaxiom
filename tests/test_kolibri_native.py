@@ -320,3 +320,39 @@ def test_operation_receipt_rejects_wrong_identity_and_mutation_during_hash(sourc
     monkeypatch.setattr(native, "_hash", mutate_after_hash)
     with pytest.raises(scope.ScopeError, match="changed since verification"):
         native.verify(root, selection, digest, capture=True)
+
+
+def test_incremental_acquisition_copies_verified_resources(source, tmp_path):
+    selection, _, requested = source
+    installed = tmp_path/"installed"
+    digest = native.acquire(installed, selection)
+    staged = tmp_path/"staged"
+    requested.clear()
+    counts = []
+    staged_digest = native.acquire(staged, selection, reuse=(installed, digest),
+                                   transfer=lambda *args: counts.append(args))
+    assert len(requested) == 1  # metadata only
+    assert counts[-1] == (selection.media_bytes, 0)
+    native.verify(staged, selection, staged_digest)
+    native.verify(installed, selection, digest)
+    for path in (installed/"content"/"storage").rglob("*.*"):
+        copied = staged/path.relative_to(installed)
+        assert path.stat().st_ino != copied.stat().st_ino
+
+
+def test_incremental_acquisition_redownloads_corrupt_resource(source, tmp_path):
+    selection, _, requested = source
+    installed = tmp_path/"installed"
+    digest = native.acquire(installed, selection)
+    path = next((installed/"content"/"storage").rglob("*.perseus"))
+    size = path.stat().st_size
+    path.write_bytes(b"x"*size)
+    requested.clear()
+    counts = []
+    staged = tmp_path/"staged"
+    staged_digest = native.acquire(staged, selection, reuse=(installed, digest),
+                                   transfer=lambda *args: counts.append(args))
+    assert len(requested) == 2
+    assert counts[-1] == (selection.media_bytes-size, size)
+    native.verify(staged, selection, staged_digest)
+    assert path.read_bytes() == b"x"*size

@@ -10,6 +10,7 @@ import shutil
 import socket
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import time
 from urllib.request import urlopen
@@ -98,8 +99,17 @@ def main():
         native.recheck(package,selection,digest,receipt)
         print("VERIFIED NATIVE DISK PACKAGE",plan.total_bytes,digest,flush=True)
         print("SAME-OPERATION PACKAGE IDENTITY RECHECK PASSED",flush=True)
-        for command in native.import_commands(kolibri,package,selection):
-            subprocess.run(command,env=env,check=True,timeout=240)
+        commands = native.import_commands(kolibri,package,selection)
+        subprocess.run(commands[0],env=env,check=True,timeout=240)
+        progress_path = root/"native-progress.json"
+        wrapper = Path(native.__file__).with_name("kolibri_import_progress.py")
+        subprocess.run([sys.executable,str(wrapper),*commands[1][1:]],
+                       env=dict(env, AXIOM_NATIVE_PROGRESS_FILE=str(progress_path)),
+                       check=True,timeout=240)
+        progress = json.loads(progress_path.read_text())
+        assert progress["phase"] == "annotating"
+        assert 0 < progress["done"] == progress["total"], progress
+        print("MEASURED NATIVE IMPORT PROGRESS PASSED", progress, flush=True)
         print("NATIVE DISK IMPORT COMPLETE",flush=True)
         registry = Registry(root/"private-publications", home/"db.sqlite3")
         verify_live_scope(registry, db, selection)
