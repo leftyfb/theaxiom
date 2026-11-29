@@ -162,3 +162,63 @@ def test_publication_status_distinguishes_stalled_and_failed(tmp_path, monkeypat
     assert state["detail"] == "bad digest"
     assert not jobs.active
     assert not jobs.publication_phase
+
+
+def test_live_sample_read_does_not_wait_for_ledger_fsync(tmp_path, monkeypatch):
+    import threading
+    import json
+    jobs = kolibri_jobs.Jobs(tmp_path/"jobs", tmp_path/"packages", None, "/bin/kolibri", tmp_path)
+    selected = kolibri_native.Selection(CID, (NODE,), 1, "f"*64, 100)
+    entered, release, reader_done = (threading.Event() for _ in range(3))
+    original_fsync = kolibri_jobs.os.fsync
+    observations = []
+    worker_errors = []
+
+    def acquire(root, selection, **kwargs):
+        root.mkdir()
+        kwargs["phase"]("Preparing channel metadata")
+        assert jobs.read("school")["phase"] == "Preparing channel metadata"
+        kwargs["progress"](10, 100)
+        # An in-memory sample may advance independently of the durable ledger.
+        with jobs.lock:
+            jobs._download_samples["school"].update(downloaded_bytes=25)
+        assert jobs.read("school")["downloaded_bytes"] == 25
+        assert json.loads(jobs._path("school").read_text())["downloaded_bytes"] == 10
+        kwargs["progress"](100, 100)
+        return "a"*64
+
+    def fsync(fd):
+        if threading.current_thread().name == "checkpoint-writer":
+            entered.set()
+            if not release.wait(5):
+                raise RuntimeError("test checkpoint timed out")
+        return original_fsync(fd)
+
+    def write():
+        try:
+            jobs._write("school", dict(state="completed", active=False))
+        except BaseException as exc:
+            worker_errors.append(exc)
+
+    def read():
+        observations.append(jobs.read("school"))
+        reader_done.set()
+
+    monkeypatch.setattr(kolibri_native, "acquire", acquire)
+    monkeypatch.setattr(kolibri_native, "verify", lambda *args: True)
+    jobs.download("school", selected)
+    monkeypatch.setattr(kolibri_jobs.os, "fsync", fsync)
+    writer = threading.Thread(target=write, name="checkpoint-writer")
+    reader = threading.Thread(target=read)
+    writer.start()
+    try:
+        assert entered.wait(5)
+        reader.start()
+        assert reader_done.wait(2), "status blocked behind an unrelated durable write"
+        assert observations[0]["installed"]
+    finally:
+        release.set()
+        writer.join(5)
+        if reader.ident is not None:
+            reader.join(5)
+    assert not worker_errors
