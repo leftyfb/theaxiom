@@ -25,7 +25,13 @@ def test_native_job_lifecycle(tmp_path, monkeypatch):
 
     monkeypatch.setattr(kolibri_native, "acquire", acquire)
     samples = []
-    def verify(*args, progress=None):
+    def verify(*args, progress=None, scan_progress=None):
+        if scan_progress:
+            scan_progress(0, 2)
+            scan_progress(2, 2)
+            sample = jobs.publication_snapshot("school")
+            assert sample["files_checked"] == sample["total_files"] == 2
+            assert sample["bytes_read"] is None
         if progress:
             progress(0, 100)
             progress(100, 100)
