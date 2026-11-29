@@ -313,7 +313,9 @@
       .sources-admin #mobile-selection #group-count { flex:1; }
       .sources-admin #source-selection-panel { display:none; }
       .sources-admin .source-header > div { display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:1rem; }
-      .sources-admin .source-header h3, .sources-admin .source-header .source-subtitle { grid-column:1; }
+      .sources-admin .source-header h3, .sources-admin .source-header .source-subtitle,
+      .sources-admin .source-header [data-field="transfer-summary"],
+      .sources-admin .source-header [data-field="replacement-summary-progress"] { grid-column:1; }
       .sources-admin .source-header .compact-publication { grid-column:2; grid-row:1 / span 2;
         align-self:center; text-align:right; max-width:12rem; }
       body:not(.reordering) .sources-admin .source-order-controls { display:none; }
@@ -1386,6 +1388,17 @@
             renderPublication();
             const job = status.job || {};
             const active = status.active;
+            card.dataset.nativeBusy = String(!!active || !!status.recovery_pending);
+            for (const button of card.querySelectorAll('[data-catalog-edit], [data-catalog-remove]'))
+              button.disabled = card.dataset.nativeBusy === 'true' || !status.configured;
+            const pubSummary = card.querySelector('[data-field="publication-summary"]');
+            if (pubSummary) pubSummary.textContent = status.published ? 'Published' : '';
+            const pubStatus = card.querySelector('[data-field="publication-status"]');
+            if (pubStatus) {
+              pubStatus.hidden = !!status.published;
+              pubStatus.textContent = status.publication_phase ? 'Publishing' :
+                status.installed ? 'Verified · ready to publish' : 'Unpublished';
+            }
             for (const button of panel.querySelectorAll('[data-kolibri-action]')) {
               const action = button.dataset.kolibriAction;
               button.hidden = !({
@@ -3361,7 +3374,7 @@
       function controls(card, source, acquisitionStale = false) {
         const field = name => card.querySelector('[data-field="' + name + '"]');
         const pub = source?.publication;
-        const blocked = source?.mutation_blocked !== false || !!pub?.error;
+        const blocked = source?.mutation_blocked !== false || !!pub?.error || card.dataset.nativeBusy === 'true';
         card.querySelector('[data-catalog-edit]').disabled = blocked;
         card.querySelector('[data-catalog-remove]').disabled = blocked;
         if (['pdf','epub'].includes(card.dataset.filterFormat)) {
@@ -3494,7 +3507,7 @@
               (op === 'download' && !['prepared','failed','interrupted','cancelled'].includes(replacementState));
           }
         }
-        if (source?.adapter === 'kolibri') {
+        if (source?.adapter === 'kolibri' && !native) {
           const publicationSummary = field('publication-summary');
           if (publicationSummary) publicationSummary.textContent = pub?.published ? 'Published' : '';
           const publicationStatus = field('publication-status');
