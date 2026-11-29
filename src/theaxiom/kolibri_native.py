@@ -337,32 +337,82 @@ def _hash(path, size, *, md5=None, on_bytes=None):
     return sha.hexdigest()
 
 
-def _tree(root, expected, *, progress=None):
-    if root.is_symlink() or not root.is_dir():
-        raise scope.ScopeError("Native package directory is not a real directory.")
+def _identity(info):
+    # Ignore atime: reading verified content may update it. Include ctime so
+    # restoring the original size and mtime does not hide a normal write.
+    return (info.st_dev, info.st_ino, info.st_mode, info.st_nlink, info.st_uid,
+            info.st_gid, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+def _tree(root, expected, *, progress=None, capture=False):
+    identities = {} if capture else None
+    def inspect(path, directory=False):
+        try:
+            info = path.lstat()
+        except OSError as exc:
+            raise scope.ScopeError("Native package file is missing.") from exc
+        if directory:
+            if not stat.S_ISDIR(info.st_mode):
+                raise scope.ScopeError("Native package contains a linked directory.")
+        elif not stat.S_ISREG(info.st_mode):
+            raise scope.ScopeError("Native package contains a non-regular file.")
+        if identities is not None:
+            identities[path.relative_to(root).as_posix()] = _identity(info)
+    def walk_error(exc):
+        raise scope.ScopeError("Native package directory cannot be read.") from exc
+    inspect(root, directory=True)
     observed = set()
     if progress is not None:
         progress(0, len(expected))
-    for parent, dirs, files in os.walk(root, followlinks=False):
+    for parent, dirs, files in os.walk(root, followlinks=False, onerror=walk_error):
         for name in dirs:
-            path = Path(parent) / name
-            if not stat.S_ISDIR(path.lstat().st_mode):
-                raise scope.ScopeError("Native package contains a linked directory.")
+            inspect(Path(parent) / name, directory=True)
         for name in files:
             path = Path(parent) / name
-            _regular(path)
             relative = path.relative_to(root).as_posix()
             if relative not in expected:
                 raise scope.ScopeError("Native package contains unexpected files.")
+            inspect(path)
             observed.add(relative)
             if progress is not None:
                 progress(len(observed), len(expected))
     if observed != expected:
         raise scope.ScopeError("Native package is incomplete.")
+    return identities
 
 
-def verify(root, selection, manifest_sha256, *, progress=None, scan_progress=None):
-    """Re-verify exact publisher scope and local digests before native import."""
+@dataclass(frozen=True)
+class VerificationReceipt:
+    """Private, operation-local evidence; never persist or accept from a client.
+
+    Full hashes are required for every new publication operation. File identity
+    checks are useful only across the short, exclusively managed interval
+    between that verification and import, not a cryptographic cache.
+    """
+    root: Path
+    selection: Selection
+    manifest_sha256: str
+    expected: frozenset
+    identities: dict
+
+
+def recheck(root, selection, manifest_sha256, receipt, *, progress=None):
+    """Fail closed if a just-verified private package changed before import."""
+    root = Path(root).absolute()
+    if (not isinstance(receipt, VerificationReceipt) or
+            (root, selection, manifest_sha256) !=
+            (receipt.root, receipt.selection, receipt.manifest_sha256)):
+        raise scope.ScopeError("Native package verification receipt does not match.")
+    if _tree(root, receipt.expected, progress=progress, capture=True) != receipt.identities:
+        raise scope.ScopeError("Native package changed since verification.")
+
+
+def verify(root, selection, manifest_sha256, *, progress=None, scan_progress=None, capture=False):
+    """Re-verify exact publisher scope and local digests before native import.
+
+    With capture, return an operation-local receipt instead of the scope plan.
+    No previously saved receipt can bypass a fresh full verification.
+    """
     if not isinstance(manifest_sha256, str) or not SHA256.fullmatch(manifest_sha256):
         raise scope.ScopeError("Missing trusted package manifest digest.")
     root = Path(root)
@@ -370,6 +420,7 @@ def verify(root, selection, manifest_sha256, *, progress=None, scan_progress=Non
         raise scope.ScopeError("Native package directory is not a real directory.")
     path = root / MANIFEST
     size = _regular(path)
+    manifest_identity = _identity(path.lstat()) if capture else None
     if not 0 < size <= MAX_MANIFEST:
         raise scope.ScopeError("Native package manifest exceeds limit.")
     data = path.read_bytes()
@@ -398,7 +449,9 @@ def verify(root, selection, manifest_sha256, *, progress=None, scan_progress=Non
             expected.add("content/storage/" + rel)
     except (ValueError, TypeError, KeyError) as exc:
         raise scope.ScopeError("Invalid native package manifest paths.") from exc
-    _tree(root, expected, progress=scan_progress)
+    identities = _tree(root, expected, progress=scan_progress, capture=capture)
+    if capture and identities[MANIFEST] != manifest_identity:
+        raise scope.ScopeError("Native package manifest changed during verification.")
     # Report bytes hashed, not bytes assumed valid. All digest and manifest
     # checks remain mandatory even when the current phase reaches 100%.
     total = metadata_size + selection.media_bytes
@@ -419,6 +472,12 @@ def verify(root, selection, manifest_sha256, *, progress=None, scan_progress=Non
         actual.append(_record(item, digest))
     if records != actual:
         raise scope.ScopeError("Native package content differs from reviewed selection.")
+    if capture:
+        receipt = VerificationReceipt(root.absolute(), selection, manifest_sha256,
+                                      frozenset(expected), identities)
+        # Detect writes/replacements that occurred while the hashes were read.
+        recheck(root, selection, manifest_sha256, receipt, progress=scan_progress)
+        return receipt
     return plan
 
 
