@@ -2136,3 +2136,29 @@ def test_native_download_progress_on_fresh_page_and_direct_api(app, monkeypatch,
     jobs._download_samples["kolibri"].update(downloaded_bytes=500, sampled_at=time.time())
     assert request("/api/kolibri?source_id=kolibri")["job"]["downloaded_bytes"] == 500
     assert "50.0%" in card(request("/admin/sources"), "kolibri")
+
+
+def test_admin_timing_and_template_reuse(app, monkeypatch):
+    request, _ = app
+    admin_api._admin_template_environment.cache_clear()
+    try:
+        _, first = request("/admin/sources", raw=True)
+        _, second = request("/admin/sources", raw=True)
+        _, api = request("/api/sources", raw=True)
+        _, native = request("/api/kolibri?source_id=kolibri", raw=True, status=409)
+        for headers, required in [
+            (first, {"template_load", "catalog", "profiles", "render", "total", "source_kolibri"}),
+            (second, {"template_load", "catalog", "profiles", "render", "total"}),
+            (api, {"catalog", "profiles", "profile_setup", "source_zim", "source_kolibri", "serialize", "total"}),
+            (native, {"catalog", "native_configuration", "serialize", "total"}),
+        ]:
+            measured = dict(re.findall(r"([a-z_]+);dur=([0-9]+\.[0-9]+)", headers["Server-Timing"]))
+            assert required <= measured.keys()
+            assert all(float(value) >= 0 for value in measured.values())
+            assert headers["Cache-Control"] == "no-store"
+        info = admin_api._admin_template_environment.cache_info()
+        assert info.misses == 1 and info.hits >= 1
+        environment = admin_api._admin_template_environment(admin_api.ADMIN_TEMPLATE_DIR)
+        assert environment.get_template("admin-page.html.j2") is environment.get_template("admin-page.html.j2")
+    finally:
+        admin_api._admin_template_environment.cache_clear()
