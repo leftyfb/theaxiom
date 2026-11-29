@@ -32,6 +32,8 @@ class Jobs:
         self.guard = guard
         self.runner = runner
         self.lock = threading.RLock()
+        self._ledger_lock = threading.RLock()
+        self._download_samples = {}
         self.active = set()
         self.reservations = {}
         self.publication_phase = {}
@@ -52,11 +54,15 @@ class Jobs:
                 raise ValueError("Invalid educational job identity")
             if data.get("state") == "downloading" and sid not in self.active:
                 data = dict(data, state="interrupted", active=False)
+            elif data.get("state") in {"downloading", "verifying"} and sid in self.active:
+                data.update(self._download_samples.get(sid, {}))
             return data
 
     def _write(self, sid, data):
         self.state.mkdir(mode=0o700, parents=True, exist_ok=True)
-        with self.lock:
+        # Atomic replacement allows readers to see the previous complete ledger
+        # while a slow fsync is in progress. Do not hold the status lock here.
+        with self._ledger_lock:
             fd, path = tempfile.mkstemp(dir=self.state, prefix=".kolibri-")
             try:
                 with os.fdopen(fd, "w") as stream:
@@ -204,6 +210,7 @@ class Jobs:
                                     finished=time.monotonic(), detail=failure)
                 self.active.remove(sid)
                 self.reservations.pop(sid, None)
+                self._download_samples.pop(sid, None)
 
     def validate_replacement(self, old, selected, edit_topics):
         if old.channel_id != selected.channel_id or old.base_url != selected.base_url:
@@ -241,14 +248,20 @@ class Jobs:
             target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             job = dict(job, state="downloading", active=True, speed_bytes_per_second=0,
                        downloaded_bytes=0, expected_bytes=selection.media_bytes, detail="",
+                       phase="Preparing download", sampled_at=time.time(),
                        partial=dict(artifact, update=update, edit_topics=edit_topics))
             self._write(sid, job)
             started = time.monotonic()
             last = 0
+            checkpoint = 0
             baseline = None
 
+            def phase(label):
+                with self.lock:
+                    self._download_samples.setdefault(sid, {})["phase"] = label
+
             def progress(done, total):
-                nonlocal last, baseline, started
+                nonlocal last, checkpoint, baseline, started
                 now = time.monotonic()
                 if baseline is None:
                     baseline = done
@@ -256,8 +269,15 @@ class Jobs:
                 if now-last < .5 and done != total:
                     return
                 last = now
-                self._write(sid, dict(job, downloaded_bytes=done, expected_bytes=total,
-                    sampled_at=time.time(), speed_bytes_per_second=(done-baseline)/max(now-started, .1)))
+                sample = dict(downloaded_bytes=done, expected_bytes=total, phase="Downloading resources",
+                    sampled_at=time.time(), speed_bytes_per_second=(done-baseline)/max(now-started, .1))
+                with self.lock:
+                    self._download_samples[sid] = sample
+                # Resume re-verifies files on disk, not the byte counter. Keep
+                # durable checkpoints without fsync on every browser sample.
+                if now-checkpoint >= 5 or done == total:
+                    checkpoint = now
+                    self._write(sid, dict(job, **sample))
 
             def checked_guard(required):
                 if stop():
@@ -266,12 +286,18 @@ class Jobs:
 
             try:
                 artifact["manifest_sha256"] = native.acquire(target, selection,
-                    progress=progress, guard=checked_guard, stop=stop, resume=bool(partial))
+                    progress=progress, guard=checked_guard, stop=stop, resume=bool(partial), phase=phase)
+                # Acquisition can take substantial time to verify after all
+                # network bytes are received. Distinguish it from transfer.
+                with self.lock:
+                    self._download_samples[sid] = dict(state="verifying", phase="Verifying downloaded package",
+                        downloaded_bytes=selection.media_bytes, expected_bytes=selection.media_bytes,
+                        speed_bytes_per_second=0, sampled_at=time.time())
                 self.verify(sid, artifact)
                 job.pop("reviewed", None)
                 job.pop("partial", None)
                 self._write(sid, dict(job, state="completed", active=False,
-                    downloaded_bytes=selection.media_bytes, speed_bytes_per_second=0,
+                    downloaded_bytes=selection.media_bytes, speed_bytes_per_second=0, phase="",
                     **{"candidate" if update else "installed": artifact}))
             except BaseException as exc:
                 # Retain recovery identity; incomplete packages are never published.
