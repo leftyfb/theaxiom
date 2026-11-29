@@ -330,12 +330,17 @@ class Jobs:
         env = dict(os.environ, KOLIBRI_HOME=str(self.home))
         self._publication_command(sid, [str(self.executable), "manage", *args], env)
 
-    def _import(self, sid, artifact, receipt):
-        # The caller holds the source operation reservation (or the exclusive
-        # recovery lock) and obtained a fresh receipt in this operation.
+    def _import(self, sid, artifact, receipt=None):
+        # Normal publication holds the source reservation and has freshly
+        # verified this exact package. Recovery deliberately keeps the full
+        # re-verification of every package immediately before import.
         with self.lock:
             self.guard(self._selection(artifact).media_bytes + scope.MAX_DATABASE_BYTES + sum(self.reservations.values()))
-        self._recheck(sid, artifact, receipt)
+        if receipt is None:
+            self._phase(sid, "Verifying selected files")
+            self.verify(sid, artifact)
+        else:
+            self._recheck(sid, artifact, receipt)
         env = dict(os.environ, KOLIBRI_HOME=str(self.home))
         selection = self._selection(artifact)
         for command in native.import_commands(self.executable, self._package(sid, artifact), selection):
@@ -404,10 +409,12 @@ class Jobs:
             old = job.get("installed")
             if not artifact or not old:
                 raise ValueError("No verified educational replacement")
-            self._phase(sid, "Verifying rollback package" if rollback else "Verifying staged package")
-            receipt = self.verify(sid, artifact, capture=True)
+            # Preserve full rollback validation, but hash the target last to
+            # minimize the interval between its verification and native import.
             self._phase(sid, "Verifying installed package")
             self.verify(sid, old)
+            self._phase(sid, "Verifying rollback package" if rollback else "Verifying staged package")
+            receipt = self.verify(sid, artifact, capture=True)
             self._phase(sid, "Waiting for publication transaction")
             with self.registry.transaction() as acknowledge:
                 published = self.registry.read()
@@ -478,15 +485,15 @@ class Jobs:
                     if match is None:
                         raise ValueError("Prior acknowledged package is missing")
                     artifact = job[match]
-                    receipt = self.verify(sid, artifact, capture=True)
-                    restored[sid] = (job, match, artifact, receipt)
+                    self.verify(sid, artifact)
+                    restored[sid] = (job, match, artifact)
                 with self.registry._database() as conn:
                     actual = [scope._id(row[0]) for row in conn.execute(
                         "SELECT id FROM content_channelmetadata LIMIT 101")]
                 for cid in actual:
                     self._manage("deletechannel", cid)
-                for sid, (job, match, artifact, receipt) in restored.items():
-                    self._import(sid, artifact, receipt)
+                for sid, (job, match, artifact) in restored.items():
+                    self._import(sid, artifact)
                     if match != "installed":
                         previous = job.pop(match)
                         job[match] = job["installed"]
