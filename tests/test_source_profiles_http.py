@@ -2098,3 +2098,41 @@ def test_native_education_explicit_scope_actions(app, monkeypatch):
     manager.save_reviewed.assert_called_once_with("kolibri", selected)
     request("/api/kolibri", dict(payload, action="download", acknowledge_rights=True, **review), status=202)
     start.assert_called_once()
+
+
+def test_native_download_progress_on_fresh_page_and_direct_api(app, monkeypatch, tmp_path):
+    from dataclasses import asdict
+    from theaxiom import kolibri_jobs, kolibri_native
+    request, snapshot = app
+    cid = source(request("/api/sources"), "kolibri")["configuration"]["kolibri_channel_id"]
+    selected = kolibri_native.Selection(cid, ("a"*32,), 5, "b"*64, 800)
+    staged = kolibri_native.Selection(cid, ("a"*32, "c"*32), 5, "b"*64, 1000)
+    registry = Mock()
+    registry.acknowledged.return_value = {"kolibri": {}}
+    registry.acknowledged.return_value["kolibri"] = {"version": 5}
+    registry.pending.exists.return_value = False
+    jobs = kolibri_jobs.Jobs(tmp_path/"jobs", tmp_path/"packages", registry, "/bin/kolibri", tmp_path)
+    monkeypatch.setattr(admin_api.kolibri_admin, "configured", lambda: jobs)
+    artifact = {"token": "d"*32, "selection": asdict(selected), "manifest_sha256": "e"*64}
+    jobs._write("kolibri", dict(installed=artifact, state="downloading", active=True,
+        partial={"selection": asdict(staged), "token":"f"*32, "update":True},
+        downloaded_bytes=0, expected_bytes=1000, phase="Preparing download"))
+    jobs.active.add("kolibri")
+    jobs._download_samples["kolibri"] = dict(downloaded_bytes=250, expected_bytes=1000,
+        sampled_at=time.time(), speed_bytes_per_second=50, phase="Downloading resources")
+    snapshot["stale"] = True  # unrelated acquisition monitor does not own Kolibri
+    native = request("/api/kolibri?source_id=kolibri")
+    assert native["active"] and native["published"]
+    assert native["job"]["downloaded_bytes"] == 250
+    assert native["job"]["eta_seconds"] == 15
+    row = source(request("/api/sources"), "kolibri")
+    assert row["mutation_blocked"] and row["installed_verified"]
+    assert row["replacement"]["downloaded_bytes"] == 250
+    assert row["replacement"]["eta_seconds"] == 15
+    html = card(request("/admin/sources"), "kolibri")
+    assert "25.0%" in html and "250 Bytes" in html
+    assert "hidden" not in control(html, "data-field", "transfer-summary")
+    assert "hidden" not in control(html, "data-field", "replacement-summary-progress")
+    jobs._download_samples["kolibri"].update(downloaded_bytes=500, sampled_at=time.time())
+    assert request("/api/kolibri?source_id=kolibri")["job"]["downloaded_bytes"] == 500
+    assert "50.0%" in card(request("/admin/sources"), "kolibri")
