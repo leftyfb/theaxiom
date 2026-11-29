@@ -331,7 +331,7 @@ def test_incremental_acquisition_copies_verified_resources(source, tmp_path):
     counts = []
     staged_digest = native.acquire(staged, selection, reuse=(installed, digest),
                                    transfer=lambda *args: counts.append(args))
-    assert len(requested) == 1  # metadata only
+    assert len(requested) == 0  # same metadata and all resources independently reused
     assert counts[-1] == (selection.media_bytes, 0)
     native.verify(staged, selection, staged_digest)
     native.verify(installed, selection, digest)
@@ -352,7 +352,33 @@ def test_incremental_acquisition_redownloads_corrupt_resource(source, tmp_path):
     staged = tmp_path/"staged"
     staged_digest = native.acquire(staged, selection, reuse=(installed, digest),
                                    transfer=lambda *args: counts.append(args))
-    assert len(requested) == 2
+    assert len(requested) == 1
     assert counts[-1] == (selection.media_bytes-size, size)
     native.verify(staged, selection, staged_digest)
     assert path.read_bytes() == b"x"*size
+
+
+def test_incremental_new_version_downloads_only_new_selection(source, tmp_path):
+    from dataclasses import replace
+    selection, urls, requested = source
+    installed = tmp_path/"installed"
+    digest = native.acquire(installed, selection)
+    changed = tmp_path/"version6.sqlite3"
+    changed.write_bytes(urls[native.metadata_url(CID, 5)])
+    with sqlite3.connect(changed) as conn:
+        conn.execute("UPDATE content_channelmetadata SET version=6")
+        conn.execute("UPDATE content_contentnode SET license_name='CC BY' WHERE id=?", (OTHER,))
+    metadata = changed.read_bytes()
+    urls[native.metadata_url(CID, 6)] = metadata
+    plan = scope.plan_scope(changed, CID, (TOPIC, OTHER))
+    updated = replace(selection, nodes=(TOPIC, OTHER), version=6,
+                      metadata_sha256=hashlib.sha256(metadata).hexdigest(), media_bytes=plan.total_bytes)
+    requested.clear()
+    counts = []
+    staged = tmp_path/"staged"
+    staged_digest = native.acquire(staged, updated, reuse=(installed, digest),
+                                   transfer=lambda *args: counts.append(args))
+    assert len(requested) == 2  # new edition metadata and newly selected PNG
+    assert counts[-1] == (selection.media_bytes, len(metadata)+plan.total_bytes-selection.media_bytes)
+    native.verify(staged, updated, staged_digest)
+    native.verify(installed, selection, digest)

@@ -1333,7 +1333,6 @@
         const save = panel.querySelector('[data-kolibri-save]');
         const chosen = new Set();
         let root = null, reviewed = null, editingTopics = false, updating = false, working = false, status = null, allowFull = false;
-        const bytes = size => new Intl.NumberFormat(undefined,{maximumFractionDigits:2}).format(size/1073741824)+' GiB';
         const post = async (action, extra={}) => {
           const response = await fetch('/api/kolibri', {method:'POST',
             headers:{...window.axiomCsrfHeaders(), 'Content-Type':'application/json'},
@@ -1361,7 +1360,7 @@
             label = job.phase + (job.state === 'downloading' && transfer.transferPercent > 0 ? ' · '+transfer.progress : '');
           }
           if (active && Number.isFinite(job.reused_bytes) && Number.isFinite(job.network_bytes)) {
-            label += ' · Reused '+size(job.reused_bytes)+' · Network media '+size(job.network_bytes);
+            label += ' · Reused '+size(job.reused_bytes)+' · Network download '+size(job.network_bytes);
           }
           if (stale && (active || header.textContent)) label = (label || header.textContent) + ' · Status delayed; last available sample';
           header.textContent = label;
@@ -1427,7 +1426,8 @@
             else if (active) feedback.textContent = '';
             else if (status.partial) feedback.textContent = job.detail || 'Download interrupted. Resume to retain verified resources.';
             else if (job.state === 'failed') feedback.textContent = job.detail || 'Download failed';
-            else if (status.installed) feedback.textContent = 'Installed version '+status.installed.version+' · '+bytes(status.installed.media_bytes);
+            else if (status.installed) feedback.textContent = 'Installed version '+status.installed.version+' · '+size(status.installed.media_bytes)+
+              (Number.isFinite(job.reused_bytes) && Number.isFinite(job.network_bytes) ? ' · Last acquisition reused '+size(job.reused_bytes)+' · Network download '+size(job.network_bytes) : '');
             else if (!selector.hidden) { /* preserve the active selection status */ }
             else feedback.textContent = status.configured ? 'Select topics or lessons to download.' : 'Optional native service unavailable.';
           } catch (error) {

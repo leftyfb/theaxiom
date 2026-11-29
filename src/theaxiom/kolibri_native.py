@@ -119,13 +119,13 @@ def _download(url, path, limit, *, exact=None, md5=None, guard=lambda n: None,
     return sha.hexdigest(), count
 
 
-def fetch_metadata(channel_id, target, *, version=None, digest=None, guard=lambda n: None, base_url=STUDIO):
+def fetch_metadata(channel_id, target, *, version=None, digest=None, guard=lambda n: None, base_url=STUDIO, progress=lambda n: None):
     """Preview latest metadata or fetch an exact reviewed version."""
     if digest is not None and (not isinstance(digest, str) or not SHA256.fullmatch(digest)):
         raise scope.ScopeError("Invalid pinned channel checksum.")
     target = Path(target)
     actual, size = _download(metadata_url(channel_id, version, base_url=base_url), target,
-                             scope.MAX_DATABASE_BYTES, guard=guard)
+                             scope.MAX_DATABASE_BYTES, guard=guard, progress=progress)
     if digest is not None and actual != digest:
         raise scope.ScopeError("Channel metadata changed since review.")
     channel = scope.inspect_channel(target, channel_id)
@@ -255,6 +255,8 @@ def acquire(root, selection, *, progress=lambda n, total: None, guard=lambda n: 
     else:
         guard(scope.MAX_DATABASE_BYTES + selection.media_bytes)
         root.mkdir(exist_ok=False)
+    reuse_root, reuse_digest = reuse or (None, None)
+    reuse_records = reusable_records(reuse_root, reuse_digest)
     phase("Preparing channel metadata")
     database = _database(root, selection.channel_id)
     database.parent.mkdir(parents=True, exist_ok=True)
@@ -263,10 +265,44 @@ def acquire(root, selection, *, progress=lambda n, total: None, guard=lambda n: 
         if (not 0 < metadata_size <= scope.MAX_DATABASE_BYTES
                 or _hash(database, metadata_size) != selection.metadata_sha256):
             database.unlink()
+    if not database.exists() and reuse_records:
+        source = _database(Path(reuse_root), selection.channel_id)
+        try:
+            if not all(stat.S_ISDIR(parent.lstat().st_mode) for parent in
+                       (Path(reuse_root), Path(reuse_root)/"content", source.parent)):
+                raise scope.ScopeError("Unsafe reusable metadata path")
+            metadata_size = _regular(source)
+            if not 0 < metadata_size <= scope.MAX_DATABASE_BYTES:
+                raise scope.ScopeError("Invalid reusable metadata size")
+            # Check the reviewed digest before copying; validate the copy again.
+            if _hash(source, metadata_size) == selection.metadata_sha256:
+                fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                with os.fdopen(fd, "rb") as stream, database.open("xb") as output:
+                    if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                        raise scope.ScopeError("Invalid reusable metadata")
+                    remaining = metadata_size
+                    while remaining:
+                        if stop():
+                            raise pdf_transport.Cancelled()
+                        block = stream.read(min(CHUNK, remaining))
+                        if not block:
+                            break
+                        guard(len(block))
+                        output.write(block)
+                        remaining -= len(block)
+                if _hash(database, metadata_size) != selection.metadata_sha256:
+                    raise scope.ScopeError("Reusable metadata changed")
+        except (OSError, scope.ScopeError):
+            database.unlink(missing_ok=True)
+    network = 0
+    def metadata_progress(count):
+        nonlocal network
+        network = count
+        transfer(0, network)
     if not database.exists():
         _, _, metadata_size = fetch_metadata(selection.channel_id, database,
             version=selection.version, digest=selection.metadata_sha256, guard=guard,
-            base_url=selection.base_url)
+            base_url=selection.base_url, progress=metadata_progress)
     phase("Planning selected resources")
     plan = _plan(database, selection)
     total = plan.total_bytes
@@ -282,9 +318,7 @@ def acquire(root, selection, *, progress=lambda n, total: None, guard=lambda n: 
     done = 0
     records = {}
     remaining = []
-    reused = network = 0
-    reuse_root, reuse_digest = reuse or (None, None)
-    reuse_records = reusable_records(reuse_root, reuse_digest)
+    reused = 0
     for item in plan.files:
         if stop():
             raise pdf_transport.Cancelled()

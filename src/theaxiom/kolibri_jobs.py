@@ -303,7 +303,7 @@ class Jobs:
             target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             job = dict(job, state="downloading", active=True, speed_bytes_per_second=0,
                        downloaded_bytes=0, expected_bytes=selection.media_bytes, detail="",
-                       phase="Preparing download", sampled_at=time.time(),
+                       phase="Preparing download", sampled_at=time.time(), reused_bytes=0, network_bytes=0,
                        partial=dict(artifact, update=update, edit_topics=edit_topics))
             self._write(sid, job)
             started = time.monotonic()
@@ -314,6 +314,8 @@ class Jobs:
 
             def transfers(reused, network):
                 transfer_counts.update(reused_bytes=reused, network_bytes=network)
+                with self.lock:
+                    self._download_samples.setdefault(sid, {}).update(transfer_counts)
 
             def phase(label):
                 with self.lock:
@@ -363,7 +365,7 @@ class Jobs:
             except BaseException as exc:
                 # Retain recovery identity; incomplete packages are never published.
                 job = self.read(sid)
-                self._write(sid, dict(job, state="cancelled" if isinstance(exc, acquisition_queue.Cancelled) else "failed", active=False, detail=str(exc)[:300]))
+                self._write(sid, dict(job, state="cancelled" if isinstance(exc, acquisition_queue.Cancelled) else "failed", active=False, detail=str(exc)[:300], **transfer_counts))
                 raise
 
     def save_reviewed(self, sid, selection):

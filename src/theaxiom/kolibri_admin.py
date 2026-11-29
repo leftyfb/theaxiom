@@ -108,9 +108,10 @@ def selection(manager, record, nodes, allow_full=False):
         reusable = native.reusable_size(plan, native.reusable_records(
             manager._package(sid, installed), installed["manifest_sha256"])) if installed else 0
         metadata_bytes = path.stat().st_size
+        metadata_reuse = bool(installed and manager._selection(installed).metadata_sha256 == digest)
         return selected, {"total_bytes": plan.total_bytes, "resources": plan.resource_count,
                           "installed_bytes": current, "net_change_bytes": plan.total_bytes-current,
-                          "reusable_bytes": reusable, "network_estimate_bytes": plan.total_bytes-reusable+metadata_bytes,
+                          "reusable_bytes": reusable, "network_estimate_bytes": plan.total_bytes-reusable+(0 if metadata_reuse else metadata_bytes),
                           "staging_bytes": plan.total_bytes+metadata_bytes,
                           "licenses": list(plan.licenses), "missing_license_count": plan.missing_license_count,
                           "version": plan.channel.version, "metadata_sha256": digest}
