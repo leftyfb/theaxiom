@@ -1260,7 +1260,8 @@
       {{ transfer_helpers() }}
       // Native transfers have their own lightweight status lane. Rendering the
       // complete catalog may involve unrelated archive/storage probes.
-      const nativeInitial = new Map(({{ (catalog|default({})).sources|default([])|tojson }}).filter(source => source.adapter === 'kolibri').map(source => [source.source_id, source.kolibri]));
+      let rendered = {{ catalog|default({})|tojson }};
+      const nativeInitial = new Map((rendered.sources || []).filter(source => source.adapter === 'kolibri').map(source => [source.source_id, source.kolibri]));
       // Native educational selection is intentionally explicit and scoped.
       for (const panel of document.querySelectorAll('[data-kolibri-controls]')) {
         const card = panel.closest('[data-source-id]');
@@ -1378,6 +1379,7 @@
               return;
             }
             status = next;
+            if (status.configured) card.dataset.nativeStatusOwned = 'true';
             renderTransfer();
             publicationSample = status.publication_progress || null;
             publicationReceived = performance.now();
@@ -1500,11 +1502,14 @@
           finally {working=false; button.disabled=false; if(selector.hidden)await refreshStatus();}
         });
         card.addEventListener('toggle',()=>{if(card.open)pollNative();});
+        document.addEventListener("axiom-kolibri-status", event => {
+          if (event.detail.source_id === sid && card.dataset.nativeStatusOwned !== 'true')
+            refreshStatus(event.detail.status);
+        });
       }
       // One authoritative snapshot for the rendered cards and one mutation
       // lane for catalog-revision-sensitive actions. Downloads themselves
       // remain independent; only short revision-sensitive requests serialize.
-      let rendered = {{ catalog|default({})|tojson }};
       let mutationEpoch = 0;
       window.axiomSourceEpoch = () => mutationEpoch;
       window.axiomMarkSourcesRendered = data => { rendered = data; };
@@ -3429,7 +3434,7 @@
         const replacement = source?.replacement;
         const replacementState = replacement?.state || '';
         const replacementStatus = card.querySelector('[data-zim-replacement-status]');
-        const native = source?.adapter === 'kolibri';
+        const native = source?.adapter === 'kolibri' && card.dataset.nativeStatusOwned === 'true';
         const replacementTransfer = transferStatus(replacement, true);
         const initialTransfer = source?.acquisition?.active === true && !source?.installed_verified &&
           (source?.zim_download || source?.adapter === "kolibri" || !acquisitionStale) ? transferStatus(source.acquisition) : null;
@@ -3561,8 +3566,13 @@
               card.querySelector('[data-field="status"]').textContent = source.installed_verified ? size(source.artifact?.bytes) : (source.artifact ? 'Not installed or invalid' : 'Not downloaded');
               card.querySelector('[data-field="status"]').className = 'badge' + (source.installed_verified ? ' enabled' : '');
             } else if (source?.adapter === 'kolibri') {
-              // Independent native polling owns transfer and publication feedback.
-              // Do not overwrite it with an older full-catalog snapshot.
+              // Independent native polling owns transfer feedback once it has
+              // a valid snapshot; use the catalog as a bootstrap fallback.
+              if (card.dataset.nativeStatusOwned !== 'true') {
+                if (source.acquisition || source.installed_verified) render(card, source.acquisition, false, source.installed_verified ? source : null);
+                else card.querySelector('[data-field="status"]').textContent = 'Not downloaded';
+                document.dispatchEvent(new CustomEvent('axiom-kolibri-status', {detail:{source_id:source.source_id,status:source.kolibri}}));
+              }
             } else if (source?.installed_verified) {
               render(card, source.acquisition, false, source);
             } else if (source?.zim_download) {
