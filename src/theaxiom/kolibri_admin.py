@@ -9,7 +9,7 @@ import tempfile
 import threading
 
 from . import kolibri_jobs, kolibri_native as native, kolibri_publication
-from . import kolibri_scope as scope, pdf_source, storage_settings, update_check_store
+from . import kolibri_scope as scope, pdf_source, storage_settings, update_check_store, zim_jobs
 
 LOCK = threading.RLock()
 _INSTANCE = None
@@ -117,6 +117,10 @@ def status(manager, record):
     selection = installed.get("selection") if installed else None
     if selection and selection["channel_id"] != channel(record):
         return {"configured": True, "error": "Installed channel does not match profile"}
+    transfer = {key: job[key] for key in ("state", "active", "downloaded_bytes", "expected_bytes",
+                "sampled_at", "speed_bytes_per_second", "detail", "phase") if key in job}
+    transfer.pop("speed_bytes_per_second", None)
+    transfer.update(zim_jobs.current_transfer(job))
     return {"configured": True, "active": sid in manager.active,
             "publication_phase": manager.publication_phase.get(sid),
             "publication_progress": manager.publication_snapshot(sid),
@@ -128,8 +132,7 @@ def status(manager, record):
             "candidate": bool(job.get("candidate")), "previous": bool(job.get("previous")),
             "candidate_digest": (job.get("candidate") or {}).get("manifest_sha256"),
             "installed_digest": (installed or {}).get("manifest_sha256"),
-            "job": {key: job[key] for key in ("state", "active", "downloaded_bytes", "expected_bytes",
-                "sampled_at", "speed_bytes_per_second", "detail") if key in job}}
+            "job": transfer}
 
 
 def start_download(manager, record, selected, *, update=False, edit_topics=False):
