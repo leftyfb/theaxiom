@@ -61,7 +61,13 @@ def test_native_package_includes_exercises_and_no_unselected_files(source,tmp_pa
     root=tmp_path/"package"
     progress=[]
     digest=native.acquire(root,selection,progress=lambda n,t:progress.append((n,t)))
-    plan=native.verify(root,selection,digest)
+    samples=[]
+    plan=native.verify(root,selection,digest,progress=lambda n,t:samples.append((n,t)))
+    assert samples[0][0]==0
+    assert samples[-1][0]==samples[-1][1]
+    assert samples[-1][1]==selection.media_bytes+native._database(root,CID).stat().st_size
+    assert [n for n,_ in samples]==sorted(n for n,_ in samples)
+    assert len(samples)>len(plan.files)
     assert plan.resource_count==2
     assert {item.extension for item in plan.files}=={"mp4","vtt","perseus"}
     assert len(requested)==4
