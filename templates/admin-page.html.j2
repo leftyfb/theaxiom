@@ -1272,6 +1272,8 @@
           const stale = age > 10;
           const measured = Number.isFinite(p.bytes_read) && Number.isFinite(p.total_bytes) &&
             p.total_bytes > 0 && p.bytes_read >= 0 && p.bytes_read <= p.total_bytes;
+          const scanning = Number.isFinite(p.files_checked) && Number.isFinite(p.total_files) &&
+            p.total_files > 0 && p.files_checked >= 0 && p.files_checked <= p.total_files;
           const details = ['Elapsed '+duration(p.elapsed_seconds+age), 'Phase '+duration(p.phase_elapsed_seconds+age)];
           if (measured) {
             publicationBar.value = 100*p.bytes_read/p.total_bytes;
@@ -1285,10 +1287,17 @@
               details.push('Last byte progress '+duration(idle)+' ago');
               if (idle >= 30) details.push('No recent byte progress; may be stalled');
             } else if (p.phase_elapsed_seconds+age >= 30) details.push('No byte progress reported; may be stalled');
+          } else if (scanning) {
+            publicationBar.value = 100*p.files_checked/p.total_files;
+            details.unshift(publicationBar.value.toFixed(1)+'% · '+p.files_checked.toLocaleString()+' / '+p.total_files.toLocaleString()+' files checked');
+            const idle = (p.last_progress_age_seconds ?? p.phase_elapsed_seconds)+age;
+            if (p.last_progress_age_seconds != null) details.push('Last file progress '+duration(idle)+' ago');
+            if (idle >= 30) details.push('No recent file progress; may be stalled');
           } else {
             publicationBar.removeAttribute('value');
             details.push(p.native_process_running === true ? 'Native process running · progress unavailable' :
               p.native_process_running === false ? 'Native process exited · checking result' : 'Progress not measurable in this phase');
+            if (p.phase_elapsed_seconds+age >= 30) details.push('No measured progress; activity cannot be confirmed from this phase alone');
           }
           if (stale) {
             publicationBar.hidden = true;
