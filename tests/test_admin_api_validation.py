@@ -140,7 +140,8 @@ class AdminAPIValidationTests(unittest.TestCase):
 
         handler.do_GET()
 
-        handler._send_json.assert_called_once_with(200, {"sources": []})
+        handler._send_json.assert_called_once_with(200, {"sources": []}, timings=mock.ANY)
+        self.assertIn("total", handler._send_json.call_args.kwargs["timings"])
 
     def test_source_catalog_api_crud_persists_and_preserves_content(self):
         from tempfile import TemporaryDirectory
