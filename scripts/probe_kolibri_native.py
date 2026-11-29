@@ -94,8 +94,10 @@ def main():
         selection=native.Selection(CID,nodes,channel.version,metadata_digest,plan.total_bytes)
         package=root/"verified-package"
         digest=native.acquire(package,selection)
-        native.verify(package,selection,digest)
+        receipt=native.verify(package,selection,digest,capture=True)
+        native.recheck(package,selection,digest,receipt)
         print("VERIFIED NATIVE DISK PACKAGE",plan.total_bytes,digest,flush=True)
+        print("SAME-OPERATION PACKAGE IDENTITY RECHECK PASSED",flush=True)
         for command in native.import_commands(kolibri,package,selection):
             subprocess.run(command,env=env,check=True,timeout=240)
         print("NATIVE DISK IMPORT COMPLETE",flush=True)
