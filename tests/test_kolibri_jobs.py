@@ -24,7 +24,14 @@ def test_native_job_lifecycle(tmp_path, monkeypatch):
         return str(selection.version)*64
 
     monkeypatch.setattr(kolibri_native, "acquire", acquire)
-    monkeypatch.setattr(kolibri_native, "verify", lambda *args: True)
+    samples = []
+    def verify(*args, progress=None):
+        if progress:
+            progress(0, 100)
+            progress(100, 100)
+            samples.append(jobs.publication_snapshot("school"))
+        return True
+    monkeypatch.setattr(kolibri_native, "verify", verify)
     monkeypatch.setattr(kolibri_jobs.kolibri_publication, "verify_live_scope", lambda *args: None)
 
     def runner(command, **kwargs):
@@ -55,7 +62,12 @@ def test_native_job_lifecycle(tmp_path, monkeypatch):
         jobs.download("school", selection(2, ("c"*32,)), update=True)
     jobs.download("school", selection(2), update=True)
     assert registry.acknowledged()["school"]["version"] == 1
+    samples.clear()
     jobs.switch("school")
+    assert [s["phase"] for s in samples] == ["Verifying staged package", "Verifying installed package", "Verifying selected files"]
+    assert all(s["bytes_read"] == s["total_bytes"] == 100 for s in samples)
+    assert all(s["last_progress_age_seconds"] is not None for s in samples)
+    assert jobs.publication_snapshot("school")["state"] == "completed"
     assert registry.acknowledged()["school"]["version"] == 2
     previous = jobs.read("school")["previous"]
     before = jobs.read("school")["installed"]
@@ -119,3 +131,28 @@ def test_edit_subjects_preserves_channel_and_allows_same_edition(tmp_path):
         jobs.validate_replacement(original, expanded, False)
     with pytest.raises(ValueError):
         jobs.validate_replacement(original, original, True)
+
+def test_publication_status_distinguishes_stalled_and_failed(tmp_path, monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(kolibri_jobs.time, "monotonic", lambda: now[0])
+    jobs = kolibri_jobs.Jobs(tmp_path/"jobs", tmp_path/"packages", None, "/bin/kolibri", tmp_path)
+    with pytest.raises(ValueError, match="bad digest"):
+        with jobs._operation("school"):
+            jobs._phase("school", "Verifying staged package")
+            jobs._publication_bytes("school", 0, 100)
+            now[0] += 1
+            jobs._publication_bytes("school", 50, 100)
+            now[0] += 60
+            state = jobs.publication_snapshot("school")
+            assert state["bytes_read"] == 50
+            assert state["last_progress_age_seconds"] == 60
+            assert state["phase_elapsed_seconds"] == 61
+            jobs._phase("school", "Importing channel metadata")
+            assert jobs.publication_snapshot("school")["bytes_read"] is None
+            assert jobs.publication_snapshot("school")["elapsed_seconds"] == 61
+            raise ValueError("bad digest")
+    state = jobs.publication_snapshot("school")
+    assert state["state"] == "failed"
+    assert state["detail"] == "bad digest"
+    assert not jobs.active
+    assert not jobs.publication_phase
