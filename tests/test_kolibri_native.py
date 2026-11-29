@@ -62,7 +62,11 @@ def test_native_package_includes_exercises_and_no_unselected_files(source,tmp_pa
     progress=[]
     digest=native.acquire(root,selection,progress=lambda n,t:progress.append((n,t)))
     samples=[]
-    plan=native.verify(root,selection,digest,progress=lambda n,t:samples.append((n,t)))
+    scanned=[]
+    plan=native.verify(root,selection,digest,progress=lambda n,t:samples.append((n,t)),
+                       scan_progress=lambda n,t:scanned.append((n,t)))
+    assert scanned[0] == (0, len(plan.files)+2)
+    assert scanned[-1] == (len(plan.files)+2, len(plan.files)+2)
     assert samples[0][0]==0
     assert samples[-1][0]==samples[-1][1]
     assert samples[-1][1]==selection.media_bytes+native._database(root,CID).stat().st_size
