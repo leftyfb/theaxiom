@@ -35,6 +35,8 @@ class Jobs:
         self.active = set()
         self.reservations = {}
         self.publication_phase = {}
+        self._publication_progress = {}
+        self._publication_process = {}
 
     def _path(self, sid):
         catalog_store.CatalogStore._validate_id(sid)
@@ -91,7 +93,73 @@ class Jobs:
 
     def verify(self, sid, artifact):
         self.guard(0)
-        return native.verify(self._package(sid, artifact), self._selection(artifact), artifact["manifest_sha256"])
+        args = (self._package(sid, artifact), self._selection(artifact), artifact["manifest_sha256"])
+        if sid not in self.publication_phase:
+            return native.verify(*args)
+        return native.verify(*args, progress=lambda done, total: self._publication_bytes(sid, done, total))
+
+    def _phase(self, sid, label):
+        with self.lock:
+            if sid not in self.active:
+                return
+            now = time.monotonic()
+            previous = self._publication_progress.get(sid, {})
+            self.publication_phase[sid] = label
+            self._publication_progress[sid] = dict(state="active", phase=label,
+                started=previous.get("started", now), phase_started=now,
+                last_progress=None, bytes_read=None, total_bytes=None, sampled=now)
+
+    def _publication_bytes(self, sid, done, total):
+        now = time.monotonic()
+        with self.lock:
+            progress = self._publication_progress.get(sid)
+            if not progress or progress["state"] != "active":
+                return
+            previous = progress["bytes_read"]
+            if previous is not None and done != total and now-progress["sampled"] < .25:
+                return
+            progress.update(bytes_read=done, total_bytes=total, sampled=now)
+            if done > (previous or 0):
+                progress["last_progress"] = now
+
+    def publication_snapshot(self, sid):
+        with self.lock:
+            progress = self._publication_progress.get(sid)
+            if not progress:
+                return None
+            end = progress.get("finished", time.monotonic())
+            done, total = progress["bytes_read"], progress["total_bytes"]
+            age = None if progress["last_progress"] is None else max(0, end-progress["last_progress"])
+            phase_elapsed = max(0, end-progress["phase_started"])
+            rate = done / phase_elapsed if done and phase_elapsed > 0 else None
+            process = self._publication_process.get(sid)
+            return dict(state=progress["state"], phase=progress["phase"],
+                elapsed_seconds=max(0, end-progress["started"]), phase_elapsed_seconds=phase_elapsed,
+                bytes_read=done, total_bytes=total, last_progress_age_seconds=age,
+                speed_bytes_per_second=rate, eta_seconds=(total-done)/rate if rate and total is not None else None,
+                native_process_running=process.poll() is None if process is not None else None,
+                detail=progress.get("detail"))
+
+    def _publication_command(self, sid, command, env):
+        if self.runner is not subprocess.run or sid not in self.publication_phase:
+            self.runner(command, env=env, check=True, timeout=3600)
+            return
+        # Expose actual child liveness, not the fact that a request is pending.
+        with subprocess.Popen(command, env=env) as process:
+            with self.lock:
+                self._publication_process[sid] = process
+            try:
+                try:
+                    code = process.wait(timeout=3600)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+                    raise
+                if code:
+                    raise subprocess.CalledProcessError(code, command)
+            finally:
+                with self.lock:
+                    self._publication_process.pop(sid, None)
 
     @contextmanager
     def _operation(self, sid, *, reserved=False):
@@ -102,11 +170,20 @@ class Jobs:
                 self.active.add(sid)
             elif sid not in self.active:
                 raise ValueError("Educational reservation missing")
+            self._publication_progress.pop(sid, None)
+        failure = None
         try:
             yield
+        except BaseException as exc:
+            failure = str(exc)[:300] or type(exc).__name__
+            raise
         finally:
             with self.lock:
                 self.publication_phase.pop(sid, None)
+                progress = self._publication_progress.get(sid)
+                if progress is not None:
+                    progress.update(state="failed" if failure is not None else "completed",
+                                    finished=time.monotonic(), detail=failure)
                 self.active.remove(sid)
                 self.reservations.pop(sid, None)
 
@@ -197,22 +274,22 @@ class Jobs:
             raise ValueError("Review the educational topic selection first")
         return self._selection({"selection": job["reviewed"]})
 
-    def _manage(self, *args):
+    def _manage(self, *args, sid=None):
         env = dict(os.environ, KOLIBRI_HOME=str(self.home))
-        self.runner([str(self.executable), "manage", *args], env=env, check=True, timeout=3600)
+        self._publication_command(sid, [str(self.executable), "manage", *args], env)
 
     def _import(self, sid, artifact):
-        self.publication_phase[sid] = "Verifying selected files"
+        self._phase(sid, "Verifying selected files")
         self.verify(sid, artifact)
         with self.lock:
             self.guard(self._selection(artifact).media_bytes + scope.MAX_DATABASE_BYTES + sum(self.reservations.values()))
         env = dict(os.environ, KOLIBRI_HOME=str(self.home))
         selection = self._selection(artifact)
         for command in native.import_commands(self.executable, self._package(sid, artifact), selection):
-            self.publication_phase[sid] = ("Importing channel metadata" if command[2] == "importchannel" else "Importing selected lessons")
-            self.runner(command, env=env, check=True, timeout=3600)
+            self._phase(sid, "Importing channel metadata" if command[2] == "importchannel" else "Importing selected lessons")
+            self._publication_command(sid, command, env)
         database = native._database(self._package(sid, artifact), selection.channel_id)
-        self.publication_phase[sid] = "Checking imported lessons"
+        self._phase(sid, "Checking imported lessons")
         kolibri_publication.verify_live_scope(self.registry, database, selection)
 
     def _identity(self, artifact):
@@ -241,12 +318,14 @@ class Jobs:
             if not artifact:
                 raise ValueError("Verified educational content required")
             if enabled:
-                self.publication_phase[sid] = "Verifying installed package"
+                self._phase(sid, "Verifying installed package")
                 self.verify(sid, artifact)
+            self._phase(sid, "Waiting for publication transaction")
             with self.registry.transaction() as acknowledge:
                 published = self.registry.read()
                 if enabled:
                     if sid in published:
+                        self._phase(sid, "Acknowledging publication")
                         self._acknowledge(acknowledge, published)
                         return
                     identity = self._identity(artifact)
@@ -255,7 +334,9 @@ class Jobs:
                     self._import(sid, artifact)
                     published[sid] = identity
                 elif sid in published:
-                    self._manage("deletechannel", published.pop(sid)["channel_id"])
+                    self._phase(sid, "Removing published channel")
+                    self._manage("deletechannel", published.pop(sid)["channel_id"], sid=sid)
+                self._phase(sid, "Acknowledging publication")
                 self._acknowledge(acknowledge, published)
 
     def switch(self, sid, *, rollback=False):
@@ -270,23 +351,28 @@ class Jobs:
             old = job.get("installed")
             if not artifact or not old:
                 raise ValueError("No verified educational replacement")
-            self.publication_phase[sid] = "Verifying staged and installed packages"
+            self._phase(sid, "Verifying rollback package" if rollback else "Verifying staged package")
             self.verify(sid, artifact)
+            self._phase(sid, "Verifying installed package")
             self.verify(sid, old)
+            self._phase(sid, "Waiting for publication transaction")
             with self.registry.transaction() as acknowledge:
                 published = self.registry.read()
                 if sid in published:
-                    self._manage("deletechannel", published[sid]["channel_id"])
+                    self._phase(sid, "Removing previous native channel")
+                    self._manage("deletechannel", published[sid]["channel_id"], sid=sid)
                     self._import(sid, artifact)
                     published[sid] = self._identity(artifact)
                 job.pop(key)
                 job["installed"] = artifact
                 job["candidate" if rollback else "previous"] = old
+                self._phase(sid, "Acknowledging publication")
                 self._write(sid, job)
                 self._acknowledge(acknowledge, published)
 
             # Only a successful promotion supersedes the older rollback package.
             if superseded and superseded["token"] not in (artifact["token"], old["token"]):
+                self._phase(sid, "Cleaning up superseded rollback package")
                 self.guard(0)
                 shutil.rmtree(self._package(sid, superseded))
 
