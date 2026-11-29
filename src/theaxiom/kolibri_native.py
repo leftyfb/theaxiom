@@ -311,7 +311,7 @@ def _regular(path):
         raise scope.ScopeError("Native package file is missing.") from exc
 
 
-def _hash(path, size, *, md5=None):
+def _hash(path, size, *, md5=None, on_bytes=None):
     if _regular(path) != size:
         raise scope.ScopeError("Native package file size mismatch.")
     sha = hashlib.sha256()
@@ -324,6 +324,8 @@ def _hash(path, size, *, md5=None):
                 raise scope.ScopeError("Native package changed during verification.")
             sha.update(block)
             publisher.update(block)
+            if on_bytes is not None:
+                on_bytes(len(block))
     if count != size or (md5 is not None and publisher.hexdigest() != md5):
         raise scope.ScopeError("Native package publisher checksum mismatch.")
     return sha.hexdigest()
@@ -349,7 +351,7 @@ def _tree(root, expected):
         raise scope.ScopeError("Native package is incomplete.")
 
 
-def verify(root, selection, manifest_sha256):
+def verify(root, selection, manifest_sha256, *, progress=None):
     """Re-verify exact publisher scope and local digests before native import."""
     if not isinstance(manifest_sha256, str) or not SHA256.fullmatch(manifest_sha256):
         raise scope.ScopeError("Missing trusted package manifest digest.")
@@ -387,12 +389,23 @@ def verify(root, selection, manifest_sha256):
     except (ValueError, TypeError, KeyError) as exc:
         raise scope.ScopeError("Invalid native package manifest paths.") from exc
     _tree(root, expected)
-    if _hash(database, metadata_size) != selection.metadata_sha256:
+    # Report bytes hashed, not bytes assumed valid. All digest and manifest
+    # checks remain mandatory even when the current phase reaches 100%.
+    total = metadata_size + selection.media_bytes
+    done = 0
+    def advance(count):
+        nonlocal done
+        done += count
+        progress(done, total)
+    if progress is not None:
+        progress(0, total)
+    on_bytes = advance if progress is not None else None
+    if _hash(database, metadata_size, on_bytes=on_bytes) != selection.metadata_sha256:
         raise scope.ScopeError("Native package metadata checksum mismatch.")
     plan = _plan(database, selection)
     actual = []
     for item in plan.files:
-        digest = _hash(_file(root, item), item.size, md5=item.checksum)
+        digest = _hash(_file(root, item), item.size, md5=item.checksum, on_bytes=on_bytes)
         actual.append(_record(item, digest))
     if records != actual:
         raise scope.ScopeError("Native package content differs from reviewed selection.")
