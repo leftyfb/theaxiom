@@ -317,22 +317,33 @@ def _regular(path):
         raise scope.ScopeError("Native package file is missing.") from exc
 
 
-def _hash(path, size, *, md5=None, on_bytes=None):
-    if _regular(path) != size:
-        raise scope.ScopeError("Native package file size mismatch.")
+def _hash(path, size, *, md5=None, on_bytes=None, identity=None):
     sha = hashlib.sha256()
-    publisher = hashlib.md5(usedforsecurity=False)
+    publisher = hashlib.md5(usedforsecurity=False) if md5 is not None else None
     count = 0
-    with path.open("rb") as stream:
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as exc:
+        raise scope.ScopeError("Native package file is missing or unsafe.") from exc
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_size != size:
+            raise scope.ScopeError("Native package file size mismatch.")
+        before = _identity(info)
+        if identity is not None and before != identity:
+            raise scope.ScopeError("Native package changed during verification.")
         while block := stream.read(CHUNK):
             count += len(block)
             if count > size:
                 raise scope.ScopeError("Native package changed during verification.")
             sha.update(block)
-            publisher.update(block)
+            if publisher is not None:
+                publisher.update(block)
             if on_bytes is not None:
                 on_bytes(len(block))
-    if count != size or (md5 is not None and publisher.hexdigest() != md5):
+        if _identity(os.fstat(stream.fileno())) != before:
+            raise scope.ScopeError("Native package changed during verification.")
+    if count != size or (publisher is not None and publisher.hexdigest() != md5):
         raise scope.ScopeError("Native package publisher checksum mismatch.")
     return sha.hexdigest()
 
@@ -463,12 +474,17 @@ def verify(root, selection, manifest_sha256, *, progress=None, scan_progress=Non
     if progress is not None:
         progress(0, total)
     on_bytes = advance if progress is not None else None
-    if _hash(database, metadata_size, on_bytes=on_bytes) != selection.metadata_sha256:
+    def observed_identity(path):
+        return identities[path.relative_to(root).as_posix()] if capture else None
+    if _hash(database, metadata_size, on_bytes=on_bytes,
+             identity=observed_identity(database)) != selection.metadata_sha256:
         raise scope.ScopeError("Native package metadata checksum mismatch.")
     plan = _plan(database, selection)
     actual = []
     for item in plan.files:
-        digest = _hash(_file(root, item), item.size, md5=item.checksum, on_bytes=on_bytes)
+        path = _file(root, item)
+        digest = _hash(path, item.size, md5=item.checksum, on_bytes=on_bytes,
+                       identity=observed_identity(path))
         actual.append(_record(item, digest))
     if records != actual:
         raise scope.ScopeError("Native package content differs from reviewed selection.")
