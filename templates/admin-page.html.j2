@@ -1089,6 +1089,8 @@
             <button class="button" type="button" data-kolibri-action="recover" hidden>Recover native publication</button>
             <a class="button" data-kolibri-browse href="/kolibri/en/learn/" hidden>Browse</a>
             <p class="source-note" data-kolibri-feedback role="status"></p>
+            <progress data-kolibri-publication-progress max="100" aria-label="Current publication phase progress" hidden></progress>
+            <p class="source-note" data-kolibri-publication-metrics hidden></p>
             <section data-kolibri-selector hidden>
               <button class="button" data-kolibri-root type="button">Channel root</button>
               <button class="button" data-kolibri-full type="button">Select entire channel</button>
@@ -1255,6 +1257,46 @@
         const card = panel.closest('[data-source-id]');
         const sid = card.dataset.sourceId;
         const feedback = panel.querySelector('[data-kolibri-feedback]');
+        const publicationBar = panel.querySelector('[data-kolibri-publication-progress]');
+        const publicationMetrics = panel.querySelector('[data-kolibri-publication-metrics]');
+        let publicationSample = null, publicationReceived = 0;
+        const duration = seconds => {
+          const n = Math.max(0, Math.floor(seconds));
+          return Math.floor(n/60)+'m '+String(n%60).padStart(2,'0')+'s';
+        };
+        const renderPublication = () => {
+          const p = publicationSample;
+          publicationBar.hidden = publicationMetrics.hidden = !p || p.state !== 'active';
+          if (publicationBar.hidden) return;
+          const age = Math.max(0,(performance.now()-publicationReceived)/1000);
+          const stale = age > 10;
+          const measured = Number.isFinite(p.bytes_read) && Number.isFinite(p.total_bytes) &&
+            p.total_bytes > 0 && p.bytes_read >= 0 && p.bytes_read <= p.total_bytes;
+          const details = ['Elapsed '+duration(p.elapsed_seconds+age), 'Phase '+duration(p.phase_elapsed_seconds+age)];
+          if (measured) {
+            publicationBar.value = 100*p.bytes_read/p.total_bytes;
+            details.unshift(publicationBar.value.toFixed(1)+'% · '+size(p.bytes_read)+' / '+size(p.total_bytes)+' hashed');
+            if (!stale && p.speed_bytes_per_second > 0 && p.last_progress_age_seconds != null && p.last_progress_age_seconds+age < 30) {
+              details.push(size(p.speed_bytes_per_second)+'/s');
+              if (Number.isFinite(p.eta_seconds)) details.push(duration(p.eta_seconds)+' remaining (phase only)');
+            }
+            if (p.last_progress_age_seconds != null) {
+              const idle = p.last_progress_age_seconds+age;
+              details.push('Last byte progress '+duration(idle)+' ago');
+              if (idle >= 30) details.push('No recent byte progress; may be stalled');
+            } else if (p.phase_elapsed_seconds+age >= 30) details.push('No byte progress reported; may be stalled');
+          } else {
+            publicationBar.removeAttribute('value');
+            details.push(p.native_process_running === true ? 'Native process running · progress unavailable' :
+              p.native_process_running === false ? 'Native process exited · checking result' : 'Progress not measurable in this phase');
+          }
+          if (stale) {
+            publicationBar.hidden = true;
+            details.push('Status stale · cannot confirm current activity');
+          }
+          publicationMetrics.textContent = details.join(' · ');
+        };
+        setInterval(renderPublication, 1000);
         const selector = panel.querySelector('[data-kolibri-selector]');
         const topics = panel.querySelector('[data-kolibri-topics]');
         const count = panel.querySelector('[data-kolibri-count]');
@@ -1282,6 +1324,9 @@
           if (working && !snapshot?.publication_phase) return;
           try {
             status = snapshot || await get();
+            publicationSample = status.publication_progress || null;
+            publicationReceived = performance.now();
+            renderPublication();
             const job = status.job || {};
             const active = status.active;
             for (const button of panel.querySelectorAll('[data-kolibri-action]')) {
@@ -1296,6 +1341,8 @@
             }
             panel.querySelector('[data-kolibri-browse]').hidden = !status.published;
             if (status.publication_phase) feedback.textContent = "Publishing · " + status.publication_phase;
+            else if (publicationSample?.state === 'failed') feedback.textContent = 'Publication failed · '+(publicationSample.detail || 'Unknown error')+(status.recovery_pending ? ' · Recovery required; native readers closed.' : '');
+            else if (publicationSample?.state === 'completed' && !status.recovery_pending) feedback.textContent = status.published ? 'Publication completed · Published' : 'Publication operation completed';
             else if (status.recovery_pending) feedback.textContent='Previous publication did not complete. Both native reader origins are closed.';
             else if (active) feedback.textContent = '';
             else if (status.partial) feedback.textContent = job.detail || 'Download interrupted. Resume to retain verified resources.';
