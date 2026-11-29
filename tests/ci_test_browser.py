@@ -812,6 +812,7 @@ def exercise_kolibri_transfer_poll(browser, viewport):
     done = 0
     installed = False
     active = True
+    publication = None
 
     def snapshot():
         job = {"state": "downloading" if active else "completed", "active": active,
@@ -821,6 +822,10 @@ def exercise_kolibri_transfer_poll(browser, viewport):
                   "partial": active, "partial_update": active and installed,
                   "installed": {"version": 1, "media_bytes": 80} if installed else None,
                   "published": installed}
+        if publication:
+            status.update(publication_progress=publication,
+                          publication_phase=publication["phase"] if publication["state"] == "active" else None,
+                          active=publication["state"] == "active", candidate=publication["state"] != "completed")
         return dict(source, acquisition=job, kolibri=status, installed_verified=installed,
                     artifact={"bytes": 80} if installed else None,
                     publication={"enabled": installed, "published": installed},
@@ -859,6 +864,31 @@ def exercise_kolibri_transfer_poll(browser, viewport):
         active = False
         expect(summary).to_be_hidden()
         expect(card.locator('[data-field="replacement-summary-progress"]')).to_be_hidden()
+        expect(card.locator('[data-kolibri-action="unpublish"]')).to_be_enabled()
+        bar = card.locator("[data-kolibri-publication-progress]")
+        metrics = card.locator("[data-kolibri-publication-metrics]")
+        feedback = card.locator("[data-kolibri-feedback]")
+        publication = dict(state="active", phase="Verifying staged package",
+                           bytes_read=25, total_bytes=100, elapsed_seconds=5,
+                           phase_elapsed_seconds=5, last_progress_age_seconds=0,
+                           speed_bytes_per_second=5, eta_seconds=15, native_process_running=None)
+        expect(bar).to_be_visible()
+        expect(bar).to_have_attribute("value", "25")
+        expect(metrics).to_contain_text("25.0% · 25 B / 100 B hashed")
+        expect(feedback).to_contain_text("Verifying staged package")
+        expect(card.locator('[data-kolibri-action="publish-update"]')).to_be_disabled()
+        publication = dict(publication, bytes_read=50, last_progress_age_seconds=31)
+        expect(bar).to_have_attribute("value", "50")
+        expect(metrics).to_contain_text("No recent byte progress; may be stalled")
+        publication = dict(publication, phase="Importing selected lessons",
+                           bytes_read=None, total_bytes=None, native_process_running=True)
+        expect(bar).not_to_have_attribute("value", "50")
+        expect(metrics).to_contain_text("Native process running · progress unavailable")
+        publication = dict(publication, state="failed", detail="Checksum mismatch")
+        expect(bar).to_be_hidden()
+        expect(feedback).to_contain_text("Publication failed · Checksum mismatch")
+        publication = dict(publication, state="completed")
+        expect(feedback).to_contain_text("Publication completed")
         expect(card.locator('[data-kolibri-action="unpublish"]')).to_be_enabled()
     finally:
         page.close()
