@@ -162,6 +162,14 @@
     .source-card [hidden] { display: none !important; }
     .source-live:not(:has(> :not([hidden]))) { display: none; }
     .source-live { margin-top: .4rem; }
+    /* The header remains visible when a card is expanded. Keep one transfer
+       display; detailed fields remain a fallback when no header sample exists. */
+    .source-card:has(> summary [data-field="transfer-summary"]:not([hidden]))
+      :is([data-field="metrics"], [data-field="transfer"], [data-field="rate"],
+          [data-field="verification-label"], [data-field="verification"],
+          [data-field="replacement-progress"]) { display:none !important; }
+    .source-card:has(> summary [data-field="replacement-summary-progress"]:not([hidden]))
+      [data-zim-replacement-status] { display:none !important; }
     .source-expanded .source-actions { align-items: flex-start; gap: .4rem; margin-top: .45rem; }
     .source-expanded .source-actions .button { box-sizing: border-box; min-height: 36px; padding: .25rem .6rem; font-size: .9rem; line-height: 1.25; }
     @media (pointer: coarse) { .source-expanded .source-actions .button { min-height: 44px; } }
@@ -1119,7 +1127,7 @@
         <div class="busy-indicator" data-pdf-busy hidden><span class="busy-spinner" aria-hidden="true"></span><span role="status" data-pdf-busy-text></span></div>
         <p class="source-note" data-pdf-feedback role="status"></p>
         {% if url_managed and not source.pdf_download %}<p class="source-note">Configured download URL is unsupported. Edit the source URL.</p>{% endif %}
-        {% elif source.acquisition_reason and source.acquisition_reason != 'acquisition disabled pending storage safety integration' %}<p class="source-note" data-field="acquisition-reason">{{ source.acquisition_reason }}</p>{% endif %}
+        {% elif source.adapter != 'kolibri' and source.acquisition_reason and source.acquisition_reason != 'acquisition disabled pending storage safety integration' %}<p class="source-note" data-field="acquisition-reason">{{ source.acquisition_reason }}</p>{% endif %}
         {% if pub %}<p class="source-note" data-publication-feedback role="status"></p>{% endif %}
         {% if pub %}<p class="source-note" data-field="publication-status" role="status"{% if pub.published %} hidden{% endif %}>{{ publication_label }}</p>{% endif %}
         <dl class="source-metadata">
@@ -1289,13 +1297,7 @@
             panel.querySelector('[data-kolibri-browse]').hidden = !status.published;
             if (status.publication_phase) feedback.textContent = "Publishing · " + status.publication_phase;
             else if (status.recovery_pending) feedback.textContent='Previous publication did not complete. Both native reader origins are closed.';
-            else if (active) {
-              const remaining = job.expected_bytes - job.downloaded_bytes;
-              const eta = job.speed_bytes_per_second > 0 && remaining >= 0 ?
-                remaining / job.speed_bytes_per_second : null;
-              feedback.textContent = transferStatus({...job, eta_seconds:eta}, status.partial_update)?.text ||
-                'Educational acquisition in progress.';
-            }
+            else if (active) feedback.textContent = '';
             else if (status.partial) feedback.textContent = job.detail || 'Download interrupted. Resume to retain verified resources.';
             else if (job.state === 'failed') feedback.textContent = job.detail || 'Download failed';
             else if (status.installed) feedback.textContent = 'Installed version '+status.installed.version+' · '+bytes(status.installed.media_bytes);
@@ -3314,6 +3316,13 @@
           summary.hidden = !text;
           summary.textContent = text;
         }
+        if (replacementTransfer) field('summary-progress').hidden = true;
+        else if (initialTransfer) {
+          const compact = field('summary-progress');
+          compact.hidden = false;
+          if (initialTransfer.percent != null) compact.value = initialTransfer.percent;
+          else compact.removeAttribute('value');
+        } else if (['pdf','epub'].includes(source?.adapter)) field('summary-progress').hidden = true;
         if (replacementStatus) {
           const transfer = replacementTransfer;
           for (const name of ['replacement-progress','replacement-summary-progress']) {
@@ -3355,6 +3364,16 @@
               card.dataset.stagedDeletePosting === 'true' ||
               (op === 'prepare' && !source?.replacement_available) ||
               (op === 'download' && !['prepared','failed','interrupted','cancelled'].includes(replacementState));
+          }
+        }
+        if (source?.adapter === 'kolibri') {
+          const publicationSummary = field('publication-summary');
+          if (publicationSummary) publicationSummary.textContent = pub?.published ? 'Published' : '';
+          const publicationStatus = field('publication-status');
+          if (publicationStatus) {
+            publicationStatus.hidden = !!pub?.published;
+            publicationStatus.textContent = source.kolibri?.publication_phase ? 'Publishing' :
+              pub?.ready_for_publication ? 'Verified · ready to publish' : 'Unpublished';
           }
         }
         const toggle = field('publication-toggle');
@@ -3419,7 +3438,7 @@
               card.querySelector('[data-field="status"]').textContent = source.installed_verified ? size(source.artifact?.bytes) : (source.artifact ? 'Not installed or invalid' : 'Not downloaded');
               card.querySelector('[data-field="status"]').className = 'badge' + (source.installed_verified ? ' enabled' : '');
             } else if (source?.adapter === 'kolibri') {
-              if (source.acquisition || source.installed_verified) render(card, source.acquisition, false, source);
+              if (source.acquisition || source.installed_verified) render(card, source.acquisition, false, source.installed_verified ? source : null);
               else card.querySelector('[data-field="status"]').textContent = 'Not downloaded';
               document.dispatchEvent(new CustomEvent('axiom-kolibri-status', {detail:{source_id:source.source_id,status:source.kolibri}}));
             } else if (source?.installed_verified) {

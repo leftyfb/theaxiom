@@ -801,6 +801,68 @@ def exercise_automatic_eligibility(browser, viewport):
         page.close()
 
 
+
+def exercise_kolibri_transfer_poll(browser, viewport):
+    """An open card advances without reload, with exactly one visible transfer."""
+    from test_admin_page_template import profile, render
+
+    source = dict(profile("education", format="kolibri", kolibri_channel_id="a"*32),
+                  publication={"enabled": False, "published": False}, acquisition=None)
+    page = browser.new_page(viewport=viewport)
+    done = 0
+    installed = False
+    active = True
+
+    def snapshot():
+        job = {"state": "downloading" if active else "completed", "active": active,
+               "downloaded_bytes": done, "expected_bytes": 100,
+               "speed_bytes_per_second": 5, "eta_seconds": (100-done)/5}
+        status = {"configured": True, "active": active, "job": job,
+                  "partial": active, "partial_update": active and installed,
+                  "installed": {"version": 1, "media_bytes": 80} if installed else None,
+                  "published": installed}
+        return dict(source, acquisition=job, kolibri=status, installed_verified=installed,
+                    artifact={"bytes": 80} if installed else None,
+                    publication={"enabled": installed, "published": installed},
+                    replacement=job if active and installed else None)
+
+    try:
+        page.route("http://fixture.local/admin/sources", lambda route: route.fulfill(
+            content_type="text/html", body=render([source])))
+        page.route("http://fixture.local/api/sources", lambda route: route.fulfill(
+            json={"sources": [snapshot()], "revision": 0, "acquisition_stale": False}))
+        page.route("http://fixture.local/api/kolibri?*", lambda route: route.fulfill(
+            json=snapshot()["kolibri"]))
+        mock_idle_update_notifications(page)
+        page.goto("http://fixture.local/admin/sources")
+        card = page.locator('[data-source-id="education"]')
+        card.locator("summary.source-header").click()
+        summary = card.locator('[data-field="transfer-summary"]')
+        expect(summary).to_contain_text("0.0%")
+        expect(card.locator('[data-field="status"]')).to_have_text("Downloading")
+        done = 25
+        expect(summary).to_contain_text("25.0% · 25 B / 100 B")
+        expect(summary).to_contain_text("5 B/s")
+        expect(card.locator('[data-field="summary-progress"]')).to_be_visible()
+        expect(card.locator('[data-field="transfer"]')).to_be_hidden()
+        expect(card.locator('[data-field="metrics"]')).to_be_hidden()
+        expect(card.locator('[data-kolibri-feedback]')).to_have_text("")
+        installed = True
+        done = 50
+        expect(summary).to_contain_text("Downloading update · 50.0%")
+        expect(card.locator('[data-field="status"]')).to_have_text("80 B")
+        expect(card.locator('[data-field="replacement-summary-progress"]')).to_be_visible()
+        expect(card.locator('[data-field="summary-progress"]')).to_be_hidden()
+        expect(card.locator('[data-field="replacement-progress"]')).to_be_hidden()
+        expect(card.locator('[data-zim-replacement-status]')).to_be_hidden()
+        done = 100
+        active = False
+        expect(summary).to_be_hidden()
+        expect(card.locator('[data-field="replacement-summary-progress"]')).to_be_hidden()
+        expect(card.locator('[data-kolibri-action="unpublish"]')).to_be_enabled()
+    finally:
+        page.close()
+
 def exercise_history_poll(browser, viewport):
     """Use the real source-card DOM and poller with two independent timelines."""
     from test_admin_page_template import profile, render
@@ -1793,6 +1855,7 @@ def main():
                                         ("source-activity", exercise_source_activity),
                                         ("batch-update", exercise_batch_update_journey),
                                         ("history-poll", exercise_history_poll),
+                                        ("kolibri-transfer-poll", exercise_kolibri_transfer_poll),
                                         ("automatic-eligibility", exercise_automatic_eligibility),
                                         ("source-order", exercise_source_order),
                                         ("source-reconciliation", exercise_source_revision_reconciliation),

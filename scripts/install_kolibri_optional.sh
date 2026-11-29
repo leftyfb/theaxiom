@@ -56,9 +56,27 @@ with pdf_source._directory("library", writing=True, format_name="kolibri") as (f
     os.mkdir("live", mode=0o700, dir_fd=fd)
 PY
 install -d -m 0700 -o theaxiom -g theaxiom "$state" "$state/home" "$state/registry"
-python3 -m venv "$venv"
-"$venv/bin/python" -m pip install 'kolibri==0.19.5'
-"$venv/bin/python" -c 'from importlib.metadata import version; assert version("kolibri") == "0.19.5"'
+# Only the newly-created, root-owned executable runtime is public-readable.
+# Keep the restrictive process umask for credentials and learner state.
+runtime="$(dirname "$venv")"
+[[ ! -L $runtime ]] || { echo "Unexpected runtime symlink" >&2; exit 1; }
+if [[ ! -e $runtime ]]; then
+  install -d -m 0755 -o root -g root "$runtime"
+fi
+[[ -d $runtime && $(stat -c '%u' "$runtime") == 0 ]] || { echo "Runtime must be root-owned" >&2; exit 1; }
+runuser -u theaxiom -- test -x "$runtime"
+runuser -u theaxiom -- test ! -w "$runtime"
+(
+  umask 022
+  python3 -m venv "$venv"
+  "$venv/bin/python" -m pip install 'kolibri==0.19.5'
+)
+runuser -u theaxiom -- "$venv/bin/python" -c 'from importlib.metadata import version; assert version("kolibri") == "0.19.5"'
+runuser -u theaxiom -- test -x "$venv/bin/kolibri"
+runuser -u theaxiom -- test ! -w "$runtime"
+runuser -u theaxiom -- test ! -w "$venv"
+runuser -u theaxiom -- test ! -w "$venv/bin"
+runuser -u theaxiom -- test ! -w "$venv/bin/kolibri"
 
 # Generate an independent native admin password; never place it on a command
 # line or in the journal. Keep a root-only recovery record, not Axiom credentials.

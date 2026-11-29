@@ -18,7 +18,8 @@ const card = {setAttribute(){}, querySelectorAll(){return [];}, dataset:{sourceI
 }};
 const requests = [];
 let next;
-global.document = {activeElement:{closest(){return null;}},
+global.CustomEvent = class { constructor(type, options){this.type=type; this.detail=options.detail;} };
+global.document = {dispatchEvent(){}, activeElement:{closest(){return null;}},
   querySelectorAll: selector => selector === '.source-row' ? [] : [card], getElementById: id =>
   ['source-update-summary', 'source-refresh-feedback'].includes(id) ? (fields[id] ??= {}) : ({})};
 global.window = {axiomSourceRevision: () => 0, setTimeout(fn, ms) {if(ms===2000) next=fn; return 1;}, clearTimeout(){}};
@@ -265,3 +266,30 @@ def test_initial_transfer_summary_matches_replacement_metrics_and_clears_rate():
     assert "remaining" not in third["transfer-summary"]["textContent"]
     assert fourth["transfer-summary"]["hidden"]
     assert fifth["transfer-summary"]["hidden"]
+
+
+def test_kolibri_initial_and_staged_transfers_advance_without_reload():
+    def sample(done, installed=False, active=True):
+        data = job("downloading" if active else "completed",
+                   speed_bytes_per_second=5, eta_seconds=(100-done)/5)
+        source = data["sources"][0]
+        source.update(adapter="kolibri", installed_verified=installed,
+                      artifact={"bytes": 80} if installed else None,
+                      kolibri={"configured": True, "active": active})
+        source["acquisition"]["downloaded_bytes"] = done
+        if installed and active:
+            source["replacement"] = dict(source["acquisition"])
+        return data
+
+    first, second, staged, finished = run_ui([
+        sample(0), sample(25), sample(50, True), sample(100, True, False),
+    ])["states"]
+    assert first["status"]["textContent"] == "Downloading"
+    assert second["summary-progress"]["value"] == 25
+    assert "25.0% · 25 B / 100 B" in second["transfer-summary"]["textContent"]
+    assert "5 B/s" in second["transfer-summary"]["textContent"]
+    assert staged["status"]["textContent"] == "80 B"
+    assert staged["summary-progress"]["hidden"]
+    assert staged["replacement-summary-progress"]["value"] == 50
+    assert finished["transfer-summary"]["hidden"]
+    assert finished["replacement-summary-progress"]["hidden"]
