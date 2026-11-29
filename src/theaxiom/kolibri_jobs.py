@@ -96,7 +96,19 @@ class Jobs:
         args = (self._package(sid, artifact), self._selection(artifact), artifact["manifest_sha256"])
         if sid not in self.publication_phase:
             return native.verify(*args)
-        return native.verify(*args, progress=lambda done, total: self._publication_bytes(sid, done, total))
+        label = self.publication_phase[sid]
+
+        def scan(done, total):
+            if done == 0:
+                self._phase(sid, label + " — checking file tree")
+            self._publication_sample(sid, done, total, unit="files")
+
+        def hashed(done, total):
+            if done == 0:
+                self._phase(sid, label)
+            self._publication_bytes(sid, done, total)
+
+        return native.verify(*args, progress=hashed, scan_progress=scan)
 
     def _phase(self, sid, label):
         with self.lock:
@@ -107,18 +119,23 @@ class Jobs:
             self.publication_phase[sid] = label
             self._publication_progress[sid] = dict(state="active", phase=label,
                 started=previous.get("started", now), phase_started=now,
-                last_progress=None, bytes_read=None, total_bytes=None, sampled=now)
+                last_progress=None, bytes_read=None, total_bytes=None,
+                files_checked=None, total_files=None, sampled=now)
 
     def _publication_bytes(self, sid, done, total):
+        self._publication_sample(sid, done, total, unit="bytes")
+
+    def _publication_sample(self, sid, done, total, *, unit):
         now = time.monotonic()
+        done_key, total_key = ("bytes_read", "total_bytes") if unit == "bytes" else ("files_checked", "total_files")
         with self.lock:
             progress = self._publication_progress.get(sid)
             if not progress or progress["state"] != "active":
                 return
-            previous = progress["bytes_read"]
+            previous = progress[done_key]
             if previous is not None and done != total and now-progress["sampled"] < .25:
                 return
-            progress.update(bytes_read=done, total_bytes=total, sampled=now)
+            progress.update({done_key: done, total_key: total, "sampled": now})
             if done > (previous or 0):
                 progress["last_progress"] = now
 
@@ -135,7 +152,8 @@ class Jobs:
             process = self._publication_process.get(sid)
             return dict(state=progress["state"], phase=progress["phase"],
                 elapsed_seconds=max(0, end-progress["started"]), phase_elapsed_seconds=phase_elapsed,
-                bytes_read=done, total_bytes=total, last_progress_age_seconds=age,
+                bytes_read=done, total_bytes=total, files_checked=progress["files_checked"],
+                total_files=progress["total_files"], last_progress_age_seconds=age,
                 speed_bytes_per_second=rate, eta_seconds=(total-done)/rate if rate and total is not None else None,
                 native_process_running=process.poll() is None if process is not None else None,
                 detail=progress.get("detail"))
