@@ -163,11 +163,12 @@ def _manifest(selection, metadata_size, records):
 
 
 def acquire(root, selection, *, progress=lambda n, total: None, guard=lambda n: None,
-            stop=lambda: False, resume=False, workers=8):
+            stop=lambda: False, resume=False, workers=8, phase=lambda label: None):
     """Acquire the reviewed scope; only verified resources contribute to progress."""
     if type(workers) is not int or not 1 <= workers <= 8:
         raise ValueError("Invalid acquisition worker count")
     root = Path(root)
+    phase("Checking storage and partial package")
     guard(0)
     if resume and root.exists():
         # Inspect existing directories before opening any files or removing partials.
@@ -187,6 +188,7 @@ def acquire(root, selection, *, progress=lambda n, total: None, guard=lambda n: 
     else:
         guard(scope.MAX_DATABASE_BYTES + selection.media_bytes)
         root.mkdir(exist_ok=False)
+    phase("Preparing channel metadata")
     database = _database(root, selection.channel_id)
     database.parent.mkdir(parents=True, exist_ok=True)
     if database.exists():
@@ -198,6 +200,7 @@ def acquire(root, selection, *, progress=lambda n, total: None, guard=lambda n: 
         _, _, metadata_size = fetch_metadata(selection.channel_id, database,
             version=selection.version, digest=selection.metadata_sha256, guard=guard,
             base_url=selection.base_url)
+    phase("Planning selected resources")
     plan = _plan(database, selection)
     total = plan.total_bytes
     expected = {database.relative_to(root).as_posix()}
@@ -206,6 +209,7 @@ def acquire(root, selection, *, progress=lambda n, total: None, guard=lambda n: 
         for name in files:
             if (Path(parent) / name).relative_to(root).as_posix() not in expected:
                 raise scope.ScopeError("Partial package contains unexpected files.")
+    phase("Checking existing partial files")
     lock = threading.Lock()
     stopped = threading.Event()
     done = 0
@@ -227,6 +231,7 @@ def acquire(root, selection, *, progress=lambda n, total: None, guard=lambda n: 
                 continue
         remaining.append(item)
     guard(total - done)
+    phase("Downloading resources")
     progress(done, total)
 
     def is_stopped():
@@ -288,6 +293,7 @@ def acquire(root, selection, *, progress=lambda n, total: None, guard=lambda n: 
                 first_error = pdf_transport.Cancelled()
     if first_error is not None:
         raise first_error
+    phase("Writing verified package manifest")
     checked_guard(0)
     data = json.dumps(_manifest(selection, metadata_size,
                       [records[item.storage_path] for item in plan.files]), sort_keys=True,

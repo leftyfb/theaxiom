@@ -313,7 +313,9 @@
       .sources-admin #mobile-selection #group-count { flex:1; }
       .sources-admin #source-selection-panel { display:none; }
       .sources-admin .source-header > div { display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:1rem; }
-      .sources-admin .source-header h3, .sources-admin .source-header .source-subtitle { grid-column:1; }
+      .sources-admin .source-header h3, .sources-admin .source-header .source-subtitle,
+      .sources-admin .source-header [data-field="transfer-summary"],
+      .sources-admin .source-header [data-field="replacement-summary-progress"] { grid-column:1; }
       .sources-admin .source-header .compact-publication { grid-column:2; grid-row:1 / span 2;
         align-self:center; text-align:right; max-width:12rem; }
       body:not(.reordering) .sources-admin .source-order-controls { display:none; }
@@ -994,8 +996,14 @@
             <h3>{{ source.profile.title }}</h3>
             <p class="source-subtitle">{{ source.configuration.format|upper }}{% if source.profile.description %} · {{ source.profile.description }}{% endif %}</p>
 
-            <p class="source-note" data-field="transfer-summary" hidden></p>
-            <progress data-field="replacement-summary-progress" max="100" aria-label="Replacement update progress" hidden></progress>
+            {% set native_job = (source.kolibri or {}).get('job', {}) %}
+            {% set native_active = source.adapter == 'kolibri' and (source.kolibri or {}).get('active') and not (source.kolibri or {}).get('publication_phase') %}
+            {% set native_transfer = native_active and native_job.get('active') and native_job.get('state') == 'downloading' %}
+            {% set native_total = native_job.get('expected_bytes', 0) %}
+            {% set native_done = native_job.get('downloaded_bytes', 0) %}
+            {% set native_measured = native_transfer and native_total is number and native_total > 0 and native_done is number and 0 <= native_done <= native_total %}
+            <p class="source-note" data-field="transfer-summary"{% if not native_active %} hidden{% endif %}>{% if native_active %}{% if native_measured %}{{ native_job.get('phase') or ('Downloading update' if source.installed_verified else 'Downloading') }} · {{ ('%.1f' % (100 * native_done / native_total)) }}% · {{ native_done|filesizeformat }} / {{ native_total|filesizeformat }}{% else %}{{ native_job.get('phase') or 'Preparing operation' }}{% endif %}{% endif %}</p>
+            <progress data-field="replacement-summary-progress" max="100" aria-label="Replacement update progress"{% if not (native_active and source.installed_verified) %} hidden{% endif %}{% if native_measured %} value="{{ 100 * native_done / native_total }}"{% endif %}></progress>
             {% if pub %}<span class="compact-publication" data-field="publication-summary">{{ "Published" if pub.published else (pub.publication_reason or "Reader unavailable") if pub.enabled and pub.ready_for_publication else "Reader unavailable" if pub.enabled else "" }}</span>{% endif %}
           </div>
           <span class="badge enabled" data-field="update-status" role="status"{% if (source.automatic_update|default({})).policy == "disabled" or not source.update_check or source.update_check.state != "update_available" and not source.update_check.candidate_token %} hidden{% endif %}>Update available</span>
@@ -1252,6 +1260,10 @@
         if (Number.isInteger(value) && (revision === null || value >= revision)) revision = value;
       };
       {{ transfer_helpers() }}
+      // Native transfers have their own lightweight status lane. Rendering the
+      // complete catalog may involve unrelated archive/storage probes.
+      let rendered = {{ catalog|default({})|tojson }};
+      const nativeInitial = new Map((rendered.sources || []).filter(source => source.adapter === 'kolibri').map(source => [source.source_id, source.kolibri]));
       // Native educational selection is intentionally explicit and scoped.
       for (const panel of document.querySelectorAll('[data-kolibri-controls]')) {
         const card = panel.closest('[data-source-id]');
@@ -1323,21 +1335,70 @@
           if (!response.ok) throw new Error(data.error || 'Kolibri operation failed');
           return data;
         };
-        const get = async (parent) => {
-          const response = await fetch('/api/kolibri?'+new URLSearchParams({source_id:sid,...(parent?{parent}:{})}));
+        const get = async (parent, signal) => {
+          const response = await fetch('/api/kolibri?'+new URLSearchParams({source_id:sid,...(parent?{parent}:{})}), {cache:'no-store', signal});
           const data = await response.json();
           if (!response.ok) throw new Error(data.error || 'Kolibri unavailable');
           return data;
         };
+        const header = card.querySelector('[data-field="transfer-summary"]');
+        const initialBar = card.querySelector('[data-field="summary-progress"]');
+        const updateBar = card.querySelector('[data-field="replacement-summary-progress"]');
+        const renderTransfer = (stale = false) => {
+          const job = status?.job || {};
+          const active = status?.active && !status.publication_phase;
+          const transfer = active && job.active ? transferStatus(job, !!status.installed) : null;
+          const preparing = active && !transfer;
+          let label = transfer?.text || (preparing ? job.phase || 'Preparing operation' : '');
+          if (transfer && job.phase && job.phase !== 'Downloading resources') {
+            label = job.phase + (job.state === 'downloading' && transfer.transferPercent > 0 ? ' · '+transfer.progress : '');
+          }
+          if (stale && (active || header.textContent)) label = (label || header.textContent) + ' · Status delayed; last available sample';
+          header.textContent = label;
+          header.hidden = !label;
+          const visible = !!(transfer || preparing);
+          for (const [bar, replacement] of [[initialBar,false],[updateBar,true]]) {
+            bar.hidden = !visible || !!status?.installed !== replacement;
+            if (transfer?.percent != null && (!job.phase || job.phase === 'Downloading resources')) bar.value = transfer.percent;
+            else bar.removeAttribute('value');
+          }
+          if (status?.installed) {
+            const badge = card.querySelector('[data-field="status"]');
+            badge.textContent = size(status.installed.media_bytes);
+            badge.className = 'badge enabled';
+          } else if (active) {
+            const badge = card.querySelector('[data-field="status"]');
+            badge.textContent = job.state === 'verifying' ? 'Verifying' : job.state === 'downloading' ? 'Downloading' : 'Preparing';
+            badge.className = 'badge';
+          }
+        };
         const refreshStatus = async (snapshot = null) => {
-          if (working && !snapshot?.publication_phase) return;
+          if (working && !snapshot?.publication_phase && !snapshot?.active) return;
           try {
-            status = snapshot || await get();
+            const next = snapshot || await get();
+            if (!next?.configured && status?.active) {
+              renderTransfer(true);
+              return;
+            }
+            status = next;
+            if (status.configured) card.dataset.nativeStatusOwned = 'true';
+            renderTransfer();
             publicationSample = status.publication_progress || null;
             publicationReceived = performance.now();
             renderPublication();
             const job = status.job || {};
             const active = status.active;
+            card.dataset.nativeBusy = String(!!active || !!status.recovery_pending);
+            for (const button of card.querySelectorAll('[data-catalog-edit], [data-catalog-remove]'))
+              button.disabled = card.dataset.nativeBusy === 'true' || !status.configured;
+            const pubSummary = card.querySelector('[data-field="publication-summary"]');
+            if (pubSummary) pubSummary.textContent = status.published ? 'Published' : '';
+            const pubStatus = card.querySelector('[data-field="publication-status"]');
+            if (pubStatus) {
+              pubStatus.hidden = !!status.published;
+              pubStatus.textContent = status.publication_phase ? 'Publishing' :
+                status.installed ? 'Verified · ready to publish' : 'Unpublished';
+            }
             for (const button of panel.querySelectorAll('[data-kolibri-action]')) {
               const action = button.dataset.kolibriAction;
               button.hidden = !({
@@ -1359,8 +1420,29 @@
             else if (status.installed) feedback.textContent = 'Installed version '+status.installed.version+' · '+bytes(status.installed.media_bytes);
             else if (!selector.hidden) { /* preserve the active selection status */ }
             else feedback.textContent = status.configured ? 'Select topics or lessons to download.' : 'Optional native service unavailable.';
-          } catch (error) { feedback.textContent = error.message; }
+          } catch (error) {
+            renderTransfer(true);
+            if (!status?.active) feedback.textContent = error.message;
+          }
         };
+        let nativePolling = false;
+        const pollNative = async () => {
+          if (nativePolling || document.hidden) return;
+          nativePolling = true;
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), 5000);
+          try {
+            await refreshStatus(await get(null, controller.signal));
+          } catch (_) {
+            if (status?.active) renderTransfer(true);
+          } finally {
+            clearTimeout(timeout);
+            nativePolling = false;
+          }
+        };
+        if (nativeInitial.get(sid)) refreshStatus(nativeInitial.get(sid));
+        pollNative();
+        setInterval(pollNative, 2000);
         const invalidate = () => {
           reviewed = null; download.hidden = true; save.hidden = true; estimate.textContent = '';
           count.textContent = chosen.size+' selected';
@@ -1432,13 +1514,15 @@
           } catch(e){feedback.textContent=e.message;}
           finally {working=false; button.disabled=false; if(selector.hidden)await refreshStatus();}
         });
-        card.addEventListener('toggle',()=>{if(card.open)refreshStatus();});
-        document.addEventListener("axiom-kolibri-status",event=>{if(event.detail.source_id===sid)refreshStatus(event.detail.status);});
+        card.addEventListener('toggle',()=>{if(card.open)pollNative();});
+        document.addEventListener("axiom-kolibri-status", event => {
+          if (event.detail.source_id === sid && card.dataset.nativeStatusOwned !== 'true')
+            refreshStatus(event.detail.status);
+        });
       }
       // One authoritative snapshot for the rendered cards and one mutation
       // lane for catalog-revision-sensitive actions. Downloads themselves
       // remain independent; only short revision-sensitive requests serialize.
-      let rendered = {{ catalog|default({})|tojson }};
       let mutationEpoch = 0;
       window.axiomSourceEpoch = () => mutationEpoch;
       window.axiomMarkSourcesRendered = data => { rendered = data; };
@@ -3290,7 +3374,7 @@
       function controls(card, source, acquisitionStale = false) {
         const field = name => card.querySelector('[data-field="' + name + '"]');
         const pub = source?.publication;
-        const blocked = source?.mutation_blocked !== false || !!pub?.error;
+        const blocked = source?.mutation_blocked !== false || !!pub?.error || card.dataset.nativeBusy === 'true';
         card.querySelector('[data-catalog-edit]').disabled = blocked;
         card.querySelector('[data-catalog-remove]').disabled = blocked;
         if (['pdf','epub'].includes(card.dataset.filterFormat)) {
@@ -3363,17 +3447,18 @@
         const replacement = source?.replacement;
         const replacementState = replacement?.state || '';
         const replacementStatus = card.querySelector('[data-zim-replacement-status]');
+        const native = source?.adapter === 'kolibri' && card.dataset.nativeStatusOwned === 'true';
         const replacementTransfer = transferStatus(replacement, true);
         const initialTransfer = source?.acquisition?.active === true && !source?.installed_verified &&
           (source?.zim_download || source?.adapter === "kolibri" || !acquisitionStale) ? transferStatus(source.acquisition) : null;
         const summary = field('transfer-summary');
-        if (summary) {
+        if (summary && !native) {
           const text = (replacementTransfer || initialTransfer)?.text || '';
           summary.hidden = !text;
           summary.textContent = text;
         }
-        if (replacementTransfer) field('summary-progress').hidden = true;
-        else if (initialTransfer) {
+        if (!native && replacementTransfer) field('summary-progress').hidden = true;
+        else if (!native && initialTransfer) {
           const compact = field('summary-progress');
           compact.hidden = false;
           if (initialTransfer.percent != null) compact.value = initialTransfer.percent;
@@ -3383,7 +3468,7 @@
           const transfer = replacementTransfer;
           for (const name of ['replacement-progress','replacement-summary-progress']) {
             const bar = field(name);
-            if (!bar) continue;
+            if (!bar || native) continue;
             bar.hidden = !transfer;
             if (transfer?.percent != null) bar.value = transfer.percent;
             else bar.removeAttribute('value');
@@ -3422,7 +3507,7 @@
               (op === 'download' && !['prepared','failed','interrupted','cancelled'].includes(replacementState));
           }
         }
-        if (source?.adapter === 'kolibri') {
+        if (source?.adapter === 'kolibri' && !native) {
           const publicationSummary = field('publication-summary');
           if (publicationSummary) publicationSummary.textContent = pub?.published ? 'Published' : '';
           const publicationStatus = field('publication-status');
@@ -3494,9 +3579,13 @@
               card.querySelector('[data-field="status"]').textContent = source.installed_verified ? size(source.artifact?.bytes) : (source.artifact ? 'Not installed or invalid' : 'Not downloaded');
               card.querySelector('[data-field="status"]').className = 'badge' + (source.installed_verified ? ' enabled' : '');
             } else if (source?.adapter === 'kolibri') {
-              if (source.acquisition || source.installed_verified) render(card, source.acquisition, false, source.installed_verified ? source : null);
-              else card.querySelector('[data-field="status"]').textContent = 'Not downloaded';
-              document.dispatchEvent(new CustomEvent('axiom-kolibri-status', {detail:{source_id:source.source_id,status:source.kolibri}}));
+              // Independent native polling owns transfer feedback once it has
+              // a valid snapshot; use the catalog as a bootstrap fallback.
+              if (card.dataset.nativeStatusOwned !== 'true') {
+                if (source.acquisition || source.installed_verified) render(card, source.acquisition, false, source.installed_verified ? source : null);
+                else card.querySelector('[data-field="status"]').textContent = 'Not downloaded';
+                document.dispatchEvent(new CustomEvent('axiom-kolibri-status', {detail:{source_id:source.source_id,status:source.kolibri}}));
+              }
             } else if (source?.installed_verified) {
               render(card, source.acquisition, false, source);
             } else if (source?.zim_download) {

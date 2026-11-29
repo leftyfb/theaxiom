@@ -813,6 +813,8 @@ def exercise_kolibri_transfer_poll(browser, viewport):
     installed = False
     active = True
     publication = None
+    catalog_unavailable = True
+    native_unavailable = False
 
     def snapshot():
         job = {"state": "downloading" if active else "completed", "active": active,
@@ -833,11 +835,19 @@ def exercise_kolibri_transfer_poll(browser, viewport):
 
     try:
         page.route("http://fixture.local/admin/sources", lambda route: route.fulfill(
-            content_type="text/html", body=render([source])))
-        page.route("http://fixture.local/api/sources", lambda route: route.fulfill(
-            json={"sources": [snapshot()], "revision": 0, "acquisition_stale": False}))
-        page.route("http://fixture.local/api/kolibri?*", lambda route: route.fulfill(
-            json=snapshot()["kolibri"]))
+            content_type="text/html", body=render([snapshot()])))
+        def catalog_poll(route):
+            if catalog_unavailable:
+                route.abort()
+            else:
+                route.fulfill(json={"sources": [snapshot()], "revision": 0, "acquisition_stale": False})
+        def native_poll(route):
+            if native_unavailable:
+                route.fulfill(status=409, json={"error": "Status unavailable"})
+            else:
+                route.fulfill(json=snapshot()["kolibri"])
+        page.route("http://fixture.local/api/sources", catalog_poll)
+        page.route("http://fixture.local/api/kolibri?*", native_poll)
         mock_idle_update_notifications(page)
         page.goto("http://fixture.local/admin/sources")
         card = page.locator('[data-source-id="education"]')
@@ -852,6 +862,11 @@ def exercise_kolibri_transfer_poll(browser, viewport):
         expect(card.locator('[data-field="transfer"]')).to_be_hidden()
         expect(card.locator('[data-field="metrics"]')).to_be_hidden()
         expect(card.locator('[data-kolibri-feedback]')).to_have_text("")
+        native_unavailable = True
+        expect(summary).to_contain_text("Status delayed; last available sample")
+        expect(summary).to_contain_text("25.0%")
+        expect(card.locator('[data-field="summary-progress"]')).to_be_visible()
+        native_unavailable = False
         installed = True
         done = 50
         expect(summary).to_contain_text("Downloading update · 50.0%")
@@ -860,6 +875,11 @@ def exercise_kolibri_transfer_poll(browser, viewport):
         expect(card.locator('[data-field="summary-progress"]')).to_be_hidden()
         expect(card.locator('[data-field="replacement-progress"]')).to_be_hidden()
         expect(card.locator('[data-zim-replacement-status]')).to_be_hidden()
+        # Fresh page during transfer, while the full catalog poll is unavailable.
+        page.reload()
+        expect(summary).to_contain_text("50.0%")
+        card.locator("summary.source-header").click()
+        catalog_unavailable = False
         done = 100
         active = False
         expect(summary).to_be_hidden()
