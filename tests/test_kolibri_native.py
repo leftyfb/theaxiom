@@ -246,3 +246,139 @@ def test_storage_guard_failure_prevents_completion(source, tmp_path):
     with pytest.raises(ValueError, match="storage changed"):
         native.acquire(root, selected, guard=guard)
     assert not (root/native.MANIFEST).exists()
+
+
+def test_operation_receipt_does_not_rehash_unchanged_package(source, tmp_path, monkeypatch):
+    selection, _, _ = source
+    root = tmp_path/"package"
+    digest = native.acquire(root, selection)
+    original = native._hash
+    hashed = []
+    def count_hash(path, size, **kwargs):
+        hashed.append(path)
+        return original(path, size, **kwargs)
+    monkeypatch.setattr(native, "_hash", count_hash)
+    receipt = native.verify(root, selection, digest, capture=True)
+    assert len(hashed) == 4  # metadata and three media files
+    scans = []
+    native.recheck(root, selection, digest, receipt, progress=lambda n,t: scans.append((n,t)))
+    assert len(hashed) == 4
+    assert scans[0] == (0, 5) and scans[-1] == (5, 5)
+    # A subsequent operation always requires fresh full hashes.
+    native.verify(root, selection, digest, capture=True)
+    assert len(hashed) == 8
+
+
+@pytest.mark.parametrize("change", ["same-size-write", "replacement", "extra", "link", "manifest", "missing"])
+def test_operation_receipt_rejects_changed_package(source, tmp_path, change):
+    import os
+    selection, _, _ = source
+    root = tmp_path/"package"
+    digest = native.acquire(root, selection)
+    receipt = native.verify(root, selection, digest, capture=True)
+    file = next(root.rglob("*.perseus"))
+    if change == "same-size-write":
+        original = file.stat()
+        file.write_bytes(b"x" * original.st_size)
+        os.utime(file, ns=(original.st_atime_ns, original.st_mtime_ns))
+    elif change == "replacement":
+        other = tmp_path/"replacement"
+        other.write_bytes(file.read_bytes())
+        other.replace(file)
+    elif change == "extra":
+        (file.parent/"extra").write_bytes(b"x")
+    elif change == "link":
+        other = tmp_path/"outside"
+        other.write_bytes(file.read_bytes())
+        file.unlink()
+        file.symlink_to(other)
+    elif change == "manifest":
+        (root/native.MANIFEST).write_text("{}")
+    else:
+        file.unlink()
+    with pytest.raises(scope.ScopeError):
+        native.recheck(root, selection, digest, receipt)
+
+
+def test_operation_receipt_rejects_wrong_identity_and_mutation_during_hash(source, tmp_path, monkeypatch):
+    selection, _, _ = source
+    root = tmp_path/"package"
+    digest = native.acquire(root, selection)
+    receipt = native.verify(root, selection, digest, capture=True)
+    with pytest.raises(scope.ScopeError, match="receipt does not match"):
+        native.recheck(root, selection, "0"*64, receipt)
+    with pytest.raises(scope.ScopeError, match="receipt does not match"):
+        native.recheck(tmp_path/"different", selection, digest, receipt)
+    with pytest.raises(scope.ScopeError, match="receipt does not match"):
+        native.recheck(root, selection, digest, None)
+    original = native._hash
+    def mutate_after_hash(path, size, **kwargs):
+        result = original(path, size, **kwargs)
+        if path.suffix == ".perseus":
+            path.write_bytes(b"x"*size)
+        return result
+    monkeypatch.setattr(native, "_hash", mutate_after_hash)
+    with pytest.raises(scope.ScopeError, match="changed since verification"):
+        native.verify(root, selection, digest, capture=True)
+
+
+def test_incremental_acquisition_copies_verified_resources(source, tmp_path):
+    selection, _, requested = source
+    installed = tmp_path/"installed"
+    digest = native.acquire(installed, selection)
+    staged = tmp_path/"staged"
+    requested.clear()
+    counts = []
+    staged_digest = native.acquire(staged, selection, reuse=(installed, digest),
+                                   transfer=lambda *args: counts.append(args))
+    assert len(requested) == 0  # same metadata and all resources independently reused
+    assert counts[-1] == (selection.media_bytes, 0)
+    native.verify(staged, selection, staged_digest)
+    native.verify(installed, selection, digest)
+    for path in (installed/"content"/"storage").rglob("*.*"):
+        copied = staged/path.relative_to(installed)
+        assert path.stat().st_ino != copied.stat().st_ino
+
+
+def test_incremental_acquisition_redownloads_corrupt_resource(source, tmp_path):
+    selection, _, requested = source
+    installed = tmp_path/"installed"
+    digest = native.acquire(installed, selection)
+    path = next((installed/"content"/"storage").rglob("*.perseus"))
+    size = path.stat().st_size
+    path.write_bytes(b"x"*size)
+    requested.clear()
+    counts = []
+    staged = tmp_path/"staged"
+    staged_digest = native.acquire(staged, selection, reuse=(installed, digest),
+                                   transfer=lambda *args: counts.append(args))
+    assert len(requested) == 1
+    assert counts[-1] == (selection.media_bytes-size, size)
+    native.verify(staged, selection, staged_digest)
+    assert path.read_bytes() == b"x"*size
+
+
+def test_incremental_new_version_downloads_only_new_selection(source, tmp_path):
+    from dataclasses import replace
+    selection, urls, requested = source
+    installed = tmp_path/"installed"
+    digest = native.acquire(installed, selection)
+    changed = tmp_path/"version6.sqlite3"
+    changed.write_bytes(urls[native.metadata_url(CID, 5)])
+    with sqlite3.connect(changed) as conn:
+        conn.execute("UPDATE content_channelmetadata SET version=6")
+        conn.execute("UPDATE content_contentnode SET license_name='CC BY' WHERE id=?", (OTHER,))
+    metadata = changed.read_bytes()
+    urls[native.metadata_url(CID, 6)] = metadata
+    plan = scope.plan_scope(changed, CID, (TOPIC, OTHER))
+    updated = replace(selection, nodes=(TOPIC, OTHER), version=6,
+                      metadata_sha256=hashlib.sha256(metadata).hexdigest(), media_bytes=plan.total_bytes)
+    requested.clear()
+    counts = []
+    staged = tmp_path/"staged"
+    staged_digest = native.acquire(staged, updated, reuse=(installed, digest),
+                                   transfer=lambda *args: counts.append(args))
+    assert len(requested) == 2  # new edition metadata and newly selected PNG
+    assert counts[-1] == (selection.media_bytes, len(metadata)+plan.total_bytes-selection.media_bytes)
+    native.verify(staged, updated, staged_digest)
+    native.verify(installed, selection, digest)

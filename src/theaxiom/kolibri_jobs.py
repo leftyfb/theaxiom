@@ -97,11 +97,12 @@ class Jobs:
         fields["nodes"] = tuple(fields["nodes"])
         return native.Selection(**fields)
 
-    def verify(self, sid, artifact):
+    def verify(self, sid, artifact, *, capture=False):
         self.guard(0)
         args = (self._package(sid, artifact), self._selection(artifact), artifact["manifest_sha256"])
+        options = {"capture": True} if capture else {}
         if sid not in self.publication_phase:
-            return native.verify(*args)
+            return native.verify(*args, **options)
         label = self.publication_phase[sid]
 
         def scan(done, total):
@@ -114,7 +115,14 @@ class Jobs:
                 self._phase(sid, label)
             self._publication_bytes(sid, done, total)
 
-        return native.verify(*args, progress=hashed, scan_progress=scan)
+        return native.verify(*args, progress=hashed, scan_progress=scan, **options)
+
+    def _recheck(self, sid, artifact, receipt):
+        self.guard(0)
+        self._phase(sid, "Checking verified package identity")
+        native.recheck(self._package(sid, artifact), self._selection(artifact),
+                       artifact["manifest_sha256"], receipt,
+                       progress=lambda done, total: self._publication_sample(sid, done, total, unit="files"))
 
     def _phase(self, sid, label):
         with self.lock:
@@ -126,19 +134,21 @@ class Jobs:
             self._publication_progress[sid] = dict(state="active", phase=label,
                 started=previous.get("started", now), phase_started=now,
                 last_progress=None, bytes_read=None, total_bytes=None,
-                files_checked=None, total_files=None, sampled=now)
+                files_checked=None, total_files=None, native_done=None, native_total=None, sampled=now)
 
     def _publication_bytes(self, sid, done, total):
         self._publication_sample(sid, done, total, unit="bytes")
 
     def _publication_sample(self, sid, done, total, *, unit):
         now = time.monotonic()
-        done_key, total_key = ("bytes_read", "total_bytes") if unit == "bytes" else ("files_checked", "total_files")
+        done_key, total_key = {"bytes": ("bytes_read", "total_bytes"), "files": ("files_checked", "total_files"), "native": ("native_done", "native_total")}[unit]
         with self.lock:
             progress = self._publication_progress.get(sid)
             if not progress or progress["state"] != "active":
                 return
             previous = progress[done_key]
+            if previous == done and progress[total_key] == total:
+                return
             if previous is not None and done != total and now-progress["sampled"] < .25:
                 return
             progress.update({done_key: done, total_key: total, "sampled": now})
@@ -155,11 +165,16 @@ class Jobs:
             age = None if progress["last_progress"] is None else max(0, end-progress["last_progress"])
             phase_elapsed = max(0, end-progress["phase_started"])
             rate = done / phase_elapsed if done and phase_elapsed > 0 else None
+            native_done, native_total = progress["native_done"], progress["native_total"]
+            native_eta = None
+            if (progress["phase"] == "Copying selected resources" and native_done
+                    and native_total is not None and phase_elapsed > 0 and age is not None and age < 30):
+                native_eta = (native_total-native_done)*phase_elapsed/native_done
             process = self._publication_process.get(sid)
             return dict(state=progress["state"], phase=progress["phase"],
                 elapsed_seconds=max(0, end-progress["started"]), phase_elapsed_seconds=phase_elapsed,
                 bytes_read=done, total_bytes=total, files_checked=progress["files_checked"],
-                total_files=progress["total_files"], last_progress_age_seconds=age,
+                total_files=progress["total_files"], native_done=native_done, native_total=native_total, native_eta_seconds=native_eta, last_progress_age_seconds=age,
                 speed_bytes_per_second=rate, eta_seconds=(total-done)/rate if rate and total is not None else None,
                 native_process_running=process.poll() is None if process is not None else None,
                 detail=progress.get("detail"))
@@ -168,19 +183,59 @@ class Jobs:
         if self.runner is not subprocess.run or sid not in self.publication_phase:
             self.runner(command, env=env, check=True, timeout=3600)
             return
-        # Expose actual child liveness, not the fact that a request is pending.
+        if command[2] == "importcontent":
+            with tempfile.TemporaryDirectory(prefix="axiom-native-progress-") as temporary:
+                path = Path(temporary) / "progress.json"
+                wrapper = Path(__file__).with_name("kolibri_import_progress.py")
+                instrumented = [str(Path(command[0]).with_name("python")), str(wrapper), *command[1:]]
+                self._wait_publication(sid, instrumented, dict(env, AXIOM_NATIVE_PROGRESS_FILE=str(path)), path)
+        else:
+            self._wait_publication(sid, command, env)
+
+    def _native_sample(self, sid, path):
+        try:
+            sample = json.loads(path.read_text())
+            phase = sample["phase"]
+            label = {"preparing": "Preparing selected lessons", "copying": "Copying selected resources",
+                     "annotating": "Annotating imported lessons"}[phase]
+            done, total = sample["done"], sample["total"]
+            if done is not None and not (type(done) in (int, float) and type(total) in (int, float)
+                                         and 0 <= done <= total and total > 0):
+                return
+        except (OSError, ValueError, KeyError, TypeError):
+            return
+        if self.publication_phase.get(sid) != label:
+            self._phase(sid, label)
+        if done is not None:
+            self._publication_sample(sid, done, total, unit="native")
+
+    def _wait_publication(self, sid, command, env, path=None):
+        # Poll a constant-size private progress record, never the storage tree.
         with subprocess.Popen(command, env=env) as process:
             with self.lock:
                 self._publication_process[sid] = process
+            deadline = time.monotonic() + 3600
             try:
-                try:
-                    code = process.wait(timeout=3600)
-                except subprocess.TimeoutExpired:
+                while True:
+                    if path is not None:
+                        self._native_sample(sid, path)
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise subprocess.TimeoutExpired(command, 3600)
+                    try:
+                        code = process.wait(timeout=min(.5, remaining))
+                    except subprocess.TimeoutExpired:
+                        continue
+                    if path is not None:
+                        self._native_sample(sid, path)
+                    if code:
+                        raise subprocess.CalledProcessError(code, command)
+                    break
+            except BaseException:
+                if process.poll() is None:
                     process.kill()
                     process.wait()
-                    raise
-                if code:
-                    raise subprocess.CalledProcessError(code, command)
+                raise
             finally:
                 with self.lock:
                     self._publication_process.pop(sid, None)
@@ -248,13 +303,19 @@ class Jobs:
             target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             job = dict(job, state="downloading", active=True, speed_bytes_per_second=0,
                        downloaded_bytes=0, expected_bytes=selection.media_bytes, detail="",
-                       phase="Preparing download", sampled_at=time.time(),
+                       phase="Preparing download", sampled_at=time.time(), reused_bytes=0, network_bytes=0,
                        partial=dict(artifact, update=update, edit_topics=edit_topics))
             self._write(sid, job)
             started = time.monotonic()
             last = 0
             checkpoint = 0
             baseline = None
+            transfer_counts = dict(reused_bytes=0, network_bytes=0)
+
+            def transfers(reused, network):
+                transfer_counts.update(reused_bytes=reused, network_bytes=network)
+                with self.lock:
+                    self._download_samples.setdefault(sid, {}).update(transfer_counts)
 
             def phase(label):
                 with self.lock:
@@ -269,7 +330,7 @@ class Jobs:
                 if now-last < .5 and done != total:
                     return
                 last = now
-                sample = dict(downloaded_bytes=done, expected_bytes=total, phase="Downloading resources",
+                sample = dict(downloaded_bytes=done, expected_bytes=total, phase="Downloading resources", **transfer_counts,
                     sampled_at=time.time(), speed_bytes_per_second=(done-baseline)/max(now-started, .1))
                 with self.lock:
                     self._download_samples[sid] = sample
@@ -286,23 +347,25 @@ class Jobs:
 
             try:
                 artifact["manifest_sha256"] = native.acquire(target, selection,
-                    progress=progress, guard=checked_guard, stop=stop, resume=bool(partial), phase=phase)
+                    progress=progress, guard=checked_guard, stop=stop, resume=bool(partial), phase=phase,
+                    reuse=(self._package(sid, job["installed"]), job["installed"]["manifest_sha256"]) if update else None,
+                    transfer=transfers)
                 # Acquisition can take substantial time to verify after all
                 # network bytes are received. Distinguish it from transfer.
                 with self.lock:
                     self._download_samples[sid] = dict(state="verifying", phase="Verifying downloaded package",
                         downloaded_bytes=selection.media_bytes, expected_bytes=selection.media_bytes,
-                        speed_bytes_per_second=0, sampled_at=time.time())
+                        speed_bytes_per_second=0, sampled_at=time.time(), **transfer_counts)
                 self.verify(sid, artifact)
                 job.pop("reviewed", None)
                 job.pop("partial", None)
                 self._write(sid, dict(job, state="completed", active=False,
-                    downloaded_bytes=selection.media_bytes, speed_bytes_per_second=0, phase="",
+                    downloaded_bytes=selection.media_bytes, speed_bytes_per_second=0, phase="", **transfer_counts,
                     **{"candidate" if update else "installed": artifact}))
             except BaseException as exc:
                 # Retain recovery identity; incomplete packages are never published.
                 job = self.read(sid)
-                self._write(sid, dict(job, state="cancelled" if isinstance(exc, acquisition_queue.Cancelled) else "failed", active=False, detail=str(exc)[:300]))
+                self._write(sid, dict(job, state="cancelled" if isinstance(exc, acquisition_queue.Cancelled) else "failed", active=False, detail=str(exc)[:300], **transfer_counts))
                 raise
 
     def save_reviewed(self, sid, selection):
@@ -322,11 +385,17 @@ class Jobs:
         env = dict(os.environ, KOLIBRI_HOME=str(self.home))
         self._publication_command(sid, [str(self.executable), "manage", *args], env)
 
-    def _import(self, sid, artifact):
-        self._phase(sid, "Verifying selected files")
-        self.verify(sid, artifact)
+    def _import(self, sid, artifact, receipt=None):
+        # Normal publication holds the source reservation and has freshly
+        # verified this exact package. Recovery deliberately keeps the full
+        # re-verification of every package immediately before import.
         with self.lock:
             self.guard(self._selection(artifact).media_bytes + scope.MAX_DATABASE_BYTES + sum(self.reservations.values()))
+        if receipt is None:
+            self._phase(sid, "Verifying selected files")
+            self.verify(sid, artifact)
+        else:
+            self._recheck(sid, artifact, receipt)
         env = dict(os.environ, KOLIBRI_HOME=str(self.home))
         selection = self._selection(artifact)
         for command in native.import_commands(self.executable, self._package(sid, artifact), selection):
@@ -363,7 +432,7 @@ class Jobs:
                 raise ValueError("Verified educational content required")
             if enabled:
                 self._phase(sid, "Verifying installed package")
-                self.verify(sid, artifact)
+                receipt = self.verify(sid, artifact, capture=True)
             self._phase(sid, "Waiting for publication transaction")
             with self.registry.transaction() as acknowledge:
                 published = self.registry.read()
@@ -375,7 +444,7 @@ class Jobs:
                     identity = self._identity(artifact)
                     if any(r["channel_id"] == identity["channel_id"] for r in published.values()):
                         raise ValueError("Channel already published under another source")
-                    self._import(sid, artifact)
+                    self._import(sid, artifact, receipt)
                     published[sid] = identity
                 elif sid in published:
                     self._phase(sid, "Removing published channel")
@@ -395,18 +464,22 @@ class Jobs:
             old = job.get("installed")
             if not artifact or not old:
                 raise ValueError("No verified educational replacement")
-            self._phase(sid, "Verifying rollback package" if rollback else "Verifying staged package")
-            self.verify(sid, artifact)
+            # Preserve full rollback validation, but hash the target last to
+            # minimize the interval between its verification and native import.
             self._phase(sid, "Verifying installed package")
             self.verify(sid, old)
+            self._phase(sid, "Verifying rollback package" if rollback else "Verifying staged package")
+            receipt = self.verify(sid, artifact, capture=True)
             self._phase(sid, "Waiting for publication transaction")
             with self.registry.transaction() as acknowledge:
                 published = self.registry.read()
                 if sid in published:
                     self._phase(sid, "Removing previous native channel")
                     self._manage("deletechannel", published[sid]["channel_id"], sid=sid)
-                    self._import(sid, artifact)
+                    self._import(sid, artifact, receipt)
                     published[sid] = self._identity(artifact)
+                else:
+                    self._recheck(sid, artifact, receipt)
                 job.pop(key)
                 job["installed"] = artifact
                 job["candidate" if rollback else "previous"] = old

@@ -102,7 +102,17 @@ def selection(manager, record, nodes, allow_full=False):
             digest = value.hexdigest()
         selected = native.Selection(cid, tuple(plan.selected_nodes), plan.channel.version, digest,
                                     plan.total_bytes, allow_full, native.source_base(record["configuration"]))
+        sid = record["source_id"]
+        installed = manager.read(sid).get("installed")
+        current = manager._selection(installed).media_bytes if installed else 0
+        reusable = native.reusable_size(plan, native.reusable_records(
+            manager._package(sid, installed), installed["manifest_sha256"])) if installed else 0
+        metadata_bytes = path.stat().st_size
+        metadata_reuse = bool(installed and manager._selection(installed).metadata_sha256 == digest)
         return selected, {"total_bytes": plan.total_bytes, "resources": plan.resource_count,
+                          "installed_bytes": current, "net_change_bytes": plan.total_bytes-current,
+                          "reusable_bytes": reusable, "network_estimate_bytes": plan.total_bytes-reusable+(0 if metadata_reuse else metadata_bytes),
+                          "staging_bytes": plan.total_bytes+metadata_bytes,
                           "licenses": list(plan.licenses), "missing_license_count": plan.missing_license_count,
                           "version": plan.channel.version, "metadata_sha256": digest}
 
@@ -118,7 +128,7 @@ def status(manager, record):
     if selection and selection["channel_id"] != channel(record):
         return {"configured": True, "error": "Installed channel does not match profile"}
     transfer = {key: job[key] for key in ("state", "active", "downloaded_bytes", "expected_bytes",
-                "sampled_at", "speed_bytes_per_second", "detail", "phase") if key in job}
+                "sampled_at", "speed_bytes_per_second", "detail", "phase", "reused_bytes", "network_bytes") if key in job}
     transfer.pop("speed_bytes_per_second", None)
     transfer.update(zim_jobs.current_transfer(job))
     return {"configured": True, "active": sid in manager.active,

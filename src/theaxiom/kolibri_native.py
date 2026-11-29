@@ -119,13 +119,13 @@ def _download(url, path, limit, *, exact=None, md5=None, guard=lambda n: None,
     return sha.hexdigest(), count
 
 
-def fetch_metadata(channel_id, target, *, version=None, digest=None, guard=lambda n: None, base_url=STUDIO):
+def fetch_metadata(channel_id, target, *, version=None, digest=None, guard=lambda n: None, base_url=STUDIO, progress=lambda n: None):
     """Preview latest metadata or fetch an exact reviewed version."""
     if digest is not None and (not isinstance(digest, str) or not SHA256.fullmatch(digest)):
         raise scope.ScopeError("Invalid pinned channel checksum.")
     target = Path(target)
     actual, size = _download(metadata_url(channel_id, version, base_url=base_url), target,
-                             scope.MAX_DATABASE_BYTES, guard=guard)
+                             scope.MAX_DATABASE_BYTES, guard=guard, progress=progress)
     if digest is not None and actual != digest:
         raise scope.ScopeError("Channel metadata changed since review.")
     channel = scope.inspect_channel(target, channel_id)
@@ -162,8 +162,75 @@ def _manifest(selection, metadata_size, records):
             "files": records}
 
 
+def reusable_records(root, manifest_sha256):
+    """Read only the trusted prior manifest; reuse is an estimate until copied and hashed."""
+    if not root or not isinstance(manifest_sha256, str) or not SHA256.fullmatch(manifest_sha256):
+        return {}
+    root = Path(root)
+    try:
+        if root.is_symlink() or not root.is_dir():
+            return {}
+        path = root / MANIFEST
+        if not 0 < _regular(path) <= MAX_MANIFEST:
+            return {}
+        data = path.read_bytes()
+        if hashlib.sha256(data).hexdigest() != manifest_sha256:
+            return {}
+        manifest = json.loads(data)
+        return {record["path"]: record for record in manifest["files"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+def reusable_size(plan, records):
+    return sum(item.size for item in plan.files
+               if _matches_record(item, records.get(item.storage_path)))
+
+
+def _matches_record(item, record):
+    return (isinstance(record, dict) and record.get("size") == item.size
+            and record.get("md5") == item.checksum
+            and isinstance(record.get("sha256"), str) and SHA256.fullmatch(record["sha256"]))
+
+
+def _copy_reused(root, target, item, record, guard, stop):
+    """Independent copy: no cross-package hardlinks or shared mutable inodes on NFS."""
+    source = _file(root, item)
+    try:
+        for parent in (root, root/"content", root/"content"/"storage", source.parent.parent, source.parent):
+            if not stat.S_ISDIR(parent.lstat().st_mode):
+                return None
+        fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            before = os.fstat(stream.fileno())
+            if not stat.S_ISREG(before.st_mode) or before.st_size != item.size:
+                return None
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("xb") as output:
+                remaining = item.size
+                while remaining:
+                    if stop():
+                        raise pdf_transport.Cancelled()
+                    block = stream.read(min(CHUNK, remaining))
+                    if not block:
+                        break
+                    guard(len(block))
+                    output.write(block)
+                    remaining -= len(block)
+            if _identity(os.fstat(stream.fileno())) != _identity(before):
+                raise scope.ScopeError("Reusable file changed")
+        digest = _hash(target, item.size, md5=item.checksum)
+        if digest != record["sha256"]:
+            raise scope.ScopeError("Reusable file digest differs")
+        return digest
+    except (OSError, scope.ScopeError):
+        target.unlink(missing_ok=True)
+        return None
+
+
 def acquire(root, selection, *, progress=lambda n, total: None, guard=lambda n: None,
-            stop=lambda: False, resume=False, workers=8, phase=lambda label: None):
+            stop=lambda: False, resume=False, workers=8, phase=lambda label: None,
+            reuse=None, transfer=lambda reused, network: None):
     """Acquire the reviewed scope; only verified resources contribute to progress."""
     if type(workers) is not int or not 1 <= workers <= 8:
         raise ValueError("Invalid acquisition worker count")
@@ -188,6 +255,8 @@ def acquire(root, selection, *, progress=lambda n, total: None, guard=lambda n: 
     else:
         guard(scope.MAX_DATABASE_BYTES + selection.media_bytes)
         root.mkdir(exist_ok=False)
+    reuse_root, reuse_digest = reuse or (None, None)
+    reuse_records = reusable_records(reuse_root, reuse_digest)
     phase("Preparing channel metadata")
     database = _database(root, selection.channel_id)
     database.parent.mkdir(parents=True, exist_ok=True)
@@ -196,10 +265,44 @@ def acquire(root, selection, *, progress=lambda n, total: None, guard=lambda n: 
         if (not 0 < metadata_size <= scope.MAX_DATABASE_BYTES
                 or _hash(database, metadata_size) != selection.metadata_sha256):
             database.unlink()
+    if not database.exists() and reuse_records:
+        source = _database(Path(reuse_root), selection.channel_id)
+        try:
+            if not all(stat.S_ISDIR(parent.lstat().st_mode) for parent in
+                       (Path(reuse_root), Path(reuse_root)/"content", source.parent)):
+                raise scope.ScopeError("Unsafe reusable metadata path")
+            metadata_size = _regular(source)
+            if not 0 < metadata_size <= scope.MAX_DATABASE_BYTES:
+                raise scope.ScopeError("Invalid reusable metadata size")
+            # Check the reviewed digest before copying; validate the copy again.
+            if _hash(source, metadata_size) == selection.metadata_sha256:
+                fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                with os.fdopen(fd, "rb") as stream, database.open("xb") as output:
+                    if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                        raise scope.ScopeError("Invalid reusable metadata")
+                    remaining = metadata_size
+                    while remaining:
+                        if stop():
+                            raise pdf_transport.Cancelled()
+                        block = stream.read(min(CHUNK, remaining))
+                        if not block:
+                            break
+                        guard(len(block))
+                        output.write(block)
+                        remaining -= len(block)
+                if _hash(database, metadata_size) != selection.metadata_sha256:
+                    raise scope.ScopeError("Reusable metadata changed")
+        except (OSError, scope.ScopeError):
+            database.unlink(missing_ok=True)
+    network = 0
+    def metadata_progress(count):
+        nonlocal network
+        network = count
+        transfer(0, network)
     if not database.exists():
         _, _, metadata_size = fetch_metadata(selection.channel_id, database,
             version=selection.version, digest=selection.metadata_sha256, guard=guard,
-            base_url=selection.base_url)
+            base_url=selection.base_url, progress=metadata_progress)
     phase("Planning selected resources")
     plan = _plan(database, selection)
     total = plan.total_bytes
@@ -209,12 +312,13 @@ def acquire(root, selection, *, progress=lambda n, total: None, guard=lambda n: 
         for name in files:
             if (Path(parent) / name).relative_to(root).as_posix() not in expected:
                 raise scope.ScopeError("Partial package contains unexpected files.")
-    phase("Checking existing partial files")
+    phase("Checking and reusing existing resources")
     lock = threading.Lock()
     stopped = threading.Event()
     done = 0
     records = {}
     remaining = []
+    reused = 0
     for item in plan.files:
         if stop():
             raise pdf_transport.Cancelled()
@@ -228,6 +332,17 @@ def acquire(root, selection, *, progress=lambda n, total: None, guard=lambda n: 
             else:
                 records[item.storage_path] = _record(item, digest)
                 done += item.size
+                reused += item.size
+                transfer(reused, network)
+                continue
+        record = reuse_records.get(item.storage_path)
+        if _matches_record(item, record):
+            digest = _copy_reused(Path(reuse_root), target, item, record, guard, stop)
+            if digest is not None:
+                records[item.storage_path] = _record(item, digest)
+                done += item.size
+                reused += item.size
+                transfer(reused, network)
                 continue
         remaining.append(item)
     guard(total - done)
@@ -243,16 +358,24 @@ def acquire(root, selection, *, progress=lambda n, total: None, guard=lambda n: 
         guard(n * workers)
 
     def fetch(item):
-        nonlocal done
+        nonlocal done, network
         target = _file(root, item)
         checked_guard(0)
         target.parent.mkdir(parents=True, exist_ok=True)
 
         def attempt():
+            nonlocal network
             checked_guard(0)
+            previous = 0
+            def received(count):
+                nonlocal previous, network
+                with lock:
+                    network += count-previous
+                    previous = count
+                    transfer(reused, network)
             return _download(selection.base_url + "storage/" + item.storage_path,
                 target, item.size, exact=item.size, md5=item.checksum,
-                guard=checked_guard, total_seconds=3600, pool=connections, stop=is_stopped)
+                guard=checked_guard, total_seconds=3600, pool=connections, stop=is_stopped, progress=received)
 
         def retry(number, delay, error):
             checked_guard(0)
@@ -264,6 +387,7 @@ def acquire(root, selection, *, progress=lambda n, total: None, guard=lambda n: 
             with lock:
                 records[item.storage_path] = _record(item, digest)
                 done += size
+                transfer(reused, network)
                 progress(done, total)
         except BaseException:
             stopped.set()
@@ -317,52 +441,113 @@ def _regular(path):
         raise scope.ScopeError("Native package file is missing.") from exc
 
 
-def _hash(path, size, *, md5=None, on_bytes=None):
-    if _regular(path) != size:
-        raise scope.ScopeError("Native package file size mismatch.")
+def _hash(path, size, *, md5=None, on_bytes=None, identity=None):
     sha = hashlib.sha256()
-    publisher = hashlib.md5(usedforsecurity=False)
+    publisher = hashlib.md5(usedforsecurity=False) if md5 is not None else None
     count = 0
-    with path.open("rb") as stream:
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as exc:
+        raise scope.ScopeError("Native package file is missing or unsafe.") from exc
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_size != size:
+            raise scope.ScopeError("Native package file size mismatch.")
+        before = _identity(info)
+        if identity is not None and before != identity:
+            raise scope.ScopeError("Native package changed during verification.")
         while block := stream.read(CHUNK):
             count += len(block)
             if count > size:
                 raise scope.ScopeError("Native package changed during verification.")
             sha.update(block)
-            publisher.update(block)
+            if publisher is not None:
+                publisher.update(block)
             if on_bytes is not None:
                 on_bytes(len(block))
-    if count != size or (md5 is not None and publisher.hexdigest() != md5):
+        if _identity(os.fstat(stream.fileno())) != before:
+            raise scope.ScopeError("Native package changed during verification.")
+    if count != size or (publisher is not None and publisher.hexdigest() != md5):
         raise scope.ScopeError("Native package publisher checksum mismatch.")
     return sha.hexdigest()
 
 
-def _tree(root, expected, *, progress=None):
-    if root.is_symlink() or not root.is_dir():
-        raise scope.ScopeError("Native package directory is not a real directory.")
+def _identity(info):
+    # Ignore atime: reading verified content may update it. Include ctime so
+    # restoring the original size and mtime does not hide a normal write.
+    return (info.st_dev, info.st_ino, info.st_mode, info.st_nlink, info.st_uid,
+            info.st_gid, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+def _tree(root, expected, *, progress=None, capture=False):
+    identities = {} if capture else None
+    def inspect(path, directory=False):
+        try:
+            info = path.lstat()
+        except OSError as exc:
+            raise scope.ScopeError("Native package file is missing.") from exc
+        if directory:
+            if not stat.S_ISDIR(info.st_mode):
+                raise scope.ScopeError("Native package contains a linked directory.")
+        elif not stat.S_ISREG(info.st_mode):
+            raise scope.ScopeError("Native package contains a non-regular file.")
+        if identities is not None:
+            identities[path.relative_to(root).as_posix()] = _identity(info)
+    def walk_error(exc):
+        raise scope.ScopeError("Native package directory cannot be read.") from exc
+    inspect(root, directory=True)
     observed = set()
     if progress is not None:
         progress(0, len(expected))
-    for parent, dirs, files in os.walk(root, followlinks=False):
+    for parent, dirs, files in os.walk(root, followlinks=False, onerror=walk_error):
         for name in dirs:
-            path = Path(parent) / name
-            if not stat.S_ISDIR(path.lstat().st_mode):
-                raise scope.ScopeError("Native package contains a linked directory.")
+            inspect(Path(parent) / name, directory=True)
         for name in files:
             path = Path(parent) / name
-            _regular(path)
             relative = path.relative_to(root).as_posix()
             if relative not in expected:
                 raise scope.ScopeError("Native package contains unexpected files.")
+            inspect(path)
             observed.add(relative)
             if progress is not None:
                 progress(len(observed), len(expected))
     if observed != expected:
         raise scope.ScopeError("Native package is incomplete.")
+    return identities
 
 
-def verify(root, selection, manifest_sha256, *, progress=None, scan_progress=None):
-    """Re-verify exact publisher scope and local digests before native import."""
+@dataclass(frozen=True)
+class VerificationReceipt:
+    """Private, operation-local evidence; never persist or accept from a client.
+
+    Full hashes are required for every new publication operation. File identity
+    checks are useful only across the short, exclusively managed interval
+    between that verification and import, not a cryptographic cache.
+    """
+    root: Path
+    selection: Selection
+    manifest_sha256: str
+    expected: frozenset
+    identities: dict
+
+
+def recheck(root, selection, manifest_sha256, receipt, *, progress=None):
+    """Fail closed if a just-verified private package changed before import."""
+    root = Path(root).absolute()
+    if (not isinstance(receipt, VerificationReceipt) or
+            (root, selection, manifest_sha256) !=
+            (receipt.root, receipt.selection, receipt.manifest_sha256)):
+        raise scope.ScopeError("Native package verification receipt does not match.")
+    if _tree(root, receipt.expected, progress=progress, capture=True) != receipt.identities:
+        raise scope.ScopeError("Native package changed since verification.")
+
+
+def verify(root, selection, manifest_sha256, *, progress=None, scan_progress=None, capture=False):
+    """Re-verify exact publisher scope and local digests before native import.
+
+    With capture, return an operation-local receipt instead of the scope plan.
+    No previously saved receipt can bypass a fresh full verification.
+    """
     if not isinstance(manifest_sha256, str) or not SHA256.fullmatch(manifest_sha256):
         raise scope.ScopeError("Missing trusted package manifest digest.")
     root = Path(root)
@@ -370,6 +555,7 @@ def verify(root, selection, manifest_sha256, *, progress=None, scan_progress=Non
         raise scope.ScopeError("Native package directory is not a real directory.")
     path = root / MANIFEST
     size = _regular(path)
+    manifest_identity = _identity(path.lstat()) if capture else None
     if not 0 < size <= MAX_MANIFEST:
         raise scope.ScopeError("Native package manifest exceeds limit.")
     data = path.read_bytes()
@@ -398,7 +584,9 @@ def verify(root, selection, manifest_sha256, *, progress=None, scan_progress=Non
             expected.add("content/storage/" + rel)
     except (ValueError, TypeError, KeyError) as exc:
         raise scope.ScopeError("Invalid native package manifest paths.") from exc
-    _tree(root, expected, progress=scan_progress)
+    identities = _tree(root, expected, progress=scan_progress, capture=capture)
+    if capture and identities[MANIFEST] != manifest_identity:
+        raise scope.ScopeError("Native package manifest changed during verification.")
     # Report bytes hashed, not bytes assumed valid. All digest and manifest
     # checks remain mandatory even when the current phase reaches 100%.
     total = metadata_size + selection.media_bytes
@@ -410,15 +598,31 @@ def verify(root, selection, manifest_sha256, *, progress=None, scan_progress=Non
     if progress is not None:
         progress(0, total)
     on_bytes = advance if progress is not None else None
-    if _hash(database, metadata_size, on_bytes=on_bytes) != selection.metadata_sha256:
+    def observed_identity(path):
+        if not capture:
+            return None
+        identity = identities.get(path.relative_to(root).as_posix())
+        if identity is None:
+            raise scope.ScopeError("Native package content differs from reviewed selection.")
+        return identity
+    if _hash(database, metadata_size, on_bytes=on_bytes,
+             identity=observed_identity(database)) != selection.metadata_sha256:
         raise scope.ScopeError("Native package metadata checksum mismatch.")
     plan = _plan(database, selection)
     actual = []
     for item in plan.files:
-        digest = _hash(_file(root, item), item.size, md5=item.checksum, on_bytes=on_bytes)
+        path = _file(root, item)
+        digest = _hash(path, item.size, md5=item.checksum, on_bytes=on_bytes,
+                       identity=observed_identity(path))
         actual.append(_record(item, digest))
     if records != actual:
         raise scope.ScopeError("Native package content differs from reviewed selection.")
+    if capture:
+        receipt = VerificationReceipt(root.absolute(), selection, manifest_sha256,
+                                      frozenset(expected), identities)
+        # Detect writes/replacements that occurred while the hashes were read.
+        recheck(root, selection, manifest_sha256, receipt, progress=scan_progress)
+        return receipt
     return plan
 
 

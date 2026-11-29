@@ -25,7 +25,11 @@ def test_native_job_lifecycle(tmp_path, monkeypatch):
 
     monkeypatch.setattr(kolibri_native, "acquire", acquire)
     samples = []
-    def verify(*args, progress=None, scan_progress=None):
+    verified = []
+    rechecked = []
+    def verify(*args, progress=None, scan_progress=None, capture=False):
+        verified.append(args)
+        receipt = object() if capture else None
         if scan_progress:
             scan_progress(0, 2)
             scan_progress(2, 2)
@@ -36,8 +40,16 @@ def test_native_job_lifecycle(tmp_path, monkeypatch):
             progress(0, 100)
             progress(100, 100)
             samples.append(jobs.publication_snapshot("school"))
-        return True
+        return receipt if capture else True
+    def recheck(*args, progress=None):
+        rechecked.append(args)
+        assert args[:3] in verified
+        assert args[3] is not None
+        if progress:
+            progress(0, 2)
+            progress(2, 2)
     monkeypatch.setattr(kolibri_native, "verify", verify)
+    monkeypatch.setattr(kolibri_native, "recheck", recheck)
     monkeypatch.setattr(kolibri_jobs.kolibri_publication, "verify_live_scope", lambda *args: None)
 
     def runner(command, **kwargs):
@@ -56,21 +68,32 @@ def test_native_job_lifecycle(tmp_path, monkeypatch):
     assert jobs.reviewed("school") == selection(1)
     jobs.download("school", selection(1))
     assert not registry.acknowledged()
+    verified.clear()
+    rechecked.clear()
     jobs.publish("school", True)
+    assert len(verified) == len(rechecked) == 1
     assert registry.acknowledged()["school"]["version"] == 1
     with pytest.raises(RuntimeError):
         with registry.transaction():
             raise RuntimeError("Interrupted publication")
     assert not registry.acknowledged()
+    verified.clear()
+    rechecked.clear()
     jobs.recover()
+    assert len(verified) == 2 and not rechecked
     assert registry.acknowledged()["school"]["version"] == 1
     with pytest.raises(ValueError):
         jobs.download("school", selection(2, ("c"*32,)), update=True)
     jobs.download("school", selection(2), update=True)
     assert registry.acknowledged()["school"]["version"] == 1
     samples.clear()
+    verified.clear()
+    rechecked.clear()
     jobs.switch("school")
-    assert [s["phase"] for s in samples] == ["Verifying staged package", "Verifying installed package", "Verifying selected files"]
+    assert len(verified) == 2
+    assert len(rechecked) == 1
+    assert rechecked[0][:3] == verified[1]
+    assert [s["phase"] for s in samples] == ["Verifying installed package", "Verifying staged package"]
     assert all(s["bytes_read"] == s["total_bytes"] == 100 for s in samples)
     assert all(s["last_progress_age_seconds"] is not None for s in samples)
     assert jobs.publication_snapshot("school")["state"] == "completed"
@@ -86,7 +109,11 @@ def test_native_job_lifecycle(tmp_path, monkeypatch):
         assert jobs.read("school")["previous"] == before
         assert not jobs._package("school", previous).exists()
         previous, before = before, jobs.read("school")["installed"]
+    verified.clear()
+    rechecked.clear()
     jobs.switch("school", rollback=True)
+    assert len(verified) == 2 and len(rechecked) == 1
+    assert rechecked[0][:3] == verified[1]
     assert jobs.read("school")["installed"] == previous
     assert registry.acknowledged()["school"]["version"] == 2
     jobs.delete("school", staged=True)
@@ -222,3 +249,20 @@ def test_live_sample_read_does_not_wait_for_ledger_fsync(tmp_path, monkeypatch):
         if reader.ident is not None:
             reader.join(5)
     assert not worker_errors
+
+
+def test_native_progress_is_not_bytes(tmp_path):
+    import json
+    jobs = kolibri_jobs.Jobs(tmp_path/"jobs", tmp_path/"packages", None, "/bin/kolibri", tmp_path)
+    path = tmp_path/"progress.json"
+    with jobs._operation("school"):
+        jobs._phase("school", "Importing selected lessons")
+        for phase, done, total in (("preparing", None, None), ("copying", 50, 100),
+                                   ("annotating", 75, 100)):
+            path.write_text(json.dumps(dict(phase=phase, done=done, total=total)))
+            jobs._native_sample("school", path)
+            sample = jobs.publication_snapshot("school")
+            assert sample["native_done"] == done
+            assert sample["native_total"] == total
+            assert sample["bytes_read"] is None
+            assert sample["speed_bytes_per_second"] is None
