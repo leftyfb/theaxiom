@@ -475,7 +475,12 @@ def verify(root, selection, manifest_sha256, *, progress=None, scan_progress=Non
         progress(0, total)
     on_bytes = advance if progress is not None else None
     def observed_identity(path):
-        return identities[path.relative_to(root).as_posix()] if capture else None
+        if not capture:
+            return None
+        identity = identities.get(path.relative_to(root).as_posix())
+        if identity is None:
+            raise scope.ScopeError("Native package content differs from reviewed selection.")
+        return identity
     if _hash(database, metadata_size, on_bytes=on_bytes,
              identity=observed_identity(database)) != selection.metadata_sha256:
         raise scope.ScopeError("Native package metadata checksum mismatch.")
