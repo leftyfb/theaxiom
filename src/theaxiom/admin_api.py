@@ -71,6 +71,26 @@ upstream_catalog = importlib.import_module(f"{__package__}.upstream_catalog" if 
 BIND_HOST = "127.0.0.1"
 BIND_PORT = 8080
 ADMIN_TEMPLATE_DIR = Path(__file__).resolve().parents[2] / "templates"
+
+
+@lru_cache(maxsize=4)
+def _admin_template_environment(directory):
+    # Jinja's auto_reload still checks the source file on each get_template.
+    # Cache the compiled template, not rendered HTML or request/session data.
+    return Environment(loader=FileSystemLoader(directory), autoescape=True)
+
+
+def _timing_header(timings):
+    return ", ".join(f"{name};dur={duration * 1000:.1f}" for name, duration in timings.items())
+
+
+def _report_admin_timing(route, timings):
+    # Only fixed stage names and durations; never log credentials, URLs,
+    # filenames, source identifiers or request bodies.
+    if timings.get("total", 0) >= 1:
+        logging.getLogger(__name__).warning("admin_request_timing route=%s %s", route, _timing_header(timings))
+
+
 PUBLIC_ICON_PATHS = {
     "/favicon.svg": ("favicon.svg", "image/svg+xml"),
     "/favicon.png": ("favicon.png", "image/png"),
@@ -1414,11 +1434,16 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         self.request.settimeout(15)
         super().setup()
 
-    def _send_json(self, status: int, payload: dict[str, Any]) -> None:
+    def _send_json(self, status: int, payload: dict[str, Any], *, timings=None) -> None:
+        started = time.perf_counter()
         body = json.dumps(payload).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", "no-store")
+        if timings is not None:
+            timings["serialize"] = time.perf_counter() - started
+            timings["total"] += timings["serialize"]
+            self.send_header("Server-Timing", _timing_header(timings))
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -1651,20 +1676,34 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
         elif self.path.split("?", 1)[0] == "/api/kolibri":
+            started = time.perf_counter()
+            timings = {}
             try:
                 params = parse_qs(urlsplit(self.path).query)
                 sid = params.get("source_id", [""])[0]
                 record = next(r for r in SOURCE_CATALOG.get()["sources"] if r["source_id"] == sid)
+                timings["catalog"] = time.perf_counter() - started
+                stage = time.perf_counter()
                 manager = kolibri_admin.configured()
+                timings["native_configuration"] = time.perf_counter() - stage
                 if manager is None:
                     raise ValueError("Optional native Kolibri service is not configured")
+                stage = time.perf_counter()
                 if params.get("parent"):
                     result = kolibri_admin.browse(manager, record, params["parent"][0])
                 else:
                     result = kolibri_admin.status(manager, record)
-                self._send_json(200, result)
+                timings["native_status"] = time.perf_counter() - stage
+                status = 200
             except (StopIteration, OSError, ValueError, sqlite3.Error):
-                self._send_json(409, {"error": "Native educational source unavailable"})
+                status, result = 409, {"error": "Native educational source unavailable"}
+            timings["total"] = time.perf_counter() - started
+            try:
+                self._send_json(status, result, timings=timings)
+            except (BrokenPipeError, ConnectionResetError):
+                return
+            finally:
+                _report_admin_timing("/api/kolibri", timings)
         elif self.path == "/api/publication":
             self._send_json(200, {item["source_id"]: state for item, state in self._pdf_publications()}
                             | {item["source_id"]: state for item, state in self._zim_publications()})
@@ -1710,18 +1749,25 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             except ValueError:
                 self._send_json(500, {"error": "stored settings are invalid"})
         elif self.path.rstrip("/") == "/api/sources":
+            started = time.perf_counter()
+            timings = {}
             try:
-                payload = self._source_profiles(SOURCE_CATALOG.get())
+                catalog = SOURCE_CATALOG.get()
+                timings["catalog"] = time.perf_counter() - started
+                payload = self._source_profiles(catalog, timings=timings)
             except (catalog_store.CatalogError, OSError):
                 status = 503
                 payload = {"error": "source catalog unavailable; stored data was not replaced"}
             else:
                 status = 200
+            timings["total"] = time.perf_counter() - started
             try:
-                self._send_json(status, payload)
+                self._send_json(status, payload, timings=timings)
             except (BrokenPipeError, ConnectionResetError):
                 # The client disconnected before receiving the status response.
                 return
+            finally:
+                _report_admin_timing("/api/sources", timings)
         elif re.fullmatch(r"/api/jobs/[a-f0-9]{32}", self.path.rstrip("/")):
             job_id = self.path.rstrip("/").rsplit("/", 1)[-1]
             response = job_status_response(job_id)
@@ -2376,7 +2422,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         except (catalog_store.CatalogError, OSError):
             return {"acquisitions": [], "stale": True}
 
-    def _source_profiles(self, catalog):
+    def _source_profiles(self, catalog, *, timings=None):
+        profile_started = time.perf_counter()
         snapshot = self._snapshot()
         lifecycles = self._lifecycles(catalog)
         artifacts = {sid: life["artifact"] for sid, life in lifecycles.items()}
@@ -2401,7 +2448,10 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                                     if job["state"] in acquisition_queue.PENDING}
             except (OSError, sqlite3.Error):
                 document_pending = {row["source_id"] for row in catalog["sources"]}
+        if timings is not None:
+            timings["profile_setup"] = time.perf_counter() - profile_started
         for record in catalog["sources"]:
+            row_started = time.perf_counter()
             sid = record["source_id"]
             busy = source_busy(snapshot, sid)
             update_check = None
@@ -2542,6 +2592,14 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                                 installed_verified=verified, installed_edition=installed_edition,
                                 publication=state, mutation_blocked=busy,
                                 publication_filter=publication_filter, download_filter=download_filter))
+            if timings is not None:
+                kind = record["configuration"].get("format")
+                if kind not in {"pdf", "epub", "zim", "pmtiles", "json", "csv", "kolibri"}:
+                    kind = "other"
+                key = "source_" + kind
+                timings[key] = timings.get(key, 0) + time.perf_counter() - row_started
+        if timings is not None:
+            timings["profiles"] = time.perf_counter() - profile_started
         published_ids = {source["source_id"] for source in sources if source["publication_filter"] == "published"}
         stages = [stage for stage in map(_update_stage, sources) if stage]
         return dict(catalog, sources=sources, library_order=self._library_order(catalog, published_ids),
@@ -2552,28 +2610,35 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
 
     def _send_admin_page(self, page: str = "sources") -> None:
         """Render exactly the persisted source profiles."""
-        environment = Environment(
-            loader=FileSystemLoader(ADMIN_TEMPLATE_DIR),
-            autoescape=True,
-        )
-        template = environment.get_template("admin-page.html.j2")
+        started = time.perf_counter()
+        timings = {}
+        template = _admin_template_environment(ADMIN_TEMPLATE_DIR).get_template("admin-page.html.j2")
+        timings["template_load"] = time.perf_counter() - started
         try:
             catalog_snapshot = SOURCE_CATALOG.get() if page in {"sources", "groupings", "updates"} else {"revision": None, "sources": []}
         except (catalog_store.CatalogError, OSError):
             self._send_json(503, {"error": "source catalog unavailable; stored data was not replaced"})
             return
+        timings["catalog"] = time.perf_counter() - started - timings["template_load"]
+        rendered_catalog = (self._source_profiles(catalog_snapshot, timings=timings) if page in {"sources", "updates"}
+                            else catalog_snapshot if page == "groupings" else None)
+        rendering = time.perf_counter()
         body = template.render(
             admin_page=page,
-            catalog=self._source_profiles(catalog_snapshot) if page in {"sources", "updates"} else catalog_snapshot if page == "groupings" else None,
+            catalog=rendered_catalog,
             selection_presets={key: value[0] for key, value in library_selection.PRESETS.items()},
             editable_fields=sorted(catalog_store.EDITABLE - {"update_periodic"}),
             action_labels=ACTION_LABELS,
             password_change_enabled=bool(getattr(getattr(self.server, "axiom_config", None), "store", None)),
             session_csrf_token=getattr(self, "_session_csrf", None),
         ).encode("utf-8")
+        timings["render"] = time.perf_counter() - rendering
+        timings["total"] = time.perf_counter() - started
+        _report_admin_timing("/admin/" + page, timings)
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Server-Timing", _timing_header(timings))
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
