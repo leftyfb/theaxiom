@@ -930,6 +930,41 @@ def exercise_kolibri_transfer_poll(browser, viewport):
         publication = dict(publication, state="completed")
         expect(feedback).to_contain_text("Publication completed")
         expect(card.locator('[data-kolibri-action="unpublish"]')).to_be_enabled()
+        # A delayed estimate must immediately show activity, and the final
+        # response must separate selected size from actual network/staging.
+        publication = None
+        installed = False
+        pending = []
+        def selection_post(route):
+            pending.append(route)
+        page.route("http://fixture.local/api/kolibri", selection_post)
+        select_button = card.locator('[data-kolibri-action="select"]')
+        expect(select_button).to_be_enabled()
+        select_button.click()
+        expect(card.locator('[data-kolibri-loading]')).to_be_visible()
+        expect(feedback).to_contain_text("Loading official channel metadata")
+        assert len(pending) == 1
+        pending.pop().fulfill(json={"channel":{"root_id":"a"*32,"name":"Education","version":1},
+            "children":[{"node_id":"b"*32,"title":"Math","kind":"topic"}]})
+        expect(card.locator('[data-kolibri-selector]')).to_be_visible()
+        card.get_by_role("checkbox",name="Select Math").check()
+        button = card.locator('[data-kolibri-plan]')
+        button.click()
+        expect(card.locator('[data-kolibri-estimate-loading]')).to_be_visible()
+        expect(button).to_be_disabled()
+        expect(card.locator('[data-kolibri-estimate]')).to_have_text("Calculating selection estimate…")
+        assert len(pending) == 1
+        pending.pop().fulfill(json={"installed_bytes":800,"total_bytes":1000,
+            "net_change_bytes":200,"reusable_bytes":750,"network_estimate_bytes":250,
+            "staging_bytes":10,"additional_storage_bytes":260,"direct_lifecycle":True,
+            "resources":5,"licenses":["CC BY"],"missing_license_count":0,"metadata_sha256":"a"*64})
+        estimate = card.locator('[data-kolibri-estimate]')
+        expect(estimate).to_contain_text("Installed 800 B")
+        expect(estimate).to_contain_text("Selected 1 kB")
+        expect(estimate).to_contain_text("Estimated download 250 B")
+        expect(estimate).to_contain_text("Temporary metadata staging 10 B")
+        expect(card.locator('[data-kolibri-estimate-loading]')).to_be_hidden()
+        expect(button).to_be_enabled()
     finally:
         page.close()
 
