@@ -95,7 +95,9 @@ def main():
         plan=scope.plan_scope(db,CID,nodes)
         assert plan.total_bytes < 10_000_000, "Probe media exceeded bounded scope"
         selection=native.Selection(CID,nodes,channel.version,metadata_digest,plan.total_bytes)
-        package=root/"verified-package"
+        legacy_token=secrets.token_hex(16)
+        package=root/"packages"/"khan-probe"/legacy_token
+        package.parent.mkdir(parents=True)
         digest=native.acquire(package,selection)
         receipt=native.verify(package,selection,digest,capture=True)
         native.recheck(package,selection,digest,receipt)
@@ -123,6 +125,30 @@ def main():
         assert registry.authorize("/kolibri/en/learn/")
         assert registry.authorize("/content/static/sandbox/example.html",alternate=True)
         print("NATIVE PUBLICATION ACKNOWLEDGEMENT PASSED",flush=True)
+
+        # Adopt a live, previously verified legacy package. The direct
+        # coordinator must not hash/copy old media or recreate the channel.
+        from dataclasses import asdict, replace
+        from theaxiom.kolibri_direct_jobs import DirectJobs
+        def native_runner(command, **options):
+            subprocess.run(command, env=env, check=True, timeout=240)
+        direct = DirectJobs(root/"jobs",root/"packages",registry,kolibri,home,
+                            runner=native_runner)
+        direct._write("khan-probe", {"installed": {
+            "selection": asdict(selection), "token": legacy_token, "manifest_sha256": digest}})
+        video_only = replace(selection, nodes=(rows["video"][0],),
+            media_bytes=scope.plan_scope(db,CID,(rows["video"][0],)).total_bytes)
+        direct.direct_download("khan-probe",video_only,update=True,edit_topics=True)
+        verify_live_scope(registry,db,video_only)
+        direct.direct_download("khan-probe",selection,update=True,edit_topics=True)
+        verify_live_scope(registry,db,selection)
+        direct.direct_visibility("khan-probe",False)
+        assert not registry.authorize("/kolibri/en/learn/")
+        direct.direct_visibility("khan-probe",True)
+        publication_record = registry.acknowledged()
+        assert publication_record and package.exists()
+        assert direct.read("khan-probe")["legacy_packages"][0]["token"] == legacy_token
+        print("DIRECT NATIVE LIFECYCLE MIGRATION PASSED",flush=True)
         subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","1",
                         "-subj","/CN=localhost","-keyout",str(root/"key.pem"),
                         "-out",str(root/"cert.pem")],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)

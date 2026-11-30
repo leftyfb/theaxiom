@@ -62,14 +62,32 @@ class Registry:
         finally:
             os.close(fd)
 
-    def read(self):
+    def read_state(self):
+        """Read both the legacy published-only registry and the native format.
+
+        Installed and published identities are committed in one atomic record.
+        An unpublished native channel must have no available leaf resources.
+        """
         if not self.state.exists():
-            return {}
+            return {}, {}
         with self.state.open("rb") as stream:
             data = stream.read(MAX_STATE + 1)
         if len(data) > MAX_STATE:
             raise ValueError("Kolibri publication registry exceeds limit")
-        return _validate(json.loads(data))
+        value = json.loads(data)
+        if isinstance(value, dict) and set(value) == {"schema", "installed", "published"}:
+            if value["schema"] != 2:
+                raise ValueError("Invalid native publication schema")
+            installed = _validate(value["installed"])
+            published = _validate(value["published"])
+            if any(installed.get(sid) != identity for sid, identity in published.items()):
+                raise ValueError("Published channel does not match installed identity")
+            return installed, published
+        published = _validate(value)
+        return published, published
+
+    def read(self):
+        return self.read_state()[1]
 
     @contextmanager
     def _database(self):
@@ -80,20 +98,29 @@ class Registry:
             conn.execute("PRAGMA trusted_schema=OFF")
             yield conn
 
-    def _matches(self, records, conn):
-        expected = {(r["channel_id"], r["version"]) for r in records.values()}
+    def _matches(self, records, conn, installed=None):
+        installed = records if installed is None else installed
+        expected = {(r["channel_id"], r["version"]) for r in installed.values()}
         actual = set(conn.execute("SELECT id, version FROM content_channelmetadata LIMIT 101"))
-        return expected == actual
+        if expected != actual:
+            return False
+        hidden = {identity["channel_id"] for sid, identity in installed.items() if sid not in records}
+        for cid in hidden:
+            if conn.execute("SELECT 1 FROM content_contentnode WHERE channel_id=? "
+                            "AND available=1 LIMIT 1", (cid,)).fetchone():
+                return False
+        return True
 
     def acknowledged(self):
         try:
             if self.pending.exists():
                 return {}
-            records = self.read()
+            installed, records = self.read_state()
             if not records:
                 return {}
             with self._database() as conn:
-                if not self._matches(records, conn) or self.pending.exists() or self.read() != records:
+                if (not self._matches(records, conn, installed) or self.pending.exists()
+                        or self.read_state() != (installed, records)):
                     return {}
             return records
         except (OSError, ValueError, TypeError, sqlite3.Error):
@@ -119,13 +146,20 @@ class Registry:
                 self._write(self.pending, b"pending\n")
             committed = False
 
-            def acknowledge(records):
+            def acknowledge(records, *, installed=None):
                 nonlocal committed
                 records = _validate(records)
+                if installed is None and self.read_state()[0] != self.read_state()[1]:
+                    raise ValueError("Native installed registry requires visibility-aware acknowledgement")
+                if installed is not None:
+                    installed = _validate(installed)
+                    if any(installed.get(sid) != identity for sid, identity in records.items()):
+                        raise ValueError("Publication differs from installed identity")
                 with self._database() as conn:
-                    if not self._matches(records, conn):
+                    if not self._matches(records, conn, installed):
                         raise ValueError("Native runtime differs from requested publications")
-                self._write(self.state, json.dumps(records, sort_keys=True).encode())
+                value = records if installed is None else dict(schema=2, installed=installed, published=records)
+                self._write(self.state, json.dumps(value, sort_keys=True).encode())
                 committed = True
 
             yield acknowledge
@@ -180,11 +214,11 @@ class Registry:
                 filename = parts[1]
             if self.pending.exists():
                 return False
-            records = self.read()
+            installed, records = self.read_state()
             if not records:
                 return False
             with self._database() as conn:
-                if not self._matches(records, conn):
+                if not self._matches(records, conn, installed):
                     return False
                 if filename:
                     checksum, extension = FILE.fullmatch(filename).groups()
@@ -196,7 +230,7 @@ class Registry:
                         LIMIT 1
                     """, (checksum, extension)).fetchone():
                         return False
-                return not self.pending.exists() and self.read() == records
+                return not self.pending.exists() and self.read_state() == (installed, records)
         except (OSError, ValueError, TypeError, sqlite3.Error):
             return False
 

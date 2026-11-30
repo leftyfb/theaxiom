@@ -4,6 +4,7 @@ Only an isolated Kolibri home and synthetic media are ever used. No production
 service, library mount, network publisher, or learner database is touched.
 """
 import hashlib
+import copy
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -55,17 +56,39 @@ def run():
                 obj["fields"]["local_file"] = ids[obj["fields"]["local_file"]]
             elif obj["model"] == "content.contentnode":
                 obj["fields"]["available"] = False
+        # A second channel with independent media tests cross-channel retention.
+        # Reuse the upstream shape, not its identifiers or any actual content.
+        secondary = copy.deepcopy(fixture)
+        mapping = {obj["pk"]: hashlib.md5(("second:" + obj["pk"]).encode(),
+                    usedforsecurity=False).hexdigest() for obj in secondary
+                   if obj["model"] in ("content.contentnode", "content.channelmetadata", "content.file")}
+        second_cid = mapping[CID]
+        second_video = mapping[VIDEO]
+        second_fixture = []
+        for obj in secondary:
+            if obj["model"] not in ("content.contentnode", "content.channelmetadata", "content.file"):
+                continue
+            obj["pk"] = mapping[obj["pk"]]
+            fields = obj["fields"]
+            if obj["model"] == "content.contentnode":
+                fields["tree_id"] += 100
+            for key in ("channel_id", "parent", "root", "contentnode"):
+                if fields.get(key) in mapping:
+                    fields[key] = mapping[fields[key]]
+            # A second channel deliberately shares the video media, as native
+            # Kolibri's content-addressed store permits.
+            second_fixture.append(obj)
         fixture_file = root / "fixture.json"
-        fixture_file.write_text(json.dumps(fixture))
+        fixture_file.write_text(json.dumps(fixture + second_fixture))
 
         def manage(*args):
             subprocess.run([executable, "manage", *args], env=env, check=True, timeout=120)
 
-        def available():
+        def available(channel=CID):
             with sqlite3.connect(home / "db.sqlite3") as conn:
                 return {row[0] for row in conn.execute(
                     "SELECT id FROM content_contentnode WHERE channel_id=? "
-                    "AND available=1 AND kind!='topic'", (CID,))}
+                    "AND available=1 AND kind!='topic'", (channel,))}
 
         def snapshot():
             return {str(path.relative_to(home)): (
@@ -139,6 +162,32 @@ def run():
         assert available() == {VIDEO}
         assert snapshot() == first
         print("NATIVE VISIBILITY WITHOUT MEDIA COPYING PASSED", flush=True)
+
+        # Import a selection in a second channel, then hide it. Before native
+        # global unused-file collection, temporarily restore every retained
+        # hidden selection inside a closed publication transaction.
+        manage("importcontent", "--node_ids", second_video, "--fail-on-error",
+               "disk", second_cid, str(publisher))
+        assert available(second_cid) == {second_video}
+        manage("shell", "-c", "from kolibri.core.content.utils.annotation "
+               "import set_content_invisible; "
+               f"set_content_invisible({second_cid!r}, None, None, False)")
+        assert available(second_cid) == set()
+        assert snapshot() == first
+        manage("shell", "-c", "from kolibri.core.content.utils.annotation "
+               "import update_content_metadata; "
+               f"update_content_metadata({second_cid!r}, node_ids=[{second_video!r}])")
+        # Removing the original channel must not delete files still retained
+        # by the other channel. Neither operation changes the underlying store.
+        manage("deletechannel", CID)
+        assert available(second_cid) == {second_video}
+        assert snapshot() == first
+        manage("shell", "-c", "from kolibri.core.content.utils.annotation "
+               "import set_content_invisible; "
+               f"set_content_invisible({second_cid!r}, None, None, False)")
+        assert available(second_cid) == set()
+        assert snapshot() == first
+        print("NATIVE CROSS-CHANNEL SHARED MEDIA RETENTION PASSED", flush=True)
 
 
 if __name__ == "__main__":
