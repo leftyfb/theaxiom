@@ -822,7 +822,8 @@ def exercise_kolibri_transfer_poll(browser, viewport):
                "speed_bytes_per_second": 5, "eta_seconds": (100-done)/5}
         status = {"configured": True, "active": active, "job": job,
                   "partial": active, "partial_update": active and installed,
-                  "installed": {"version": 1, "media_bytes": 80} if installed else None,
+                  "installed": {"version": 1, "media_bytes": 80, "nodes": ["b"*32, "c"*32],
+                                "allow_full": False} if installed else None,
                   "published": installed}
         if publication:
             status.update(publication_progress=publication,
@@ -999,6 +1000,41 @@ def exercise_kolibri_transfer_poll(browser, viewport):
         expect(card.locator('[data-kolibri-selector]')).to_be_hidden()
         expect(loading).to_be_hidden()
         expect(summary).to_contain_text("25.0%")
+        # Editing installed content may remove lessons, so use neutral labels
+        # both before and during submission and send the reviewed edit action.
+        active = False
+        installed = True
+        edit = card.locator('[data-kolibri-action="topics"]')
+        expect(edit).to_be_visible()
+        expect(edit).to_be_enabled()
+        edit.click()
+        expect(card.locator('[data-kolibri-loading]')).to_be_visible()
+        assert len(pending) == 1
+        pending.pop().fulfill(json={"channel":{"root_id":"a"*32,"name":"Education","version":1},
+            "children":[{"node_id":"b"*32,"title":"Math","kind":"topic"},
+                        {"node_id":"c"*32,"title":"Science","kind":"topic"}]})
+        expect(card.locator('[data-kolibri-selector]')).to_be_visible()
+        card.get_by_role("checkbox",name="Select Math").uncheck()
+        button.click()
+        expect(button).to_be_disabled()
+        assert len(pending) == 1
+        pending.pop().fulfill(json={"installed_bytes":800,"total_bytes":400,
+            "net_change_bytes":-400,"reusable_bytes":400,"network_estimate_bytes":0,
+            "staging_bytes":10,"additional_storage_bytes":10,"direct_lifecycle":True,
+            "resources":2,"licenses":["CC BY"],"missing_license_count":0,"metadata_sha256":"a"*64})
+        expect(download).to_have_text("Apply selection")
+        expect(download).to_be_visible()
+        download.click()
+        expect(download).to_have_text("Applying selection…")
+        expect(loading).to_be_visible()
+        expect(download).to_be_disabled()
+        assert len(pending) == 1
+        assert pending[0].request.post_data_json["action"] == "edit-topics"
+        assert pending[0].request.post_data_json["nodes"] == ["c"*32]
+        pending.pop().fulfill(status=409, json={"error": "Selection request failed"})
+        expect(download).to_have_text("Apply selection")
+        expect(download).to_be_enabled()
+        expect(loading).to_be_hidden()
     finally:
         page.close()
 

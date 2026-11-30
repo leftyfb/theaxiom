@@ -1363,6 +1363,7 @@
         const save = panel.querySelector('[data-kolibri-save]');
         const chosen = new Set();
         let root = null, reviewed = null, editingTopics = false, updating = false, working = false, status = null, allowFull = false;
+        const selectionActionLabel = () => updating ? 'Apply selection' : 'Download selected content';
         const post = async (action, extra={}) => {
           const response = await fetch('/api/kolibri', {method:'POST',
             headers:{...window.axiomCsrfHeaders(), 'Content-Type':'application/json'},
@@ -1553,21 +1554,23 @@
           const controls = [...selector.querySelectorAll('button, input'), ...panel.querySelectorAll('[data-kolibri-action]')];
           const disabledBefore = controls.map(control => control.disabled);
           controls.forEach(control => { control.disabled = true; });
+          const pendingLabel = updating ? 'Applying selection…' : 'Preparing download…';
+          downloadLoading.setAttribute('aria-label', pendingLabel);
           downloadLoading.hidden = false;
-          download.textContent = 'Preparing download…';
-          feedback.textContent = 'Preparing download…';
+          download.textContent = pendingLabel;
+          feedback.textContent = pendingLabel;
           let queued = false;
           try {
             await post(editingTopics?'edit-topics':updating?'download-update':'download',{nodes:[...chosen],allow_full:allowFull,total_bytes:reviewed.total_bytes,
               metadata_sha256:reviewed.metadata_sha256,acknowledge_rights:true});
             queued = true;
             selector.hidden=true;
-            feedback.textContent='Download queued.';
+            feedback.textContent=updating ? 'Selection update queued.' : 'Download queued.';
           } catch(e){feedback.textContent=e.message;}
           finally {
             submittingDownload = false;
             downloadLoading.hidden = true;
-            download.textContent = 'Download selected content';
+            download.textContent = selectionActionLabel();
             controls.forEach((control,i) => { control.disabled = disabledBefore[i]; });
           }
           if (queued) await refreshStatus();
@@ -1585,6 +1588,7 @@
                 for (const id of status.installed.nodes) chosen.add(id);
                 allowFull=status.installed.allow_full;
               }
+              download.textContent = selectionActionLabel();
               selector.hidden=false; invalidate(); render(root.children,root.channel.name);
             } else {
               if (action.startsWith('delete') && !confirm('Delete the selected downloaded educational files?')) return;
