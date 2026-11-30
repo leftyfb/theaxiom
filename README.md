@@ -161,7 +161,7 @@ GET /api/storage-status reports advisory readiness, detected mount, capacity and
 
 For generic ZIM serving, published status requires an explicitly verified installed
 archive, any necessary rights acknowledgement, a matching Kiwix manifest and an
-acknowledged running reader. The deployed shared Kiwix reader uses port 8081 and serves verified archives through the `/zim/` routes. Application publishing actions do not install or start the Kiwix service.
+acknowledged running reader. The deployed shared Kiwix reader uses port 8081 and serves verified archives through the `/zim/` routes. Application publishing actions do not install or start the Kiwix service. For new installations use the `kiwix.service` unit name; existing installations require the [guarded name migration](deploy/README.md#shared-kiwix-unit-name).
 See [generic ZIM acceptance and deployment gate](docs/generic-zim-serving.md).
 
 Node.js is required for the JavaScript tests in the full development suite.
