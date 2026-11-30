@@ -34,7 +34,7 @@ def reviewed_plan(database, selection):
     return native._plan(database, selection)
 
 
-def _stored_file(content_root, item):
+def _stored_file(content_root, item, parents=None, *, strict=False):
     """Check file presence without a library scan or rereading unchanged bytes.
 
     Only native records marked available are eligible for reuse. This is an
@@ -44,15 +44,31 @@ def _stored_file(content_root, item):
     path = root / "storage" / item.storage_path
     try:
         for parent in (root, root/"storage", path.parent.parent, path.parent):
-            if not stat.S_ISDIR(parent.lstat().st_mode):
+            if parents is not None and parent in parents:
+                valid = parents[parent]
+            else:
+                valid = stat.S_ISDIR(parent.lstat().st_mode)
+                if parents is not None:
+                    parents[parent] = valid
+            if not valid:
+                if strict:
+                    raise scope.ScopeError("Unsafe native content store directory")
                 return False
         info = path.lstat()
-        return stat.S_ISREG(info.st_mode) and info.st_size == item.size
+        if not stat.S_ISREG(info.st_mode):
+            if strict:
+                raise scope.ScopeError("Unsafe native content store file")
+            return False
+        return info.st_size == item.size
+    except FileNotFoundError:
+        return False
     except OSError:
+        if strict:
+            raise
         return False
 
 
-def plan_delta(database, selection, registry, content_root, *, previous=None, check_files=True):
+def plan_delta(database, selection, registry, content_root, *, previous=None, check_files=True, progress=None, validate_paths=False):
     """Compute the selection and media delta from native file identities.
 
     Never infer download size from aggregate installed/selected byte counts.
@@ -84,9 +100,18 @@ def plan_delta(database, selection, registry, content_root, *, previous=None, ch
                                          old_selection.nodes, allow_full=old_selection.allow_full)
         if len(current) > scope.MAX_RESOURCES:
             raise scope.ScopeError("Native resource inventory exceeds limit")
-    missing = tuple(item for item in selected.files
-                    if (item.checksum, item.extension) not in available
-                    or (check_files and not _stored_file(content_root, item)))
+    missing = []
+    parents = {}
+    total = len(selected.files)
+    if progress:
+        progress(0, total)
+    for index, item in enumerate(selected.files, 1):
+        exists = _stored_file(content_root, item, parents, strict=validate_paths) if check_files else True
+        if ((item.checksum, item.extension) not in available or not exists):
+            missing.append(item)
+        if progress:
+            progress(index, total)
+    missing = tuple(missing)
     return Delta(selected, frozenset(desired-current), frozenset(current-desired),
                  missing, selected.total_bytes-sum(item.size for item in missing),
                  tuple(item for item in missing if (item.checksum, item.extension) in available))
@@ -169,15 +194,19 @@ def hide_restored(registry, restored, manage):
 def validate_store_paths(content_root, files):
     """Fail closed on linked or non-directory ancestors before native writes."""
     root = Path(content_root)
+    checked = set()
     for item in files:
         path = root/"storage"/item.storage_path
         for parent in (root, root/"storage", path.parent.parent, path.parent):
+            if parent in checked:
+                continue
             try:
                 info = parent.lstat()
             except FileNotFoundError:
                 continue
             if not stat.S_ISDIR(info.st_mode):
                 raise scope.ScopeError("Unsafe native content store directory")
+            checked.add(parent)
         try:
             info = path.lstat()
         except FileNotFoundError:

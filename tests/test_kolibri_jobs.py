@@ -183,6 +183,7 @@ def test_publication_status_distinguishes_stalled_and_failed(tmp_path, monkeypat
             jobs._phase("school", "Importing channel metadata")
             assert jobs.publication_snapshot("school")["bytes_read"] is None
             assert jobs.publication_snapshot("school")["elapsed_seconds"] == 61
+            assert jobs.publication_snapshot("school")["phase_timings"]["Verifying staged package"] == 61
             raise ValueError("bad digest")
     state = jobs.publication_snapshot("school")
     assert state["state"] == "failed"

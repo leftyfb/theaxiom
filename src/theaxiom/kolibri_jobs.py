@@ -130,8 +130,12 @@ class Jobs:
                 return
             now = time.monotonic()
             previous = self._publication_progress.get(sid, {})
+            timings = dict(previous.get("phase_timings", {}))
+            if previous:
+                prior = previous["phase"]
+                timings[prior] = timings.get(prior, 0) + max(0, now-previous["phase_started"])
             self.publication_phase[sid] = label
-            self._publication_progress[sid] = dict(state="active", phase=label,
+            self._publication_progress[sid] = dict(state="active", phase=label, phase_timings=timings,
                 started=previous.get("started", now), phase_started=now,
                 last_progress=None, bytes_read=None, total_bytes=None,
                 files_checked=None, total_files=None, native_done=None, native_total=None, sampled=now)
@@ -167,16 +171,20 @@ class Jobs:
             rate = done / phase_elapsed if done and phase_elapsed > 0 else None
             native_done, native_total = progress["native_done"], progress["native_total"]
             native_eta = None
+            native_rate = None
             if (progress["phase"] in {"Copying selected resources", "Downloading selected native resources"} and native_done
                     and native_total is not None and phase_elapsed > 0 and age is not None and age < 30):
-                native_eta = (native_total-native_done)*phase_elapsed/native_done
+                native_rate = native_done/phase_elapsed
+                native_eta = (native_total-native_done)/native_rate
             process = self._publication_process.get(sid)
             return dict(state=progress["state"], phase=progress["phase"],
                 elapsed_seconds=max(0, end-progress["started"]), phase_elapsed_seconds=phase_elapsed,
                 bytes_read=done, total_bytes=total, files_checked=progress["files_checked"],
-                total_files=progress["total_files"], native_done=native_done, native_total=native_total, native_eta_seconds=native_eta, last_progress_age_seconds=age,
+                total_files=progress["total_files"], native_done=native_done, native_total=native_total, native_eta_seconds=native_eta, native_speed_bytes_per_second=native_rate, last_progress_age_seconds=age,
                 speed_bytes_per_second=rate, eta_seconds=(total-done)/rate if rate and total is not None else None,
                 native_process_running=process.poll() is None if process is not None else None,
+                phase_timings={**progress["phase_timings"], progress["phase"]:
+                    progress["phase_timings"].get(progress["phase"], 0)+phase_elapsed},
                 detail=progress.get("detail"))
 
     def _publication_command(self, sid, command, env):

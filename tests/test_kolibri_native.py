@@ -555,3 +555,42 @@ def test_native_publisher_guard_restricts_origin_and_public_resolution():
     with pytest.raises(ValueError):
         guard.public_addresses(host, resolve=lambda *a, **kw: [
             (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("127.0.0.1",443))])
+
+
+def test_native_delta_checks_shared_directories_once_and_reports_progress(source, tmp_path, monkeypatch):
+    from pathlib import Path
+    from theaxiom import kolibri_lifecycle
+    from theaxiom.kolibri_publication import Registry
+
+    selection, urls, _ = source
+    publisher = tmp_path/"publisher.sqlite3"
+    plan = scope.plan_scope(publisher, CID, selection.nodes)
+    database = tmp_path/"native.sqlite3"
+    with sqlite3.connect(database) as conn:
+        conn.executescript("CREATE TABLE content_localfile (id,extension,available);"
+                           "CREATE TABLE content_contentnode (id,channel_id,available,kind);")
+        conn.executemany("INSERT INTO content_localfile VALUES (?,?,1)",
+                         [(item.checksum,item.extension) for item in plan.files])
+    content = tmp_path/"live"
+    for item in plan.files:
+        path = content/"storage"/item.storage_path
+        path.parent.mkdir(parents=True,exist_ok=True)
+        path.write_bytes(urls[native.STUDIO+"storage/"+item.storage_path])
+    original = Path.lstat
+    calls = []
+    def track(path, *args, **kwargs):
+        calls.append(path)
+        return original(path,*args,**kwargs)
+    monkeypatch.setattr(Path,"lstat",track)
+    progress = []
+    delta = kolibri_lifecycle.plan_delta(publisher,selection,Registry(tmp_path/"registry",database),
+        content,progress=lambda n,t:progress.append((n,t)),validate_paths=True)
+    assert not delta.missing_files
+    assert calls.count(content) == calls.count(content/"storage") == 1
+    assert progress == [(index,len(plan.files)) for index in range(len(plan.files)+1)]
+    bad = content/"storage"/plan.files[0].storage_path
+    bad.unlink()
+    bad.symlink_to(publisher)
+    with pytest.raises(scope.ScopeError,match="Unsafe native content store file"):
+        kolibri_lifecycle.plan_delta(publisher,selection,Registry(tmp_path/"registry",database),
+            content,validate_paths=True)

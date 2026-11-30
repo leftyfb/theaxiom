@@ -170,6 +170,13 @@
           [data-field="replacement-progress"]) { display:none !important; }
     .source-card:has(> summary [data-field="replacement-summary-progress"]:not([hidden]))
       [data-zim-replacement-status] { display:none !important; }
+    .source-card[data-native-phase="true"][open] > summary [data-field="transfer-summary"],
+    .source-card[data-native-phase="true"][open] > summary [data-field="summary-progress"],
+    .source-card[data-native-phase="true"][open] > summary [data-field="replacement-summary-progress"],
+    .source-card[data-native-phase="true"] [data-zim-replacement-status],
+    .source-card[data-native-phase="true"] [data-field="replacement-progress"],
+    .source-card[data-native-phase="true"] [data-field="transfer"],
+    .source-card[data-native-phase="true"] [data-field="metrics"] { display:none !important; }
     .source-expanded .source-actions { align-items: flex-start; gap: .4rem; margin-top: .45rem; }
     .source-expanded .source-actions .button { box-sizing: border-box; min-height: 36px; padding: .25rem .6rem; font-size: .9rem; line-height: 1.25; }
     @media (pointer: coarse) { .source-expanded .source-actions .button { min-height: 44px; } }
@@ -1279,6 +1286,7 @@
         const renderPublication = () => {
           const p = publicationSample;
           publicationBar.hidden = publicationMetrics.hidden = !p || p.state !== 'active';
+          card.dataset.nativePhase = String(!publicationBar.hidden);
           if (publicationBar.hidden) return;
           const age = Math.max(0,(performance.now()-publicationReceived)/1000);
           const stale = age > 10;
@@ -1299,12 +1307,15 @@
               details.push('Last byte progress '+duration(idle)+' ago');
               if (idle >= 30) details.push('No recent byte progress; may be stalled');
             } else if (p.phase_elapsed_seconds+age >= 30) details.push('No byte progress reported; may be stalled');
-          } else if (Number.isFinite(p.native_done) && Number.isFinite(p.native_total) && p.native_total > 0) {
+          } else if (Number.isFinite(p.native_done) && Number.isFinite(p.native_total) && p.native_total > 0 &&
+              !(p.phase === 'Annotating imported lessons' && p.native_done === p.native_total)) {
             publicationBar.value = 100*p.native_done/p.native_total;
             const nativeTransfer = p.phase === 'Downloading selected native resources';
             details.unshift(publicationBar.value.toFixed(1)+'% · '+(nativeTransfer ?
               size(p.native_done)+' / '+size(p.native_total)+' native resource transfer' :
               p.phase === 'Copying selected resources' ? 'Native resource copying' : 'Native import work (includes annotation)'));
+            if (nativeTransfer && !stale && p.native_speed_bytes_per_second > 0 && p.native_done < p.native_total) details.push(size(p.native_speed_bytes_per_second)+'/s');
+            if (nativeTransfer) details.push('Publisher checksums verified per resource');
             if (!stale && Number.isFinite(p.native_eta_seconds)) details.push(duration(p.native_eta_seconds)+' remaining (transfer phase only)');
             const idle = (p.last_progress_age_seconds ?? p.phase_elapsed_seconds)+age;
             if (p.last_progress_age_seconds != null) details.push('Last measured progress '+duration(idle)+' ago');
@@ -1317,7 +1328,8 @@
             if (idle >= 30) details.push('No recent file progress; may be stalled');
           } else {
             publicationBar.removeAttribute('value');
-            details.push(p.native_process_running === true ? 'Native process running · progress unavailable' :
+            details.push(p.phase === 'Annotating imported lessons' && p.native_done === p.native_total ?
+              'Native reported work complete · waiting for importer to finish' : p.native_process_running === true ? 'Native process running · progress unavailable' :
               p.native_process_running === false ? 'Native process exited · checking result' : 'Progress not measurable in this phase');
             if (p.phase_elapsed_seconds+age >= 30) details.push('No measured progress; activity cannot be confirmed from this phase alone');
           }
@@ -1326,6 +1338,14 @@
             details.push('Status stale · cannot confirm current activity');
           }
           publicationMetrics.textContent = details.join(' · ');
+          header.textContent = p.phase+' · '+publicationMetrics.textContent;
+          header.hidden = false;
+          const compact = status?.installed ? updateBar : initialBar;
+          const other = status?.installed ? initialBar : updateBar;
+          other.hidden = true;
+          compact.hidden = publicationBar.hidden;
+          if (publicationBar.hasAttribute('value')) compact.value = publicationBar.value;
+          else compact.removeAttribute('value');
         };
         setInterval(renderPublication, 1000);
         const selector = panel.querySelector('[data-kolibri-selector]');
@@ -1474,7 +1494,7 @@
             text.textContent=item.title;
             if (item.kind === 'topic') {
               text.type='button'; text.className='button';
-              text.addEventListener('click',async()=>{try { render((await get(item.node_id)).children,item.title); } catch(e){feedback.textContent=e.message;}});
+              text.addEventListener('click',async()=>{text.disabled=true; feedback.textContent='Loading topics…'; try { render((await get(item.node_id)).children,item.title); feedback.textContent=''; } catch(e){feedback.textContent=e.message;} finally{text.disabled=false;}});
             }
             row.append(checkbox,text); topics.append(row);
           }
@@ -1485,9 +1505,16 @@
           if (!root || !confirm('Select the entire channel? Review the full estimated size before confirming a download.')) return;
           chosen.clear(); chosen.add(root.channel.root_id); allowFull=true; invalidate();
         });
-        panel.querySelector('[data-kolibri-plan]').addEventListener('click',async()=>{
+        const planButton = panel.querySelector('[data-kolibri-plan]');
+        planButton.addEventListener('click',async()=>{
+          const selectionKey = JSON.stringify([[...chosen],allowFull]);
+          planButton.disabled = true;
+          download.hidden = save.hidden = true;
+          estimate.textContent = 'Calculating selection estimate…';
           try {
-            reviewed=await post('plan',{nodes:[...chosen],allow_full:allowFull});
+            const result=await post('plan',{nodes:[...chosen],allow_full:allowFull});
+            if (selectionKey !== JSON.stringify([[...chosen],allowFull])) return;
+            reviewed=result;
             const delta = reviewed.net_change_bytes;
             estimate.textContent = [
               'Installed '+size(reviewed.installed_bytes),
@@ -1502,7 +1529,8 @@
             download.hidden=reviewed.missing_license_count!==0;
             save.hidden=updating || reviewed.missing_license_count!==0;
             if (reviewed.missing_license_count) feedback.textContent='Selection contains resources without license metadata.';
-          } catch(e){feedback.textContent=e.message;}
+          } catch(e){estimate.textContent=e.message;}
+          finally {planButton.disabled=false;}
         });
         save.addEventListener('click',async()=>{
           if (!reviewed || !confirm('Save this reviewed scope for batch download? Confirm publisher terms.')) return;

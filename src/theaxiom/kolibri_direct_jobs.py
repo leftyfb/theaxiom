@@ -105,14 +105,18 @@ class DirectJobs(Jobs):
                 _, old_selection = self._metadata_selection(sid, previous)
                 if old_selection.version == selected.version:
                     self._manage(*lifecycle.visibility_arguments(old_selection, True), sid=sid)
-            delta = lifecycle.plan_delta(db, selected, self.registry, self.content_root)
-            lifecycle.validate_store_paths(self.content_root, delta.selected.files)
+            self._phase(sid, "Checking existing native files")
+            delta = lifecycle.plan_delta(db, selected, self.registry, self.content_root,
+                progress=lambda n,t: self._publication_sample(sid,n,t,unit="files"),
+                validate_paths=True)
+            self.guard(delta.network_bytes + scope.MAX_DATABASE_BYTES)
             for args in lifecycle.invalidate_missing_arguments(delta.stale_available):
                 self._manage(*args, sid=sid)
             self._phase(sid, "Downloading selected native resources")
             self._manage(*lifecycle.import_arguments(selected), sid=sid)
             with self.lock:
                 network_bytes = self._download_samples.get(sid, {}).get("network_bytes")
+            self._phase(sid, "Checking native lesson selection")
             # Remove only out-of-scope nodes, not the channel. In the native
             # export root range all selected and retained descendants are
             # excluded from the deletion.
@@ -131,8 +135,11 @@ class DirectJobs(Jobs):
                 self._manage("deletecontent", "--node_ids", root_id,
                              "--exclude_node_ids", ",".join(selected.nodes),
                              selected.channel_id, sid=sid)
+            self._phase(sid, "Validating selected lesson scope")
             lifecycle.scope_present(self.registry, db, selected)
-            if lifecycle.plan_delta(db, selected, self.registry, self.content_root).missing_files:
+            self._phase(sid, "Checking installed native files")
+            if lifecycle.plan_delta(db, selected, self.registry, self.content_root,
+                    progress=lambda n,t: self._publication_sample(sid,n,t,unit="files")).missing_files:
                 raise ValueError("Native selected resources are missing or invalid")
             # Re-hide other retained channels and check the exact recorded
             # versions/visibility in the atomic acknowledgement.
@@ -150,7 +157,9 @@ class DirectJobs(Jobs):
                 published.pop(sid, None)
             # Persist new selection before acknowledgement, preserving all
             # old package records until explicit cleanup is reviewed.
+            self._phase(sid, "Validating publication and acknowledgement")
             self._ack_direct(acknowledge, installed, published)
+            self._phase(sid, "Saving native selection")
             retained = list(job.get("legacy_packages", []))
             for key in ("installed", "candidate", "previous"):
                 item = job.get(key)
@@ -183,9 +192,12 @@ class DirectJobs(Jobs):
                 old = self._selection(previous)
                 if old.version == selection.version and old.metadata_sha256 != selection.metadata_sha256:
                     raise ValueError("Publisher metadata changed without a version change")
+            self._phase(sid, "Preparing reviewed channel metadata")
             artifact = self._direct_artifact(sid, selection)
             db, _ = self._metadata_selection(sid, artifact)
-            delta = lifecycle.plan_delta(db, selection, self.registry, self.content_root)
+            self._phase(sid, "Estimating native storage requirements")
+            # Full physical validation is done inside the closed transaction.
+            delta = lifecycle.plan_delta(db, selection, self.registry, self.content_root, check_files=False)
             self.guard(delta.network_bytes + scope.MAX_DATABASE_BYTES)
             installed, published = self.registry.read_state()
             if sid in installed:
