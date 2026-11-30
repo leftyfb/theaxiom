@@ -135,38 +135,21 @@ Clients should not have to reinstall trust for routine leaf renewal. Back up
 private CA data securely and document its expiry; replacing the CA requires
 a new client trust installation. Do not regenerate the CA on each deployment.
 
+## Shared Kiwix reader
 
-## Shared Kiwix unit name
+On installations with ZIM support, install `templates/kiwix.service` as
+`/etc/systemd/system/kiwix.service` and enable it after the service account,
+application environment, content storage and Kiwix binary are configured.
+Use `kiwix.service` for service health, logs, deployment and rollback.
+The unit serves the shared library on 127.0.0.1:8081. Its manifest generation
+and reader acknowledgement must succeed before content is exposed through
+the existing Nginx publication gate. Preserve the application-owned runtime
+directory, manifest, service account and content storage permissions.
 
-For new authorized installations, install `templates/kiwix-serve.service` as
-`/etc/systemd/system/kiwix.service`. The template filename is intentionally
-unchanged for existing tooling. The existing service account, manifest, runtime
-directory `/run/theaxiom-kiwix`, loopback port 8081 and publication gate are unchanged.
-
-For existing installations, issue #94 is a separate, explicitly authorized
-migration. Before deploying, update the **host-local deployment controller**
-(including `deploy-vancouver.sh`, verification, backup and rollback references)
-to recognize `kiwix.service` and never recreate or restart the legacy unit after
-migration. The controller must hold its existing exclusive deployment lock and
-verify idle acquisition/publication, storage and baseline health. It must
-inspect any local systemd overrides and dependencies before proceeding; an
-unrelated existing `kiwix.service` is a conflict, not a unit to replace.
-
-Inside the guarded transaction, run
-`python3 scripts/migrate_kiwix_unit.py apply` as root from the reviewed
-checkout. The helper validates the exact existing unit bytes and sole loopback
-listener, stops/disables the old service, moves its unit file, reloads systemd,
-starts/enables the new unit and verifies the listener belongs to it. Startup
-uses the unchanged manifest generation and OPDS acknowledgement checks. It
-restores the original service on activation failure. If state is ambiguous or
-rollback fails, stop and inspect rather than retry automatically.
-
-If subsequent deployment smoke checks fail, invoke
-`python3 scripts/migrate_kiwix_unit.py rollback` before restoring the original
-checkout, using the same deployment lock. Verify exact revision, both unit
-states, one listener, shared reader, published book navigation and denial of
-unpublished content. Retain the usual deployment backup. Do not run the helper
-on an active transfer/publication or from an ordinary application upgrade.
+Verify `systemctl is-active kiwix.service`, `systemctl is-enabled kiwix.service`,
+the sole loopback listener and published reader access. Do not restart the
+reader during unrelated upgrades unless required by a reviewed unit or
+manifest change.
 
 ## Acquisition monitoring
 
