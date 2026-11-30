@@ -1,12 +1,13 @@
 """EPUB keyboard navigation and chapter boundary regressions (#83)."""
 from pathlib import Path
 
-from jinja2 import Environment
+from jinja2 import Environment, FileSystemLoader
 
 
-TEMPLATE = Environment(autoescape=True).from_string(
-    (Path(__file__).resolve().parents[1] / "templates" / "epub-reader.html.j2").read_text()
-)
+TEMPLATE = Environment(
+    loader=FileSystemLoader(Path(__file__).resolve().parents[1] / "templates"),
+    autoescape=True,
+).get_template("epub-reader.html.j2")
 
 
 def render(chapter):

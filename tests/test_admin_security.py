@@ -588,12 +588,13 @@ class BrandingAssetTests(unittest.TestCase):
         for page in pages:
             with self.subTest(page=page):
                 html = (root / page).read_text()
-                self.assertIn('<meta name="application-name" content="The Axiom">', html)
+                self.assertIn('{% from "branding.html.j2" import product_name %}', html)
+                self.assertIn('<meta name="application-name" content="{{ product_name }}">', html)
                 self.assertIn('href="/favicon.svg"', html)
                 self.assertIn('href="/favicon.png"', html)
                 self.assertIn('href="/favicon.ico"', html)
                 self.assertIn("<title>", html)
-                self.assertRegex(html, r"(?s)<title>[^<]*The Axiom[^<]*</title>")
+                self.assertRegex(html, r"(?s)<title>[^<]*\{\{ product_name \}\}[^<]*</title>")
 
     def test_nginx_serves_public_icons_without_auth(self):
         root = Path(__file__).resolve().parents[1]
