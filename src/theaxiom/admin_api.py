@@ -73,11 +73,20 @@ BIND_PORT = 8080
 ADMIN_TEMPLATE_DIR = Path(__file__).resolve().parents[2] / "templates"
 
 
+PRODUCT_NAME = "The Axiom"
+
+
+def _template_environment(directory):
+    environment = Environment(loader=FileSystemLoader(directory), autoescape=True)
+    environment.globals["product_name"] = PRODUCT_NAME
+    return environment
+
+
 @lru_cache(maxsize=4)
 def _admin_template_environment(directory):
     # Jinja's auto_reload still checks the source file on each get_template.
     # Cache the compiled template, not rendered HTML or request/session data.
-    return Environment(loader=FileSystemLoader(directory), autoescape=True)
+    return _template_environment(directory)
 
 
 def _timing_header(timings):
@@ -1613,7 +1622,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                     group = results[0]
                     self._send_json(200, dict(group, results=[asdict(result) for result in group["results"]]))
                 return
-            environment = Environment(loader=FileSystemLoader(ADMIN_TEMPLATE_DIR), autoescape=True)
+            environment = _template_environment(ADMIN_TEMPLATE_DIR)
             sections = []
             if not search_page:
                 sections = self._library_sections(
@@ -2200,7 +2209,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             params = structured_source.reader_params(self.path, digest, number)
             with structured_source.open_dataset(snapshot) as dataset:
                 context = structured_source.reader_context(dataset, snapshot, params)
-                body = Environment(loader=FileSystemLoader(ADMIN_TEMPLATE_DIR), autoescape=True).get_template(
+                body = _template_environment(ADMIN_TEMPLATE_DIR).get_template(
                     "structured-reader.html.j2").render(**context).encode()
             # A replacement or unpublish while rendering invalidates the response.
             if structured_source.current(SOURCE_CATALOG, sid) != snapshot:
@@ -2233,7 +2242,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 if not artifact:
                     raise ValueError("Map unavailable")
                 if not archive:
-                    body = Environment(loader=FileSystemLoader(ADMIN_TEMPLATE_DIR), autoescape=True).get_template(
+                    body = _template_environment(ADMIN_TEMPLATE_DIR).get_template(
                         "map-reader.html.j2").render(record=record, path=self.path + "/map.pmtiles").encode()
                     self.send_response(200)
                     self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -2335,7 +2344,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             else:
                 index = int(resource.split("/")[1]) if resource else 0
                 content, labels = epub_source.chapter_content(data, index)
-                environment = Environment(loader=FileSystemLoader(ADMIN_TEMPLATE_DIR), autoescape=True)
+                environment = _template_environment(ADMIN_TEMPLATE_DIR)
                 body = environment.get_template("epub-reader.html.j2").render(
                     record=record, base=epub_source.ROUTE_PREFIX + sid, chapter=index,
                     labels=labels, content=content, size=size or "medium").encode("utf-8")
@@ -2369,7 +2378,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 self._send_json(403, {"error": "document unavailable"})
                 return
             if not document:
-                environment = Environment(loader=FileSystemLoader(ADMIN_TEMPLATE_DIR), autoescape=True)
+                environment = _template_environment(ADMIN_TEMPLATE_DIR)
                 body = environment.get_template("pdf-reader.html.j2").render(
                     record=record, path=self.path + "/document.pdf").encode("utf-8")
                 self.send_response(200)
@@ -2652,7 +2661,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _send_admin_login(self, status=200, error=""):
-        environment = Environment(loader=FileSystemLoader(ADMIN_TEMPLATE_DIR), autoescape=True)
+        environment = _template_environment(ADMIN_TEMPLATE_DIR)
         body = environment.get_template("admin-login.html.j2").render(error=error).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
