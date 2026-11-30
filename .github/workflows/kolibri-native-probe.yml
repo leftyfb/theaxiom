@@ -1,11 +1,11 @@
 name: Native Kolibri proof of concept (#34)
 on:
   push:
-    branches: [main, kolibri-native-34, kolibri-native-lifecycle]
+    branches: [main, kolibri-native-34]
     paths:
       - 'deploy/kolibri/**'
       - 'src/theaxiom/kolibri*.py'
-      - 'scripts/probe_kolibri*.py'
+      - 'scripts/probe_kolibri_native.py'
       - 'tests/test_kolibri*.py'
       - '.github/workflows/kolibri-native-probe.yml'
   workflow_dispatch:

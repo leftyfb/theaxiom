@@ -1430,7 +1430,8 @@
             else if (status.partial) feedback.textContent = job.detail || 'Download interrupted. Resume to retain verified resources.';
             else if (job.state === 'failed') feedback.textContent = job.detail || 'Download failed';
             else if (status.installed) feedback.textContent = 'Installed version '+status.installed.version+' · '+size(status.installed.media_bytes)+
-              (Number.isFinite(job.reused_bytes) && Number.isFinite(job.network_bytes) ? ' · Last acquisition reused '+size(job.reused_bytes)+' · Network download '+size(job.network_bytes) : '');
+              (Number.isFinite(job.reused_bytes) && Number.isFinite(job.network_bytes) ? ' · '+(status.direct_lifecycle ? 'Estimated reused ' : 'Last acquisition reused ')+size(job.reused_bytes)+' · Network download '+size(job.network_bytes) : '');
+            else if (status.retained_legacy_packages) feedback.textContent = 'Legacy migration packages retained for separate cleanup review.';
             else if (!selector.hidden) { /* preserve the active selection status */ }
             else feedback.textContent = status.configured ? 'Select topics or lessons to download.' : 'Optional native service unavailable.';
           } catch (error) {
@@ -1494,7 +1495,8 @@
               'Net change '+(delta < 0 ? '−' : '+')+size(Math.abs(delta)),
               'Potential reuse '+size(reviewed.reusable_bytes),
               'Estimated download '+size(reviewed.network_estimate_bytes),
-              (reviewed.direct_lifecycle ? 'Additional metadata staging ' : 'Additional staging (independent copy) ')+size(reviewed.staging_bytes),
+              (reviewed.direct_lifecycle ? 'Temporary metadata staging ' : 'Additional staging (independent copy) ')+size(reviewed.staging_bytes),
+              ...(reviewed.direct_lifecycle ? ['Additional library storage '+size(reviewed.additional_storage_bytes)] : []),
               reviewed.resources+' resources', reviewed.licenses.join(', ')
             ].join(' · ');
             download.hidden=reviewed.missing_license_count!==0;

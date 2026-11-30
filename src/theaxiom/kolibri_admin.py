@@ -38,7 +38,7 @@ def configured():
             previous, manager = _INSTANCE
             if previous == identity:
                 return manager
-            if manager.active or any(any(manager.read(path.stem).get(key) for key in ("installed", "partial")) for path in manager.state.glob("*.json")):
+            if manager.active or any(any(manager.read(path.stem).get(key) for key in ("installed", "partial", "legacy_packages", "native_pending")) for path in manager.state.glob("*.json")):
                 raise ValueError("Existing Kolibri content must be resolved before changing storage")
         def guard(required):
             if storage_settings.load_settings() != settings:
@@ -113,15 +113,18 @@ def selection(manager, record, nodes, allow_full=False):
             reusable = delta.reusable_bytes
             network = delta.network_bytes+(0 if metadata_reuse else metadata_bytes)
             staging = metadata_bytes
+            additional = delta.network_bytes+metadata_bytes
         else:
             reusable = native.reusable_size(plan, native.reusable_records(
                 manager._package(sid, installed), installed["manifest_sha256"])) if installed else 0
             network = plan.total_bytes-reusable+(0 if metadata_reuse else metadata_bytes)
             staging = plan.total_bytes+metadata_bytes
+            additional = staging
         return selected, {"total_bytes": plan.total_bytes, "resources": plan.resource_count,
                           "installed_bytes": current, "net_change_bytes": plan.total_bytes-current,
                           "reusable_bytes": reusable, "network_estimate_bytes": network,
-                          "staging_bytes": staging, "direct_lifecycle": isinstance(manager, DirectJobs),
+                          "staging_bytes": staging, "additional_storage_bytes": additional,
+                          "direct_lifecycle": isinstance(manager, DirectJobs),
                           "licenses": list(plan.licenses), "missing_license_count": plan.missing_license_count,
                           "version": plan.channel.version, "metadata_sha256": digest}
 

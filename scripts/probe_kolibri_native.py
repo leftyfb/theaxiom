@@ -48,8 +48,12 @@ def wait_until(predicate, seconds):
 
 
 def main():
-    from probe_kolibri_lifecycle import run as probe_lifecycle
-    probe_lifecycle()
+    from importlib.util import spec_from_file_location, module_from_spec
+    path = CONFIG.parents[1]/"tests"/"test_kolibri_lifecycle_native.py"
+    module_spec = spec_from_file_location("axiom_native_lifecycle_probe", path)
+    module = module_from_spec(module_spec)
+    module_spec.loader.exec_module(module)
+    module.run()
     with tempfile.TemporaryDirectory(prefix="axiom-kolibri-native-") as temp:
         root = Path(temp)
         home = root / "kolibri"

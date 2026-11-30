@@ -1920,9 +1920,17 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                     manager = kolibri_admin.configured()
                     selected = manager.reviewed(sid) if manager else None
                     if selected:
-                        size = selected.media_bytes + kolibri_admin.scope.MAX_DATABASE_BYTES
-                        estimate = {"state":"estimated","transfer_bytes":selected.media_bytes,
-                            "staging_bytes":size,"installed_bytes":None,"peak_bytes":2*size}
+                        if isinstance(manager, kolibri_admin.DirectJobs):
+                            reviewed, sizes = kolibri_admin.selection(manager, record, selected.nodes, selected.allow_full)
+                            if reviewed != selected:
+                                raise ValueError("Reviewed native selection changed")
+                            estimate = {"state":"estimated", "transfer_bytes":sizes["network_estimate_bytes"],
+                                "staging_bytes":sizes["additional_storage_bytes"], "installed_bytes":None,
+                                "peak_bytes":sizes["additional_storage_bytes"]}
+                        else:
+                            size = selected.media_bytes + kolibri_admin.scope.MAX_DATABASE_BYTES
+                            estimate = {"state":"estimated","transfer_bytes":selected.media_bytes,
+                                "staging_bytes":size,"installed_bytes":None,"peak_bytes":2*size}
                 except (OSError, ValueError, KeyError):
                     estimate = {"state":"unsupported"}
             elif self._pdf_record(record) or self._epub_record(record):
@@ -3128,7 +3136,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                         if manager:
                             native_job = manager.read(sid)
                             if (sid in manager.active or native_job.get("installed") or native_job.get("candidate") or native_job.get("partial")
-                                    or sid in manager.registry.read()):
+                                    or native_job.get("legacy_packages") or native_job.get("native_pending")
+                                    or sid in manager.registry.read_state()[0]):
                                 if operation == "remove" or (isinstance(fields, dict) and
                                     any(key in fields and fields[key] != existing["configuration"].get(key)
                                         for key in ("format", "kolibri_channel_id", "source_url"))):
@@ -3337,7 +3346,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         """Check local acquisition records without probing the managed mount."""
         manager = kolibri_admin.configured()
         if manager and (manager.active or manager.registry.pending.exists()
-                or any(any(manager.read(path.stem).get(key) for key in ("installed", "partial")) for path in manager.state.glob("*.json"))):
+                or any(any(manager.read(path.stem).get(key) for key in ("installed", "partial", "legacy_packages", "native_pending")) for path in manager.state.glob("*.json"))):
             raise BlockingIOError("Educational content installed or acquisition unresolved")
         monitor = getattr(self.server, "acquisition_monitor", None)
         if monitor is not None:
