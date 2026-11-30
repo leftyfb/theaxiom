@@ -382,3 +382,176 @@ def test_incremental_new_version_downloads_only_new_selection(source, tmp_path):
     assert counts[-1] == (selection.media_bytes, len(metadata)+plan.total_bytes-selection.media_bytes)
     native.verify(staged, updated, staged_digest)
     native.verify(installed, selection, digest)
+
+
+def test_native_delta_plans_from_live_resource_identities(source, tmp_path):
+    from theaxiom import kolibri_lifecycle
+    from theaxiom.kolibri_publication import Registry
+    from dataclasses import replace
+
+    selection, urls, _ = source
+    publisher = tmp_path/"publisher.sqlite3"
+    plan = scope.plan_scope(publisher, CID, selection.nodes)
+    db = tmp_path/"native.sqlite3"
+    with sqlite3.connect(db) as conn:
+        conn.executescript("""
+            CREATE TABLE content_localfile (id, extension, available);
+            CREATE TABLE content_contentnode (id, channel_id, available, kind);
+        """)
+        conn.execute("INSERT INTO content_contentnode VALUES (?,?,1,'video')", (VIDEO, CID))
+        conn.executemany("INSERT INTO content_localfile VALUES (?,?,1)",
+                         [(item.checksum, item.extension) for item in plan.files])
+    content = tmp_path/"live"
+    kept = [item for item in plan.files if item.extension != "perseus"]
+    for item in kept:
+        path = content/"storage"/item.storage_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(urls[native.STUDIO+"storage/"+item.storage_path])
+    registry = Registry(tmp_path/"registry", db)
+    delta = kolibri_lifecycle.plan_delta(publisher, selection, registry, content)
+    assert delta.added_nodes == {EXERCISE}
+    assert not delta.removed_nodes
+    assert delta.reusable_bytes == sum(item.size for item in kept)
+    assert [item.extension for item in delta.missing_files] == ["perseus"]
+    assert delta.network_bytes + delta.reusable_bytes == selection.media_bytes
+    # A native DB availability flag is not enough when the file is missing or
+    # has been replaced by a symlink (including within the configured content store).
+    item = kept[0]
+    file = content/"storage"/item.storage_path
+    file.unlink()
+    file.symlink_to(publisher)
+    invalid = kolibri_lifecycle.plan_delta(publisher, selection, registry, content)
+    assert item in invalid.missing_files
+    with pytest.raises(scope.ScopeError, match="differs"):
+        kolibri_lifecycle.plan_delta(publisher, replace(selection, metadata_sha256="0"*64),
+                                     registry, content)
+
+
+def test_native_delta_command_arguments(source):
+    from dataclasses import replace
+    from theaxiom import kolibri_lifecycle
+
+    selected, _, _ = source
+    assert kolibri_lifecycle.import_arguments(selected) == (
+        "importcontent", "--node_ids", TOPIC, "--fail-on-error",
+        "network", CID, "--baseurl", native.STUDIO.removesuffix("/content/"))
+    retained = replace(selected, nodes=(VIDEO,))
+    assert kolibri_lifecycle.remove_arguments(selected, retained) == (
+        "deletecontent", "--node_ids", TOPIC, "--exclude_node_ids", VIDEO, CID)
+    with pytest.raises(scope.ScopeError, match="same channel edition"):
+        kolibri_lifecycle.remove_arguments(selected, replace(retained, version=6))
+
+
+def test_direct_native_jobs_use_metadata_only_and_no_channel_reimport(source, tmp_path):
+    from dataclasses import replace
+    from theaxiom.kolibri_direct_jobs import DirectJobs
+    from theaxiom.kolibri_publication import Registry
+
+    expanded, _, requested = source
+    publisher = tmp_path/"publisher.sqlite3"
+    video = replace(expanded, nodes=(VIDEO,),
+                    media_bytes=scope.plan_scope(publisher, CID, (VIDEO,)).total_bytes)
+    database = tmp_path/"live.sqlite3"
+    with sqlite3.connect(database) as conn:
+        conn.executescript("""
+            CREATE TABLE content_channelmetadata (id, version, root_id);
+            CREATE TABLE content_contentnode (id, channel_id, available, kind);
+            CREATE TABLE content_localfile (id, extension, available);
+        """)
+    registry = Registry(tmp_path/"registry", database)
+    commands = []
+    fail_next_import = [False]
+
+    def run(command, **kwargs):
+        args = command[2:]
+        commands.append(args)
+        assert registry.pending.exists()
+        with sqlite3.connect(database) as conn:
+            if args[0] == "importchannel":
+                conn.execute("INSERT INTO content_channelmetadata VALUES (?,5,?)", (CID, ROOT))
+                conn.executemany("INSERT INTO content_contentnode VALUES (?,?,0,?)",
+                                 [(VIDEO,CID,"video"), (EXERCISE,CID,"exercise")])
+            elif args[0] == "importcontent":
+                if fail_next_import[0]:
+                    fail_next_import[0] = False
+                    raise RuntimeError("Interrupted native import")
+                chosen = args[args.index("--node_ids")+1].split(",")
+                selected = {VIDEO,EXERCISE} if TOPIC in chosen else set(chosen)
+                for node in selected:
+                    conn.execute("UPDATE content_contentnode SET available=1 WHERE id=?", (node,))
+                for item in scope.plan_scope(publisher,CID,tuple(selected)).files:
+                    path = tmp_path/"live"/"storage"/item.storage_path
+                    path.parent.mkdir(parents=True,exist_ok=True)
+                    path.write_bytes(source[1][native.STUDIO+"storage/"+item.storage_path])
+                    if not conn.execute("SELECT 1 FROM content_localfile WHERE id=?", (item.checksum,)).fetchone():
+                        conn.execute("INSERT INTO content_localfile VALUES (?,?,1)",(item.checksum,item.extension))
+            elif args[0] == "shell":
+                if "LocalFile.objects.filter" in args[-1]:
+                    return
+                if "set_content_invisible" in args[-1]:
+                    conn.execute("UPDATE content_contentnode SET available=0 WHERE channel_id=?", (CID,))
+                else:
+                    for node in (VIDEO,EXERCISE):
+                        if node in args[-1] or TOPIC in args[-1]:
+                            conn.execute("UPDATE content_contentnode SET available=1 WHERE id=?", (node,))
+            elif args[0] == "deletecontent":
+                retained = args[args.index("--exclude_node_ids")+1].split(",")
+                for node in (VIDEO, EXERCISE):
+                    if node not in retained and TOPIC not in retained:
+                        conn.execute("UPDATE content_contentnode SET available=0 WHERE id=?", (node,))
+            elif args[0] == "deletechannel":
+                conn.execute("DELETE FROM content_contentnode WHERE channel_id=?", (CID,))
+                conn.execute("DELETE FROM content_channelmetadata WHERE id=?", (CID,))
+            else:
+                raise AssertionError(args)
+
+    jobs = DirectJobs(tmp_path/"jobs", tmp_path/"packages", registry, "/bin/kolibri",
+                      tmp_path/"home", runner=run)
+    jobs.direct_download("school", video)
+    assert not registry.acknowledged()
+    assert "school" in registry.read_state()[0]
+    first = jobs.read("school")["installed"]
+    assert first["native_only"]
+    assert not (jobs._package("school", first)/"content/storage").exists()
+    jobs.direct_visibility("school", True)
+    assert registry.acknowledged()
+    jobs.direct_download("school", expanded, update=True, edit_topics=True)
+    assert registry.acknowledged()
+    assert [args[0] for args in commands].count("importchannel") == 1
+    assert [args[0] for args in commands].count("importcontent") == 2
+    assert not any(args[0] == "deletechannel" for args in commands)
+    assert jobs.read("school")["installed"]["selection"]["nodes"] == [TOPIC]
+    jobs.direct_visibility("school", False)
+    assert not registry.acknowledged()
+    assert len(requested) == 1  # unchanged metadata is reused; native runner owns media retrieval
+    fail_next_import[0] = True
+    with pytest.raises(RuntimeError, match="Interrupted native import"):
+        jobs.download("school", video, update=True, edit_topics=True)
+    assert registry.pending.exists()
+    assert not registry.acknowledged()
+    assert jobs.read("school")["native_pending"]
+    jobs.recover()
+    assert not registry.pending.exists()
+    assert jobs.read("school")["installed"]["selection"]["nodes"] == [VIDEO]
+    assert not registry.acknowledged()
+    assert [args[0] for args in commands].count("importchannel") == 1
+    jobs.delete("school")
+    assert registry.read_state() == ({}, {})
+    assert not jobs.read("school").get("installed")
+
+
+def test_native_publisher_guard_restricts_origin_and_public_resolution():
+    import socket
+    from theaxiom import kolibri_publisher_guard as guard
+
+    host = guard.publisher_host("https://publisher.example.com")
+    guard.validate_target("https://publisher.example.com/content/storage/file", host)
+    for url in ("http://publisher.example.com/content", "https://other.example.com/content",
+                "https://publisher.example.com:8443/content"):
+        with pytest.raises(ValueError):
+            guard.validate_target(url, host)
+    public = [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("8.8.8.8",443))]
+    assert guard.public_addresses(host, resolve=lambda *a, **kw: public) == public
+    with pytest.raises(ValueError):
+        guard.public_addresses(host, resolve=lambda *a, **kw: [
+            (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("127.0.0.1",443))])

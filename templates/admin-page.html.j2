@@ -1301,8 +1301,11 @@
             } else if (p.phase_elapsed_seconds+age >= 30) details.push('No byte progress reported; may be stalled');
           } else if (Number.isFinite(p.native_done) && Number.isFinite(p.native_total) && p.native_total > 0) {
             publicationBar.value = 100*p.native_done/p.native_total;
-            details.unshift(publicationBar.value.toFixed(1)+'% · '+(p.phase === 'Copying selected resources' ? 'Native resource copying' : 'Native import work (includes annotation)'));
-            if (!stale && Number.isFinite(p.native_eta_seconds)) details.push(duration(p.native_eta_seconds)+' remaining (copy phase only)');
+            const nativeTransfer = p.phase === 'Downloading selected native resources';
+            details.unshift(publicationBar.value.toFixed(1)+'% · '+(nativeTransfer ?
+              size(p.native_done)+' / '+size(p.native_total)+' native resource transfer' :
+              p.phase === 'Copying selected resources' ? 'Native resource copying' : 'Native import work (includes annotation)'));
+            if (!stale && Number.isFinite(p.native_eta_seconds)) details.push(duration(p.native_eta_seconds)+' remaining (transfer phase only)');
             const idle = (p.last_progress_age_seconds ?? p.phase_elapsed_seconds)+age;
             if (p.last_progress_age_seconds != null) details.push('Last measured progress '+duration(idle)+' ago');
             if (idle >= 30) details.push('No recent measured progress');
@@ -1419,7 +1422,7 @@
               button.disabled = active || !status.configured || (status.recovery_pending && action!=='recover');
             }
             panel.querySelector('[data-kolibri-browse]').hidden = !status.published;
-            if (status.publication_phase) feedback.textContent = "Publishing · " + status.publication_phase;
+            if (status.publication_phase) feedback.textContent = (status.direct_lifecycle && job.state === "downloading" ? "Updating native selection · " : "Publishing · ") + status.publication_phase;
             else if (publicationSample?.state === 'failed') feedback.textContent = 'Publication failed · '+(publicationSample.detail || 'Unknown error')+(status.recovery_pending ? ' · Recovery required; native readers closed.' : '');
             else if (publicationSample?.state === 'completed' && !status.recovery_pending) feedback.textContent = status.published ? 'Publication completed · Published' : 'Publication operation completed';
             else if (status.recovery_pending) feedback.textContent='Previous publication did not complete. Both native reader origins are closed.';
@@ -1427,7 +1430,8 @@
             else if (status.partial) feedback.textContent = job.detail || 'Download interrupted. Resume to retain verified resources.';
             else if (job.state === 'failed') feedback.textContent = job.detail || 'Download failed';
             else if (status.installed) feedback.textContent = 'Installed version '+status.installed.version+' · '+size(status.installed.media_bytes)+
-              (Number.isFinite(job.reused_bytes) && Number.isFinite(job.network_bytes) ? ' · Last acquisition reused '+size(job.reused_bytes)+' · Network download '+size(job.network_bytes) : '');
+              (Number.isFinite(job.reused_bytes) && Number.isFinite(job.network_bytes) ? ' · '+(status.direct_lifecycle ? 'Estimated reused ' : 'Last acquisition reused ')+size(job.reused_bytes)+' · Network download '+size(job.network_bytes) : '');
+            else if (status.retained_legacy_packages) feedback.textContent = 'Legacy migration packages retained for separate cleanup review.';
             else if (!selector.hidden) { /* preserve the active selection status */ }
             else feedback.textContent = status.configured ? 'Select topics or lessons to download.' : 'Optional native service unavailable.';
           } catch (error) {
@@ -1491,7 +1495,8 @@
               'Net change '+(delta < 0 ? '−' : '+')+size(Math.abs(delta)),
               'Potential reuse '+size(reviewed.reusable_bytes),
               'Estimated download '+size(reviewed.network_estimate_bytes),
-              'Additional staging (independent copy) '+size(reviewed.staging_bytes),
+              (reviewed.direct_lifecycle ? 'Temporary metadata staging ' : 'Additional staging (independent copy) ')+size(reviewed.staging_bytes),
+              ...(reviewed.direct_lifecycle ? ['Additional library storage '+size(reviewed.additional_storage_bytes)] : []),
               reviewed.resources+' resources', reviewed.licenses.join(', ')
             ].join(' · ');
             download.hidden=reviewed.missing_license_count!==0;
@@ -1504,7 +1509,9 @@
           try { await post('save-selection',{nodes:[...chosen],allow_full:allowFull,total_bytes:reviewed.total_bytes,metadata_sha256:reviewed.metadata_sha256,acknowledge_rights:true}); selector.hidden=true; feedback.textContent='Selection saved for batch download.'; } catch(e){feedback.textContent=e.message;}
         });
         download.addEventListener('click',async()=>{
-          if (!reviewed || !confirm('Download this reviewed selection? Confirm you accept the publisher terms.')) return;
+          if (!reviewed || !confirm(reviewed.direct_lifecycle && (editingTopics || updating) ?
+            'Apply this reviewed native selection? Changes are applied in place; the reader may be temporarily unavailable and offline rollback is not guaranteed. Confirm publisher terms.' :
+            'Download this reviewed selection? Confirm you accept the publisher terms.')) return;
           try {
             await post(editingTopics?'edit-topics':updating?'download-update':'download',{nodes:[...chosen],allow_full:allowFull,total_bytes:reviewed.total_bytes,
               metadata_sha256:reviewed.metadata_sha256,acknowledge_rights:true});

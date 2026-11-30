@@ -57,3 +57,25 @@ def test_failed_transaction_stays_closed(tmp_path):
     with pytest.raises(ValueError):
         with registry.transaction():
             pass
+
+
+def test_native_installed_visibility_requires_exact_hidden_state(tmp_path):
+    registry = fixture(tmp_path)
+    hidden = "d"*32
+    with sqlite3.connect(registry.database) as conn:
+        conn.execute("ALTER TABLE content_contentnode ADD COLUMN channel_id")
+        conn.execute("UPDATE content_contentnode SET channel_id=?", (CID,))
+        conn.execute("INSERT INTO content_channelmetadata VALUES (?,5,?)", (hidden, "e"*32))
+        conn.execute("INSERT INTO content_contentnode VALUES ('hidden',0,?)", (hidden,))
+        conn.execute("INSERT INTO content_localfile VALUES (?,?,1)", ("d"*32, "mp4"))
+        conn.execute("INSERT INTO content_file VALUES (?,'hidden')", ("d"*32,))
+    installed = dict(SOURCE, hidden={"channel_id": hidden, "version": 5, "manifest_sha256": DIGEST})
+    with registry.transaction() as acknowledge:
+        acknowledge(SOURCE, installed=installed)
+    assert registry.read_state() == (installed, SOURCE)
+    assert registry.authorize("/kolibri/en/learn/")
+    assert not registry.authorize(f"/kolibri/content/storage/d/d/{'d'*32}.mp4")
+    with sqlite3.connect(registry.database) as conn:
+        conn.execute("UPDATE content_contentnode SET available=1 WHERE id='hidden'")
+    assert not registry.acknowledged()
+    assert not registry.authorize("/kolibri/en/learn/")

@@ -48,6 +48,12 @@ def wait_until(predicate, seconds):
 
 
 def main():
+    from importlib.util import spec_from_file_location, module_from_spec
+    path = CONFIG.parents[1]/"tests"/"test_kolibri_lifecycle_native.py"
+    module_spec = spec_from_file_location("axiom_native_lifecycle_probe", path)
+    module = module_from_spec(module_spec)
+    module_spec.loader.exec_module(module)
+    module.run()
     with tempfile.TemporaryDirectory(prefix="axiom-kolibri-native-") as temp:
         root = Path(temp)
         home = root / "kolibri"
@@ -93,7 +99,9 @@ def main():
         plan=scope.plan_scope(db,CID,nodes)
         assert plan.total_bytes < 10_000_000, "Probe media exceeded bounded scope"
         selection=native.Selection(CID,nodes,channel.version,metadata_digest,plan.total_bytes)
-        package=root/"verified-package"
+        legacy_token=secrets.token_hex(16)
+        package=root/"packages"/"khan-probe"/legacy_token
+        package.parent.mkdir(parents=True)
         digest=native.acquire(package,selection)
         receipt=native.verify(package,selection,digest,capture=True)
         native.recheck(package,selection,digest,receipt)
@@ -121,6 +129,41 @@ def main():
         assert registry.authorize("/kolibri/en/learn/")
         assert registry.authorize("/content/static/sandbox/example.html",alternate=True)
         print("NATIVE PUBLICATION ACKNOWLEDGEMENT PASSED",flush=True)
+
+        # Adopt a live, previously verified legacy package. The direct
+        # coordinator must not hash/copy old media or recreate the channel.
+        from dataclasses import asdict, replace
+        from theaxiom.kolibri_direct_jobs import DirectJobs
+        def native_runner(command, **options):
+            if "importcontent" in command and "network" in command:
+                direct_progress = root/"direct-network-progress.json"
+                subprocess.run([sys.executable,str(wrapper),*command[1:]],
+                    env=dict(env, AXIOM_NATIVE_PROGRESS_FILE=str(direct_progress),
+                             AXIOM_NATIVE_PUBLISHER_BASE=command[command.index("--baseurl")+1]),
+                    check=True, timeout=240)
+                result = json.loads(direct_progress.read_text())
+                assert result["phase"] == "annotating"
+                assert result["transfer_done"] == result["transfer_total"]
+                print("PINNED NATIVE PUBLISHER TRANSFER PASSED", result["transfer_done"], flush=True)
+            else:
+                subprocess.run(command, env=env, check=True, timeout=240)
+        direct = DirectJobs(root/"jobs",root/"packages",registry,kolibri,home,
+                            runner=native_runner, content_root=home/"content")
+        direct._write("khan-probe", {"installed": {
+            "selection": asdict(selection), "token": legacy_token, "manifest_sha256": digest}})
+        video_only = replace(selection, nodes=(rows["video"][0],),
+            media_bytes=scope.plan_scope(db,CID,(rows["video"][0],)).total_bytes)
+        direct.direct_download("khan-probe",video_only,update=True,edit_topics=True)
+        verify_live_scope(registry,db,video_only)
+        direct.direct_download("khan-probe",selection,update=True,edit_topics=True)
+        verify_live_scope(registry,db,selection)
+        direct.direct_visibility("khan-probe",False)
+        assert not registry.authorize("/kolibri/en/learn/")
+        direct.direct_visibility("khan-probe",True)
+        publication_record = registry.acknowledged()
+        assert publication_record and package.exists()
+        assert direct.read("khan-probe")["legacy_packages"][0]["token"] == legacy_token
+        print("DIRECT NATIVE LIFECYCLE MIGRATION PASSED",flush=True)
         subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","1",
                         "-subj","/CN=localhost","-keyout",str(root/"key.pem"),
                         "-out",str(root/"cert.pem")],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
@@ -363,6 +406,40 @@ learner=FacilityUser.objects.get(username="probe_learner")
 assert ContentSummaryLog.objects.filter(user=learner, channel_id={CID!r}, progress=.5,time_spent=30).exists()
 """)
                 print("NATIVE CHANNEL RESTORE AND LEARNER ACCOUNT/PROGRESS PRESERVATION PASSED",flush=True)
+                # Simulate a published metadata-only channel revision using the
+                # exact official export and unchanged media. Exercise native
+                # metadata upgrade plus scoped import on the same learner DB.
+                upgraded_db = root/"reviewed-next-version.sqlite3"
+                shutil.copyfile(db,upgraded_db)
+                with sqlite3.connect(upgraded_db) as conn:
+                    conn.execute("UPDATE content_channelmetadata SET version=?", (channel.version+1,))
+                from hashlib import sha256
+                upgrade_digest = sha256(upgraded_db.read_bytes()).hexdigest()
+                upgraded = replace(selection, version=channel.version+1, metadata_sha256=upgrade_digest)
+                def media_identity():
+                    return {str(p): (p.stat().st_ino,p.stat().st_mtime_ns,p.stat().st_size)
+                            for p in (home/"content/storage").rglob("*") if p.is_file()}
+                before = media_identity()
+                original_fetch = native.fetch_metadata
+                def fetch_fixture(cid, target, **kwargs):
+                    assert cid == CID and kwargs["digest"] == upgrade_digest
+                    shutil.copyfile(upgraded_db,target)
+                    return scope.inspect_channel(target,cid),upgrade_digest,target.stat().st_size
+                native.fetch_metadata = fetch_fixture
+                try:
+                    direct.direct_download("khan-probe",upgraded,update=True)
+                finally:
+                    native.fetch_metadata = original_fetch
+                verify_live_scope(registry,upgraded_db,upgraded)
+                assert registry.acknowledged()["khan-probe"]["version"] == channel.version+1
+                assert all(media_identity().get(key)==value for key,value in before.items())
+                manage("shell","-c",f"""
+from kolibri.core.auth.models import FacilityUser
+from kolibri.core.logger.models import ContentSummaryLog
+learner=FacilityUser.objects.get(username="probe_learner")
+assert ContentSummaryLog.objects.filter(user=learner, channel_id={CID!r}, progress=.5,time_spent=30).exists()
+""")
+                print("NATIVE VERSION UPGRADE WITHOUT MEDIA REIMPORT PASSED",flush=True)
             except BaseException:
                 print((root/"kolibri.log").read_text(errors="replace")[-12000:],flush=True)
                 if (root/"nginx.log").exists():

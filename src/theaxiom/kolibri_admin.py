@@ -8,7 +8,8 @@ from pathlib import Path
 import tempfile
 import threading
 
-from . import kolibri_jobs, kolibri_native as native, kolibri_publication
+from . import kolibri_jobs, kolibri_native as native, kolibri_publication, kolibri_lifecycle
+from .kolibri_direct_jobs import DirectJobs
 from . import kolibri_scope as scope, pdf_source, storage_settings, update_check_store, zim_jobs
 
 LOCK = threading.RLock()
@@ -37,7 +38,7 @@ def configured():
             previous, manager = _INSTANCE
             if previous == identity:
                 return manager
-            if manager.active or any(any(manager.read(path.stem).get(key) for key in ("installed", "partial")) for path in manager.state.glob("*.json")):
+            if manager.active or any(any(manager.read(path.stem).get(key) for key in ("installed", "partial", "legacy_packages", "native_pending")) for path in manager.state.glob("*.json")):
                 raise ValueError("Existing Kolibri content must be resolved before changing storage")
         def guard(required):
             if storage_settings.load_settings() != settings:
@@ -46,7 +47,7 @@ def configured():
                 capacity = os.fstatvfs(fd)
                 if capacity.f_bavail*capacity.f_frsize < minimum+required:
                     raise ValueError("Insufficient configured storage capacity")
-        manager = kolibri_jobs.Jobs(registry.root/"jobs", root/"packages", registry, executable, home, guard)
+        manager = DirectJobs(registry.root/"jobs", root/"packages", registry, executable, home, guard)
         _INSTANCE = identity, manager
         return manager
 
@@ -105,14 +106,25 @@ def selection(manager, record, nodes, allow_full=False):
         sid = record["source_id"]
         installed = manager.read(sid).get("installed")
         current = manager._selection(installed).media_bytes if installed else 0
-        reusable = native.reusable_size(plan, native.reusable_records(
-            manager._package(sid, installed), installed["manifest_sha256"])) if installed else 0
         metadata_bytes = path.stat().st_size
         metadata_reuse = bool(installed and manager._selection(installed).metadata_sha256 == digest)
+        if isinstance(manager, DirectJobs):
+            delta = kolibri_lifecycle.plan_delta(path, selected, manager.registry, manager.content_root, check_files=False)
+            reusable = delta.reusable_bytes
+            network = delta.network_bytes+(0 if metadata_reuse else metadata_bytes)
+            staging = metadata_bytes
+            additional = delta.network_bytes+metadata_bytes
+        else:
+            reusable = native.reusable_size(plan, native.reusable_records(
+                manager._package(sid, installed), installed["manifest_sha256"])) if installed else 0
+            network = plan.total_bytes-reusable+(0 if metadata_reuse else metadata_bytes)
+            staging = plan.total_bytes+metadata_bytes
+            additional = staging
         return selected, {"total_bytes": plan.total_bytes, "resources": plan.resource_count,
                           "installed_bytes": current, "net_change_bytes": plan.total_bytes-current,
-                          "reusable_bytes": reusable, "network_estimate_bytes": plan.total_bytes-reusable+(0 if metadata_reuse else metadata_bytes),
-                          "staging_bytes": plan.total_bytes+metadata_bytes,
+                          "reusable_bytes": reusable, "network_estimate_bytes": network,
+                          "staging_bytes": staging, "additional_storage_bytes": additional,
+                          "direct_lifecycle": isinstance(manager, DirectJobs),
                           "licenses": list(plan.licenses), "missing_license_count": plan.missing_license_count,
                           "version": plan.channel.version, "metadata_sha256": digest}
 
@@ -134,12 +146,16 @@ def status(manager, record):
     return {"configured": True, "active": sid in manager.active,
             "publication_phase": manager.publication_phase.get(sid),
             "publication_progress": manager.publication_snapshot(sid),
-            "recovery_pending": manager.registry.pending.exists(),
+            "recovery_pending": manager.registry.pending.exists() or bool(job.get("native_pending"))
+                or job.get("native_visibility_pending") is not None or bool(job.get("native_delete_pending")),
+            "direct_lifecycle": isinstance(manager, DirectJobs),
+            "retained_legacy_packages": len(job.get("legacy_packages", [])),
             "installed": selection, "published": bool(published),
             "reviewed": bool(job.get("reviewed")),
             "partial": bool(job.get("partial")),
             "partial_update": bool((job.get("partial") or {}).get("update")),
-            "candidate": bool(job.get("candidate")), "previous": bool(job.get("previous")),
+            "candidate": bool(job.get("candidate")),
+            "previous": bool(job.get("previous")) and not isinstance(manager, DirectJobs),
             "candidate_digest": (job.get("candidate") or {}).get("manifest_sha256"),
             "installed_digest": (installed or {}).get("manifest_sha256"),
             "job": transfer}
@@ -154,11 +170,12 @@ def start_download(manager, record, selected, *, update=False, edit_topics=False
             # The private job ledger records terminal failures.
             pass
     with manager.lock:
-        if sid in manager.active:
+        if sid in manager.active or (isinstance(manager, DirectJobs) and manager.active):
             raise ValueError("Educational source is busy")
         job = manager.read(sid)
         if update:
-            if not job.get("installed") or job.get("candidate") or (job.get("previous") and not edit_topics):
+            if (not job.get("installed") or job.get("candidate") or
+                    (job.get("previous") and not edit_topics and not isinstance(manager, DirectJobs))):
                 raise ValueError("Resolve installed, staged or rollback content first")
             old = manager._selection(job["installed"])
             manager.validate_replacement(old, selected, edit_topics)
