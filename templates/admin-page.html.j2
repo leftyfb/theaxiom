@@ -1104,6 +1104,7 @@
             <button class="button" type="button" data-kolibri-action="recover" hidden>Recover native publication</button>
             <a class="button" data-kolibri-browse href="/kolibri/en/learn/" hidden>Browse</a>
             <p class="source-note" data-kolibri-feedback role="status"></p>
+            <progress data-kolibri-loading aria-label="Loading educational selection" hidden></progress>
             <progress data-kolibri-publication-progress max="100" aria-label="Current publication phase progress" hidden></progress>
             <p class="source-note" data-kolibri-publication-metrics hidden></p>
             <section data-kolibri-selector hidden>
@@ -1113,7 +1114,8 @@
               <div data-kolibri-topics></div>
               <p data-kolibri-count></p>
               <button class="button" data-kolibri-plan type="button">Estimate selection</button>
-              <p data-kolibri-estimate></p>
+              <p data-kolibri-estimate role="status"></p>
+              <progress data-kolibri-estimate-loading aria-label="Calculating selection estimate" hidden></progress>
               <button class="button" data-kolibri-download type="button" hidden>Download selected content</button>
               <button class="button" data-kolibri-save type="button" hidden>Save selection for batch download</button>
             </section>
@@ -1352,6 +1354,8 @@
         const topics = panel.querySelector('[data-kolibri-topics]');
         const count = panel.querySelector('[data-kolibri-count]');
         const estimate = panel.querySelector('[data-kolibri-estimate]');
+        const estimateLoading = panel.querySelector('[data-kolibri-estimate-loading]');
+        const selectionLoading = panel.querySelector('[data-kolibri-loading]');
         const download = panel.querySelector('[data-kolibri-download]');
         const save = panel.querySelector('[data-kolibri-save]');
         const chosen = new Set();
@@ -1494,7 +1498,7 @@
             text.textContent=item.title;
             if (item.kind === 'topic') {
               text.type='button'; text.className='button';
-              text.addEventListener('click',async()=>{text.disabled=true; feedback.textContent='Loading topics…'; try { render((await get(item.node_id)).children,item.title); feedback.textContent=''; } catch(e){feedback.textContent=e.message;} finally{text.disabled=false;}});
+              text.addEventListener('click',async()=>{text.disabled=true; working=true; selectionLoading.hidden=false; feedback.textContent='Loading topics…'; try { render((await get(item.node_id)).children,item.title); feedback.textContent=''; } catch(e){feedback.textContent=e.message;} finally{text.disabled=false; working=false; selectionLoading.hidden=true;}});
             }
             row.append(checkbox,text); topics.append(row);
           }
@@ -1509,6 +1513,7 @@
         planButton.addEventListener('click',async()=>{
           const selectionKey = JSON.stringify([[...chosen],allowFull]);
           planButton.disabled = true;
+          estimateLoading.hidden=false;
           download.hidden = save.hidden = true;
           estimate.textContent = 'Calculating selection estimate…';
           try {
@@ -1530,7 +1535,7 @@
             save.hidden=updating || reviewed.missing_license_count!==0;
             if (reviewed.missing_license_count) feedback.textContent='Selection contains resources without license metadata.';
           } catch(e){estimate.textContent=e.message;}
-          finally {planButton.disabled=false;}
+          finally {planButton.disabled=false; estimateLoading.hidden=true;}
         });
         save.addEventListener('click',async()=>{
           if (!reviewed || !confirm('Save this reviewed scope for batch download? Confirm publisher terms.')) return;
@@ -1551,7 +1556,7 @@
           try {
             const action=button.dataset.kolibriAction;
             if (action==='select' || action==='update' || action==='topics') {
-              feedback.textContent='Loading official channel metadata…';
+              selectionLoading.hidden=false; feedback.textContent='Loading official channel metadata…';
               if(action==='update') await post('check-update');
               root=await post('refresh'); chosen.clear(); allowFull=false; editingTopics=action==='topics'; updating=editingTopics || action==='update';
               if (updating) {
@@ -1566,7 +1571,7 @@
               await post(action,{confirm:true});
             }
           } catch(e){feedback.textContent=e.message;}
-          finally {working=false; button.disabled=false; if(selector.hidden)await refreshStatus();}
+          finally {working=false; button.disabled=false; selectionLoading.hidden=true; if(selector.hidden)await refreshStatus();}
         });
         card.addEventListener('toggle',()=>{if(card.open)pollNative();});
         document.addEventListener("axiom-kolibri-status", event => {
