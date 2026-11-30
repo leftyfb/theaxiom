@@ -133,7 +133,7 @@ def main():
         def native_runner(command, **options):
             subprocess.run(command, env=env, check=True, timeout=240)
         direct = DirectJobs(root/"jobs",root/"packages",registry,kolibri,home,
-                            runner=native_runner)
+                            runner=native_runner, content_root=home/"content")
         direct._write("khan-probe", {"installed": {
             "selection": asdict(selection), "token": legacy_token, "manifest_sha256": digest}})
         video_only = replace(selection, nodes=(rows["video"][0],),
@@ -391,6 +391,40 @@ learner=FacilityUser.objects.get(username="probe_learner")
 assert ContentSummaryLog.objects.filter(user=learner, channel_id={CID!r}, progress=.5,time_spent=30).exists()
 """)
                 print("NATIVE CHANNEL RESTORE AND LEARNER ACCOUNT/PROGRESS PRESERVATION PASSED",flush=True)
+                # Simulate a published metadata-only channel revision using the
+                # exact official export and unchanged media. Exercise native
+                # metadata upgrade plus scoped import on the same learner DB.
+                upgraded_db = root/"reviewed-next-version.sqlite3"
+                shutil.copyfile(db,upgraded_db)
+                with sqlite3.connect(upgraded_db) as conn:
+                    conn.execute("UPDATE content_channelmetadata SET version=?", (channel.version+1,))
+                from hashlib import sha256
+                upgrade_digest = sha256(upgraded_db.read_bytes()).hexdigest()
+                upgraded = replace(selection, version=channel.version+1, metadata_sha256=upgrade_digest)
+                def media_identity():
+                    return {str(p): (p.stat().st_ino,p.stat().st_mtime_ns,p.stat().st_size)
+                            for p in (home/"content/storage").rglob("*") if p.is_file()}
+                before = media_identity()
+                original_fetch = native.fetch_metadata
+                def fetch_fixture(cid, target, **kwargs):
+                    assert cid == CID and kwargs["digest"] == upgrade_digest
+                    shutil.copyfile(upgraded_db,target)
+                    return scope.inspect_channel(target,cid),upgrade_digest,target.stat().st_size
+                native.fetch_metadata = fetch_fixture
+                try:
+                    direct.direct_download("khan-probe",upgraded,update=True)
+                finally:
+                    native.fetch_metadata = original_fetch
+                verify_live_scope(registry,upgraded_db,upgraded)
+                assert registry.acknowledged()["khan-probe"]["version"] == channel.version+1
+                assert all(media_identity().get(key)==value for key,value in before.items())
+                manage("shell","-c",f"""
+from kolibri.core.auth.models import FacilityUser
+from kolibri.core.logger.models import ContentSummaryLog
+learner=FacilityUser.objects.get(username="probe_learner")
+assert ContentSummaryLog.objects.filter(user=learner, channel_id={CID!r}, progress=.5,time_spent=30).exists()
+""")
+                print("NATIVE VERSION UPGRADE WITHOUT MEDIA REIMPORT PASSED",flush=True)
             except BaseException:
                 print((root/"kolibri.log").read_text(errors="replace")[-12000:],flush=True)
                 if (root/"nginx.log").exists():

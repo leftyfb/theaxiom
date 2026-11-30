@@ -475,7 +475,15 @@ def test_direct_native_jobs_use_metadata_only_and_no_channel_reimport(source, tm
                 selected = {VIDEO,EXERCISE} if TOPIC in chosen else set(chosen)
                 for node in selected:
                     conn.execute("UPDATE content_contentnode SET available=1 WHERE id=?", (node,))
+                for item in scope.plan_scope(publisher,CID,tuple(selected)).files:
+                    path = tmp_path/"live"/"storage"/item.storage_path
+                    path.parent.mkdir(parents=True,exist_ok=True)
+                    path.write_bytes(source[1][native.STUDIO+"storage/"+item.storage_path])
+                    if not conn.execute("SELECT 1 FROM content_localfile WHERE id=?", (item.checksum,)).fetchone():
+                        conn.execute("INSERT INTO content_localfile VALUES (?,?,1)",(item.checksum,item.extension))
             elif args[0] == "shell":
+                if "LocalFile.objects.filter" in args[-1]:
+                    return
                 if "set_content_invisible" in args[-1]:
                     conn.execute("UPDATE content_contentnode SET available=0 WHERE channel_id=?", (CID,))
                 else:
@@ -503,4 +511,4 @@ def test_direct_native_jobs_use_metadata_only_and_no_channel_reimport(source, tm
     assert jobs.read("school")["installed"]["selection"]["nodes"] == [TOPIC]
     jobs.direct_visibility("school", False)
     assert not registry.acknowledged()
-    assert len(requested) == 2  # metadata only, native runner owns resource retrieval
+    assert len(requested) == 1  # unchanged metadata is reused; native runner owns media retrieval

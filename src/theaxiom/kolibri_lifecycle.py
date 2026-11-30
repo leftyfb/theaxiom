@@ -17,6 +17,7 @@ class Delta:
     removed_nodes: frozenset[str]
     missing_files: tuple[scope.ResourceFile, ...]
     reusable_bytes: int
+    stale_available: tuple[scope.ResourceFile, ...]
 
     @property
     def network_bytes(self):
@@ -87,7 +88,8 @@ def plan_delta(database, selection, registry, content_root, *, previous=None):
                     if (item.checksum, item.extension) not in available
                     or not _stored_file(content_root, item))
     return Delta(selected, frozenset(desired-current), frozenset(current-desired),
-                 missing, selected.total_bytes-sum(item.size for item in missing))
+                 missing, selected.total_bytes-sum(item.size for item in missing),
+                 tuple(item for item in missing if (item.checksum, item.extension) in available))
 
 
 def import_arguments(selection):
@@ -162,3 +164,37 @@ def hide_restored(registry, restored, manage):
         raise ValueError("Native visibility requires a closed publication transaction")
     for _, selection in restored:
         manage(*visibility_arguments(selection, False))
+
+
+def validate_store_paths(content_root, files):
+    """Fail closed on linked or non-directory ancestors before native writes."""
+    root = Path(content_root)
+    for item in files:
+        path = root/"storage"/item.storage_path
+        for parent in (root, root/"storage", path.parent.parent, path.parent):
+            try:
+                info = parent.lstat()
+            except FileNotFoundError:
+                continue
+            if not stat.S_ISDIR(info.st_mode):
+                raise scope.ScopeError("Unsafe native content store directory")
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISREG(info.st_mode):
+            raise scope.ScopeError("Unsafe native content store file")
+
+
+def invalidate_missing_arguments(files):
+    """Mark missing native resource identities unavailable before import.
+
+    Kolibri otherwise assumes availability flags from the database even when
+    a backing file was removed. Native import owns their verified replacement.
+    """
+    checksums = sorted({scope._id(item.checksum) for item in files})
+    for start in range(0, len(checksums), 200):
+        chunk = checksums[start:start+200]
+        code = ("from kolibri.core.content.models import LocalFile; "
+                f"LocalFile.objects.filter(id__in={chunk!r}).update(available=False)")
+        yield ("shell", "-c", code)

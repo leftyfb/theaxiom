@@ -167,7 +167,7 @@ class Jobs:
             rate = done / phase_elapsed if done and phase_elapsed > 0 else None
             native_done, native_total = progress["native_done"], progress["native_total"]
             native_eta = None
-            if (progress["phase"] == "Copying selected resources" and native_done
+            if (progress["phase"] in {"Copying selected resources", "Downloading selected native resources"} and native_done
                     and native_total is not None and phase_elapsed > 0 and age is not None and age < 30):
                 native_eta = (native_total-native_done)*phase_elapsed/native_done
             process = self._publication_process.get(sid)
@@ -196,14 +196,21 @@ class Jobs:
         try:
             sample = json.loads(path.read_text())
             phase = sample["phase"]
-            label = {"preparing": "Preparing selected lessons", "copying": "Copying selected resources",
+            label = {"preparing": "Preparing selected lessons", "copying": "Copying selected resources", "downloading": "Downloading selected native resources",
                      "annotating": "Annotating imported lessons"}[phase]
             done, total = sample["done"], sample["total"]
             if done is not None and not (type(done) in (int, float) and type(total) in (int, float)
-                                         and 0 <= done <= total and total > 0):
+                                         and 0 <= done <= total and (total > 0 or phase in {"downloading", "copying"})):
                 return
         except (OSError, ValueError, KeyError, TypeError):
             return
+        network_done, network_total = sample.get("transfer_done"), sample.get("transfer_total")
+        if (type(network_done) in (int, float) and type(network_total) in (int, float)
+                and 0 <= network_done <= network_total):
+            with self.lock:
+                self._download_samples.setdefault(sid, {}).update(
+                    network_bytes=int(network_done), expected_bytes=int(network_total),
+                    downloaded_bytes=int(network_done))
         if self.publication_phase.get(sid) != label:
             self._phase(sid, label)
         if done is not None:
@@ -214,14 +221,15 @@ class Jobs:
         with subprocess.Popen(command, env=env) as process:
             with self.lock:
                 self._publication_process[sid] = process
-            deadline = time.monotonic() + 3600
+            timeout = 24*3600 if "network" in command and "importcontent" in command else 3600
+            deadline = time.monotonic() + timeout
             try:
                 while True:
                     if path is not None:
                         self._native_sample(sid, path)
                     remaining = deadline - time.monotonic()
                     if remaining <= 0:
-                        raise subprocess.TimeoutExpired(command, 3600)
+                        raise subprocess.TimeoutExpired(command, timeout)
                     try:
                         code = process.wait(timeout=min(.5, remaining))
                     except subprocess.TimeoutExpired:

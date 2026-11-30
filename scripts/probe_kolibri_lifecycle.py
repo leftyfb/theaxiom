@@ -13,6 +13,7 @@ import shutil
 import sqlite3
 import subprocess
 import tempfile
+import sys
 from threading import Thread
 
 CID = "6199dde695db4ee4ab392222d5af1e5c"
@@ -126,9 +127,14 @@ def run():
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            manage("importcontent", "--node_ids", VIDEO + "," + EXERCISE,
-                   "--fail-on-error", "network", CID, "--baseurl",
-                   f"http://127.0.0.1:{server.server_port}")
+            from theaxiom import kolibri_import_progress
+            progress_file = root/"native-network-progress.json"
+            subprocess.run([sys.executable, kolibri_import_progress.__file__, "manage",
+                            "importcontent", "--node_ids", VIDEO + "," + EXERCISE,
+                            "--fail-on-error", "network", CID, "--baseurl",
+                            f"http://127.0.0.1:{server.server_port}"],
+                           env=dict(env, AXIOM_NATIVE_PROGRESS_FILE=str(progress_file)),
+                           check=True, timeout=120)
         finally:
             server.shutdown()
             server.server_close()
@@ -141,6 +147,11 @@ def run():
         assert new_names
         assert len(requested) == len(new_names)
         assert {Path(path).name for path in requested} == new_names
+        progress = json.loads(progress_file.read_text())
+        measured_bytes = sum(second[key][2] for key in second.keys()-first.keys())
+        assert progress["transfer_done"] == progress["transfer_total"] == measured_bytes
+        assert progress["phase"] == "annotating"
+        print("NATIVE NETWORK PROGRESS PASSED", measured_bytes, flush=True)
         print("NATIVE INCREMENTAL NETWORK ADD PASSED", len(first), len(new_names), flush=True)
 
         manage("deletecontent", "--node_ids", EXERCISE, CID)
