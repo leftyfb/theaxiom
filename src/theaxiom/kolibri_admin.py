@@ -109,7 +109,7 @@ def selection(manager, record, nodes, allow_full=False):
         metadata_bytes = path.stat().st_size
         metadata_reuse = bool(installed and manager._selection(installed).metadata_sha256 == digest)
         if isinstance(manager, DirectJobs):
-            delta = kolibri_lifecycle.plan_delta(path, selected, manager.registry, manager.content_root)
+            delta = kolibri_lifecycle.plan_delta(path, selected, manager.registry, manager.content_root, check_files=False)
             reusable = delta.reusable_bytes
             network = delta.network_bytes+(0 if metadata_reuse else metadata_bytes)
             staging = metadata_bytes

@@ -13,6 +13,7 @@ import shutil
 import sqlite3
 import subprocess
 import tempfile
+import secrets
 import sys
 from threading import Thread
 
@@ -96,6 +97,9 @@ def run():
                 path.stat().st_ino, path.stat().st_mtime_ns, path.stat().st_size)
                 for path in (home / "content/storage").rglob("*") if path.is_file()}
 
+        manage("provisiondevice", "--noinput", "--facility", "Native lifecycle probe",
+               "--preset", "informal", "--language_id", "en", "--superusername", "probe",
+               "--superuserpassword", secrets.token_urlsafe(24))
         manage("loaddata", str(fixture_file))
         manage("importcontent", "--node_ids", VIDEO, "--fail-on-error",
                "disk", CID, str(publisher))
@@ -185,6 +189,18 @@ def run():
                f"set_content_invisible({second_cid!r}, None, None, False)")
         assert available(second_cid) == set()
         assert snapshot() == first
+
+        # The runtime's real contentnode API must not serve a hidden
+        # channel's lessons when another channel remains published.
+        manage("shell", "-c", f"""
+from django.test import Client
+c = Client(HTTP_HOST='localhost')
+visible = c.get('/api/content/contentnode/{VIDEO}/')
+hidden = c.get('/api/content/contentnode/{second_video}/')
+assert visible.status_code == 200, visible.status_code
+assert hidden.status_code == 404, hidden.status_code
+print('NATIVE HIDDEN LESSON API ISOLATION PASSED', flush=True)
+""")
         manage("shell", "-c", "from kolibri.core.content.utils.annotation "
                "import update_content_metadata; "
                f"update_content_metadata({second_cid!r}, node_ids=[{second_video!r}])")

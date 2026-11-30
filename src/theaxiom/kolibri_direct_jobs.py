@@ -21,6 +21,7 @@ class DirectJobs(Jobs):
     def __init__(self, *args, content_root=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.content_root = Path(content_root) if content_root else self.packages.parent/"live"
+        self._native_stops = {}
 
     @contextmanager
     def _operation(self, sid, *, reserved=False):
@@ -163,7 +164,8 @@ class DirectJobs(Jobs):
                 completed.pop(key, None)
             self._write(sid, completed)
 
-    def direct_download(self, sid, selection, *, update=False, edit_topics=False, reserved=False):
+    def direct_download(self, sid, selection, *, update=False, edit_topics=False, reserved=False,
+                        stop=lambda: False):
         with self._operation(sid, reserved=reserved):
             job = self.read(sid)
             if job.get("native_pending") or self.registry.pending.exists():
@@ -193,11 +195,16 @@ class DirectJobs(Jobs):
                        downloaded_bytes=0, expected_bytes=delta.network_bytes,
                        reused_bytes=delta.reusable_bytes, network_bytes=None)
             self._write(sid, job)
+            self._native_stops[sid] = stop
             try:
                 self._apply_direct(sid, job, artifact)
             except BaseException as exc:
-                self._write(sid, dict(job, state="failed", active=False, detail=str(exc)[:300]))
+                from .acquisition_queue import Cancelled
+                state = "cancelled" if isinstance(exc, Cancelled) else "failed"
+                self._write(sid, dict(job, state=state, active=False, detail=str(exc)[:300]))
                 raise
+            finally:
+                self._native_stops.pop(sid, None)
 
     def direct_visibility(self, sid, enabled):
         with self._operation(sid):
@@ -250,7 +257,7 @@ class DirectJobs(Jobs):
             from .acquisition_queue import Cancelled
             raise Cancelled()
         return self.direct_download(sid, selection, update=update, edit_topics=edit_topics,
-                                    reserved=reserved)
+                                    reserved=reserved, stop=stop)
 
     def publish(self, sid, enabled):
         job = self.read(sid)

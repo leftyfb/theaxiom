@@ -52,7 +52,7 @@ def _stored_file(content_root, item):
         return False
 
 
-def plan_delta(database, selection, registry, content_root, *, previous=None):
+def plan_delta(database, selection, registry, content_root, *, previous=None, check_files=True):
     """Compute the selection and media delta from native file identities.
 
     Never infer download size from aggregate installed/selected byte counts.
@@ -86,7 +86,7 @@ def plan_delta(database, selection, registry, content_root, *, previous=None):
             raise scope.ScopeError("Native resource inventory exceeds limit")
     missing = tuple(item for item in selected.files
                     if (item.checksum, item.extension) not in available
-                    or not _stored_file(content_root, item))
+                    or (check_files and not _stored_file(content_root, item)))
     return Delta(selected, frozenset(desired-current), frozenset(current-desired),
                  missing, selected.total_bytes-sum(item.size for item in missing),
                  tuple(item for item in missing if (item.checksum, item.extension) in available))

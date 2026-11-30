@@ -39,8 +39,9 @@ and restore a selection without moving media.
   still-installed media as unused. Keep such resources protected across every
   native mutation; test multi-channel shared media and hidden selections before
   adopting this mechanism. The native channel metadata endpoint also returns
-  unavailable channels, so native visibility alone is not proof of publication
-  isolation.
+  unavailable channel metadata; native lesson availability and media access
+  must be independently constrained. A real guest content-node API probe
+  checks published lesson HTTP 200 and hidden lesson HTTP 404.
 
 ## Release gates
 
@@ -55,3 +56,20 @@ and restore a selection without moving media.
 4. Validate the combined exact revision and use one guarded Vancouver deployment
    only after active operations have stopped. Do not clean up legacy packages
    during deployment.
+
+## Candidate implementation
+
+The direct coordinator is wired into the admin manager on this development
+branch. It retains reviewed metadata only for new acquisitions, adopts a live
+legacy channel in place on the first edit, and retains existing legacy media
+packages. It serializes all mutations on the native runtime, journals desired
+state, refuses package rollback for native-only selections, and uses the
+visibility-aware registry to keep both reader origins closed during a mutation.
+Readers may therefore be temporarily unavailable while a native import runs.
+No legacy package cleanup is performed.
+
+Preview estimates use native database resource identities; physical existence
+and size are checked during the background operation (not every admin poll).
+Native downloads own publisher checksum validation; existing unchanged media
+is not rehashed. Resource transfer and synthetic annotation work are reported
+separately. Actual completed native media bytes exclude metadata and retries.

@@ -460,6 +460,7 @@ def test_direct_native_jobs_use_metadata_only_and_no_channel_reimport(source, tm
         """)
     registry = Registry(tmp_path/"registry", database)
     commands = []
+    fail_next_import = [False]
 
     def run(command, **kwargs):
         args = command[2:]
@@ -471,6 +472,9 @@ def test_direct_native_jobs_use_metadata_only_and_no_channel_reimport(source, tm
                 conn.executemany("INSERT INTO content_contentnode VALUES (?,?,0,?)",
                                  [(VIDEO,CID,"video"), (EXERCISE,CID,"exercise")])
             elif args[0] == "importcontent":
+                if fail_next_import[0]:
+                    fail_next_import[0] = False
+                    raise RuntimeError("Interrupted native import")
                 chosen = args[args.index("--node_ids")+1].split(",")
                 selected = {VIDEO,EXERCISE} if TOPIC in chosen else set(chosen)
                 for node in selected:
@@ -490,6 +494,14 @@ def test_direct_native_jobs_use_metadata_only_and_no_channel_reimport(source, tm
                     for node in (VIDEO,EXERCISE):
                         if node in args[-1] or TOPIC in args[-1]:
                             conn.execute("UPDATE content_contentnode SET available=1 WHERE id=?", (node,))
+            elif args[0] == "deletecontent":
+                retained = args[args.index("--exclude_node_ids")+1].split(",")
+                for node in (VIDEO, EXERCISE):
+                    if node not in retained and TOPIC not in retained:
+                        conn.execute("UPDATE content_contentnode SET available=0 WHERE id=?", (node,))
+            elif args[0] == "deletechannel":
+                conn.execute("DELETE FROM content_contentnode WHERE channel_id=?", (CID,))
+                conn.execute("DELETE FROM content_channelmetadata WHERE id=?", (CID,))
             else:
                 raise AssertionError(args)
 
@@ -512,3 +524,34 @@ def test_direct_native_jobs_use_metadata_only_and_no_channel_reimport(source, tm
     jobs.direct_visibility("school", False)
     assert not registry.acknowledged()
     assert len(requested) == 1  # unchanged metadata is reused; native runner owns media retrieval
+    fail_next_import[0] = True
+    with pytest.raises(RuntimeError, match="Interrupted native import"):
+        jobs.download("school", video, update=True, edit_topics=True)
+    assert registry.pending.exists()
+    assert not registry.acknowledged()
+    assert jobs.read("school")["native_pending"]
+    jobs.recover()
+    assert not registry.pending.exists()
+    assert jobs.read("school")["installed"]["selection"]["nodes"] == [VIDEO]
+    assert not registry.acknowledged()
+    assert [args[0] for args in commands].count("importchannel") == 1
+    jobs.delete("school")
+    assert registry.read_state() == ({}, {})
+    assert not jobs.read("school").get("installed")
+
+
+def test_native_publisher_guard_restricts_origin_and_public_resolution():
+    import socket
+    from theaxiom import kolibri_publisher_guard as guard
+
+    host = guard.publisher_host("https://publisher.example.com")
+    guard.validate_target("https://publisher.example.com/content/storage/file", host)
+    for url in ("http://publisher.example.com/content", "https://other.example.com/content",
+                "https://publisher.example.com:8443/content"):
+        with pytest.raises(ValueError):
+            guard.validate_target(url, host)
+    public = [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("8.8.8.8",443))]
+    assert guard.public_addresses(host, resolve=lambda *a, **kw: public) == public
+    with pytest.raises(ValueError):
+        guard.public_addresses(host, resolve=lambda *a, **kw: [
+            (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("127.0.0.1",443))])

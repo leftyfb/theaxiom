@@ -131,7 +131,18 @@ def main():
         from dataclasses import asdict, replace
         from theaxiom.kolibri_direct_jobs import DirectJobs
         def native_runner(command, **options):
-            subprocess.run(command, env=env, check=True, timeout=240)
+            if "importcontent" in command and "network" in command:
+                direct_progress = root/"direct-network-progress.json"
+                subprocess.run([sys.executable,str(wrapper),*command[1:]],
+                    env=dict(env, AXIOM_NATIVE_PROGRESS_FILE=str(direct_progress),
+                             AXIOM_NATIVE_PUBLISHER_BASE=command[command.index("--baseurl")+1]),
+                    check=True, timeout=240)
+                result = json.loads(direct_progress.read_text())
+                assert result["phase"] == "annotating"
+                assert result["transfer_done"] == result["transfer_total"]
+                print("PINNED NATIVE PUBLISHER TRANSFER PASSED", result["transfer_done"], flush=True)
+            else:
+                subprocess.run(command, env=env, check=True, timeout=240)
         direct = DirectJobs(root/"jobs",root/"packages",registry,kolibri,home,
                             runner=native_runner, content_root=home/"content")
         direct._write("khan-probe", {"installed": {

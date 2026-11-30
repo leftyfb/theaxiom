@@ -81,6 +81,10 @@ def main():
         from kolibri.core.content.utils import annotation, resource_import
         import sys
         if "network" in sys.argv:
+            publisher = os.environ.pop("AXIOM_NATIVE_PUBLISHER_BASE", None)
+            if publisher:
+                from kolibri_publisher_guard import install
+                install(publisher)
             instrument(resource_import.RemoteChannelResourceImportManager, annotation, emit,
                        transfer_phase="downloading")
         else:

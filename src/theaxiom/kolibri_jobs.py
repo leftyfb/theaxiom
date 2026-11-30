@@ -188,7 +188,10 @@ class Jobs:
                 path = Path(temporary) / "progress.json"
                 wrapper = Path(__file__).with_name("kolibri_import_progress.py")
                 instrumented = [str(Path(command[0]).with_name("python")), str(wrapper), *command[1:]]
-                self._wait_publication(sid, instrumented, dict(env, AXIOM_NATIVE_PROGRESS_FILE=str(path)), path)
+                child_env = dict(env, AXIOM_NATIVE_PROGRESS_FILE=str(path))
+                if "network" in command:
+                    child_env["AXIOM_NATIVE_PUBLISHER_BASE"] = command[command.index("--baseurl")+1]
+                self._wait_publication(sid, instrumented, child_env, path)
         else:
             self._wait_publication(sid, command, env)
 
@@ -225,6 +228,9 @@ class Jobs:
             deadline = time.monotonic() + timeout
             try:
                 while True:
+                    stopped = getattr(self, "_native_stops", {}).get(sid)
+                    if stopped is not None and stopped():
+                        raise acquisition_queue.Cancelled()
                     if path is not None:
                         self._native_sample(sid, path)
                     remaining = deadline - time.monotonic()
