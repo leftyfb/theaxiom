@@ -14,7 +14,7 @@ apt:
   install: [python3-venv, python3-pip]
   checkout_optional: [git]
   offline_https_optional: [openssl]
-  zim_candidate: [kiwix-tools]
+  zim_candidate: [kiwix-tools, zim-tools]
   nfs_optional: [nfs-common]
   smb_candidate: [cifs-utils]
   controller: [git, openssh-client, bash, coreutils, util-linux]

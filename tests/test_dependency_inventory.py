@@ -49,3 +49,11 @@ def test_python_manifest_has_the_documented_runtime_and_dev_dependencies():
     assert {"pytest", "pytest-cov", "ruff"} == {
         requirement.split(">=")[0].split("==")[0].lower() for requirement in dev
     }
+
+
+def test_fresh_zim_deployment_includes_archive_diagnostic_tools():
+    inventory = yaml.safe_load((ROOT / "docs/dependencies.yaml").read_text(encoding="utf-8"))
+    assert {"kiwix-tools", "zim-tools"} <= set(inventory["apt"]["zim_candidate"])
+    for path in ("docs/dependencies.md", "deploy/README.md"):
+        guide = (ROOT / path).read_text(encoding="utf-8")
+        assert "zim-tools" in guide and "zimdump" in guide and "zimcheck" in guide

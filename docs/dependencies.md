@@ -64,7 +64,8 @@ See [PDF language detection](pdf-language.md) for limits and operator preparatio
 | Feature | Requirement | Scope |
 |---|---|---|
 | Offline HTTPS | openssl; appliance-local CA and server certificate; Nginx TLS support | Optional TLS provisioning/renewal; recommended for administrator access. See [deployment steps](../deploy/README.md#offline-https-local-certificate-authority). |
-| ZIM/Wikipedia | kiwix-serve (candidate Ubuntu package kiwix-tools), compatible libkiwix | Separate local service (`kiwix.service`) on 127.0.0.1:8081 |
+| ZIM serving | kiwix-serve (Ubuntu package kiwix-tools), compatible libkiwix | Separate local service (`kiwix.service`) on 127.0.0.1:8081 |
+| ZIM diagnostics | zim-tools (including zimdump and zimcheck) | Install alongside kiwix-tools on fresh ZIM-enabled deployments for local archive inspection and validation; not invoked by the application during normal serving |
 | ZIM acquisition | curl, bash, coreutils, util-linux; systemd and journal monitoring | Optional, explicitly approved external acquisition only |
 | PDF reading | Mozilla PDF.js legacy generic distribution, pinned 6.5.438 | Local static asset distribution at /opt/pdfjs/current |
 | PDF language | pypdf and langdetect as above | Bundled offline model, no OCR |
@@ -110,10 +111,11 @@ must be selected according to features.
 
 ```sh
 apt-cache policy python3 python3-venv python3-pip nginx systemd ca-certificates \
-  bash coreutils util-linux curl git kiwix-tools nfs-common nodejs openssl
+  bash coreutils util-linux curl git kiwix-tools zim-tools nfs-common nodejs openssl
 # On a clean authorized host only, after package review:
 # sudo apt install python3 python3-venv python3-pip nginx systemd \
 #   ca-certificates bash coreutils util-linux curl
+# Standard ZIM-enabled deployment: sudo apt install kiwix-tools zim-tools
 # Optional offline HTTPS provisioning: sudo apt install openssl
 ```
 
@@ -140,11 +142,13 @@ Do not run apt update/install or initiate archive downloads.
 printf 'OS=%s VERSION=%s\n' "$ID" "$VERSION_ID"
 dpkg --print-architecture
 for p in python3 python3-venv python3-pip nginx systemd ca-certificates \
-         bash coreutils util-linux curl git nfs-common kiwix-tools openssl; do
+         bash coreutils util-linux curl git nfs-common kiwix-tools zim-tools openssl; do
   dpkg-query -W -f='${Package} ${Version} ${db:Status-Abbrev}\n' "$p" 2>/dev/null || true
 done
 nginx -V 2>&1
 command -v kiwix-serve && kiwix-serve --version
+command -v zimdump
+command -v zimcheck
 readlink -f /opt/pdfjs/current
 sudo -u theaxiom /opt/theaxiom/app/.venv/bin/python --version
 sudo -u theaxiom /opt/theaxiom/app/.venv/bin/python -m pip check

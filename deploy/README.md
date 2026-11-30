@@ -137,6 +137,12 @@ a new client trust installation. Do not regenerate the CA on each deployment.
 
 ## Shared Kiwix reader
 
+For fresh deployments with ZIM support, install both `kiwix-tools` (reader) and
+`zim-tools` (archive diagnostics, including `zimdump` and `zimcheck`) using the
+host package manager, or provision the corresponding verified offline packages.
+Verify the executables are present before enabling the reader. These diagnostic
+tools are for bounded operator troubleshooting, not a new background service.
+
 On installations with ZIM support, install `templates/kiwix.service` as
 `/etc/systemd/system/kiwix.service` and enable it after the service account,
 application environment, content storage and Kiwix binary are configured.
