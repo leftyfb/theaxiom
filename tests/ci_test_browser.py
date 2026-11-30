@@ -965,6 +965,40 @@ def exercise_kolibri_transfer_poll(browser, viewport):
         expect(estimate).to_contain_text("Temporary metadata staging 10 B")
         expect(card.locator('[data-kolibri-estimate-loading]')).to_be_hidden()
         expect(button).to_be_enabled()
+        # A delayed download POST must acknowledge immediately, retain that
+        # feedback across idle status polling, and allow retry after failure.
+        download = card.locator('[data-kolibri-download]')
+        loading = card.locator('[data-kolibri-download-loading]')
+        page.on("dialog", lambda dialog: dialog.accept())
+        download.click()
+        expect(loading).to_be_visible()
+        expect(download).to_be_disabled()
+        expect(download).to_have_text("Preparing download…")
+        expect(feedback).to_have_text("Preparing download…")
+        expect(button).to_be_disabled()
+        expect(card.get_by_role("checkbox", name="Select Math")).to_be_disabled()
+        assert len(pending) == 1
+        assert pending[0].request.post_data_json["action"] == "download"
+        page.wait_for_timeout(2200)
+        expect(feedback).to_have_text("Preparing download…")
+        expect(download).to_be_disabled()
+        assert len(pending) == 1
+        pending.pop().fulfill(status=409, json={"error": "Selection request failed"})
+        expect(loading).to_be_hidden()
+        expect(feedback).to_have_text("Selection request failed")
+        expect(download).to_have_text("Download selected content")
+        expect(download).to_be_enabled()
+        expect(button).to_be_enabled()
+        expect(card.get_by_role("checkbox", name="Select Math")).to_be_enabled()
+        download.click()
+        expect(loading).to_be_visible()
+        assert len(pending) == 1
+        active = True
+        done = 25
+        pending.pop().fulfill(json={"queued": True})
+        expect(card.locator('[data-kolibri-selector]')).to_be_hidden()
+        expect(loading).to_be_hidden()
+        expect(summary).to_contain_text("25.0%")
     finally:
         page.close()
 

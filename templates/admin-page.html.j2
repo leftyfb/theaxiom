@@ -1117,6 +1117,7 @@
               <p data-kolibri-estimate role="status"></p>
               <progress data-kolibri-estimate-loading aria-label="Calculating selection estimate" hidden></progress>
               <button class="button" data-kolibri-download type="button" hidden>Download selected content</button>
+              <progress data-kolibri-download-loading aria-label="Preparing download" hidden></progress>
               <button class="button" data-kolibri-save type="button" hidden>Save selection for batch download</button>
             </section>
           </section>
@@ -1357,6 +1358,8 @@
         const estimateLoading = panel.querySelector('[data-kolibri-estimate-loading]');
         const selectionLoading = panel.querySelector('[data-kolibri-loading]');
         const download = panel.querySelector('[data-kolibri-download]');
+        const downloadLoading = panel.querySelector('[data-kolibri-download-loading]');
+        let submittingDownload = false;
         const save = panel.querySelector('[data-kolibri-save]');
         const chosen = new Set();
         let root = null, reviewed = null, editingTopics = false, updating = false, working = false, status = null, allowFull = false;
@@ -1409,9 +1412,10 @@
           }
         };
         const refreshStatus = async (snapshot = null) => {
-          if (working && !snapshot?.publication_phase && !snapshot?.active) return;
+          if (submittingDownload || (working && !snapshot?.publication_phase && !snapshot?.active)) return;
           try {
             const next = snapshot || await get();
+            if (submittingDownload) return;
             if (!next?.configured && status?.active) {
               renderTransfer(true);
               return;
@@ -1460,7 +1464,7 @@
             else feedback.textContent = status.configured ? 'Select topics or lessons to download.' : 'Optional native service unavailable.';
           } catch (error) {
             renderTransfer(true);
-            if (!status?.active) feedback.textContent = error.message;
+            if (!submittingDownload && !status?.active) feedback.textContent = error.message;
           }
         };
         let nativePolling = false;
@@ -1542,14 +1546,31 @@
           try { await post('save-selection',{nodes:[...chosen],allow_full:allowFull,total_bytes:reviewed.total_bytes,metadata_sha256:reviewed.metadata_sha256,acknowledge_rights:true}); selector.hidden=true; feedback.textContent='Selection saved for batch download.'; } catch(e){feedback.textContent=e.message;}
         });
         download.addEventListener('click',async()=>{
-          if (!reviewed || !confirm(reviewed.direct_lifecycle && (editingTopics || updating) ?
+          if (submittingDownload || working || !reviewed || planButton.disabled || !confirm(reviewed.direct_lifecycle && (editingTopics || updating) ?
             'Apply this reviewed native selection? Changes are applied in place; the reader may be temporarily unavailable and offline rollback is not guaranteed. Confirm publisher terms.' :
             'Download this reviewed selection? Confirm you accept the publisher terms.')) return;
+          submittingDownload = true;
+          const controls = [...selector.querySelectorAll('button, input'), ...panel.querySelectorAll('[data-kolibri-action]')];
+          const disabledBefore = controls.map(control => control.disabled);
+          controls.forEach(control => { control.disabled = true; });
+          downloadLoading.hidden = false;
+          download.textContent = 'Preparing download…';
+          feedback.textContent = 'Preparing download…';
+          let queued = false;
           try {
             await post(editingTopics?'edit-topics':updating?'download-update':'download',{nodes:[...chosen],allow_full:allowFull,total_bytes:reviewed.total_bytes,
               metadata_sha256:reviewed.metadata_sha256,acknowledge_rights:true});
-            selector.hidden=true; feedback.textContent='Download queued.'; await refreshStatus();
+            queued = true;
+            selector.hidden=true;
+            feedback.textContent='Download queued.';
           } catch(e){feedback.textContent=e.message;}
+          finally {
+            submittingDownload = false;
+            downloadLoading.hidden = true;
+            download.textContent = 'Download selected content';
+            controls.forEach((control,i) => { control.disabled = disabledBefore[i]; });
+          }
+          if (queued) await refreshStatus();
         });
         for (const button of panel.querySelectorAll('[data-kolibri-action]')) button.addEventListener('click',async()=>{
           working=true; button.disabled=true;
