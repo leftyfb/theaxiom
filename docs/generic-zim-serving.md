@@ -14,7 +14,7 @@ There is **no pending 8082 sidecar migration** and no standing, blanket authoriz
 - The application checks installed ZIMs for verified identity, path and header safety when preparing its manifest. It does not install, start or restart Kiwix itself. Candidate updates must not displace the installed serving version before explicit verified activation.
 - `/zim/viewer` provides library navigation. Deep links, published/unpublished state, search, assets and multi-book loading are covered by isolated regression checks, which do not replace real-server acceptance when changes warrant it.
 
-The manifest currently uses Kiwix legacy library XML. Verify compatibility with the installed Kiwix/libkiwix version before any binary upgrade; do not assume an untested new manifest format is supported.
+The shared reader runs as `kiwix.service`, using `templates/kiwix.service`. The manifest currently uses Kiwix legacy library XML. Verify compatibility with the installed Kiwix/libkiwix version before any binary upgrade; do not assume an untested new manifest format is supported.
 
 ## CI regression
 

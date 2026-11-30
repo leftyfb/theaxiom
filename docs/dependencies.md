@@ -64,7 +64,7 @@ See [PDF language detection](pdf-language.md) for limits and operator preparatio
 | Feature | Requirement | Scope |
 |---|---|---|
 | Offline HTTPS | openssl; appliance-local CA and server certificate; Nginx TLS support | Optional TLS provisioning/renewal; recommended for administrator access. See [deployment steps](../deploy/README.md#offline-https-local-certificate-authority). |
-| ZIM/Wikipedia | kiwix-serve (candidate Ubuntu package kiwix-tools), compatible libkiwix | Separate local service on 127.0.0.1:8081 |
+| ZIM/Wikipedia | kiwix-serve (candidate Ubuntu package kiwix-tools), compatible libkiwix | Separate local service (`kiwix.service`) on 127.0.0.1:8081 |
 | ZIM acquisition | curl, bash, coreutils, util-linux; systemd and journal monitoring | Optional, explicitly approved external acquisition only |
 | PDF reading | Mozilla PDF.js legacy generic distribution, pinned 6.5.438 | Local static asset distribution at /opt/pdfjs/current |
 | PDF language | pypdf and langdetect as above | Bundled offline model, no OCR |

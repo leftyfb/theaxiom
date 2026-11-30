@@ -135,6 +135,22 @@ Clients should not have to reinstall trust for routine leaf renewal. Back up
 private CA data securely and document its expiry; replacing the CA requires
 a new client trust installation. Do not regenerate the CA on each deployment.
 
+## Shared Kiwix reader
+
+On installations with ZIM support, install `templates/kiwix.service` as
+`/etc/systemd/system/kiwix.service` and enable it after the service account,
+application environment, content storage and Kiwix binary are configured.
+Use `kiwix.service` for service health, logs, deployment and rollback.
+The unit serves the shared library on 127.0.0.1:8081. Its manifest generation
+and reader acknowledgement must succeed before content is exposed through
+the existing Nginx publication gate. Preserve the application-owned runtime
+directory, manifest, service account and content storage permissions.
+
+Verify `systemctl is-active kiwix.service`, `systemctl is-enabled kiwix.service`,
+the sole loopback listener and published reader access. Do not restart the
+reader during unrelated upgrades unless required by a reviewed unit or
+manifest change.
+
 ## Acquisition monitoring
 
 Managed ZIM acquisition status comes from the local job ledger. The admin
