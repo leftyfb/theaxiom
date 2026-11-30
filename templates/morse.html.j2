@@ -1,10 +1,10 @@
-<!doctype html>
+{% from "branding.html.j2" import product_name %}<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
 <link rel="shortcut icon" href="/favicon.ico" sizes="any">
-<meta name="application-name" content="The Axiom">
-<title>Morse code · The Axiom</title>
+<meta name="application-name" content="{{ product_name }}">
+<title>Morse code · {{ product_name }}</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#edf3ef;color:#18362d;font:16px/1.55 system-ui,sans-serif}main{max-width:900px;margin:auto;padding:20px 16px}a{color:#176b4d}section{background:#fff;border:1px solid #cfdfd6;border-radius:12px;padding:16px;margin:16px 0}h1,h2{line-height:1.2}h2{margin-top:0}label{display:block;font-weight:650}textarea{width:100%;resize:vertical;min-height:100px;font:inherit;padding:10px;border:1px solid #aac5b7;border-radius:8px}button{font:inherit;font-weight:650;color:white;background:#176b4d;border:0;border-radius:8px;padding:10px 14px;min-height:44px;cursor:pointer}button:disabled{opacity:.55;cursor:default}button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #c38d32;outline-offset:3px}.actions,.settings{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0}.settings label{flex:1;min-width:130px}.settings input{width:100%;font:inherit;padding:8px;border:1px solid #aac5b7;border-radius:8px}.reference{display:grid;grid-template-columns:repeat(auto-fit,minmax(108px,1fr));gap:6px}.reference div{display:flex;justify-content:space-between;gap:6px;background:#edf3ef;padding:6px 8px;border-radius:5px}.reference code{font-size:1rem;white-space:nowrap}.muted{color:#536e61}
 </style><script src="/api/tools/morse.js" defer></script></head>

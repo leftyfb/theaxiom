@@ -1,13 +1,13 @@
-<!doctype html>
+{% from "branding.html.j2" import product_name %}<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="application-name" content="The Axiom"><meta name="robots" content="noindex,nofollow">
+<meta name="application-name" content="{{ product_name }}"><meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="same-origin">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
 <link rel="shortcut icon" href="/favicon.ico" sizes="any">
-<title>Administrator sign in · The Axiom</title>
+<title>Administrator sign in · {{ product_name }}</title>
 <style>
 :root{font-family:system-ui,sans-serif;color:#18362d;background:#eef4f0}*{box-sizing:border-box}
 body{margin:0;padding:1.25rem}main{max-width:27rem;margin:clamp(2rem,10vh,6rem) auto;background:white;padding:clamp(1.5rem,4vw,2.3rem);border:1px solid #cddfd4;border-radius:1rem;box-shadow:0 8px 24px #18362d0c}
@@ -16,7 +16,7 @@ h1{font-size:1.8rem;margin:.3rem 0 .4rem}p{line-height:1.5;color:#587067}label{d
 </head>
 <body>
 <main>
-<div class="brand">The Axiom</div>
+<div class="brand">{{ product_name }}</div>
 <h1>Administrator sign in</h1>
 <p>Sign in to manage your offline library.</p>
 <form method="post" action="/admin/login" autocomplete="on">

@@ -1,4 +1,4 @@
-{% macro transfer_helpers() %}
+{% from "branding.html.j2" import product_name %}{% macro transfer_helpers() %}
       function checksumSample(job) {
         if (job?.state !== 'verifying' ||
             !Number.isFinite(job.checksum_bytes) || job.checksum_bytes < 0 ||
@@ -58,8 +58,8 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
 <link rel="shortcut icon" href="/favicon.ico" sizes="any">
 <meta name="theaxiom-csrf" content="{{ session_csrf_token|default('') }}">
-<meta name="application-name" content="The Axiom">
-<title>{{ page|capitalize }} · Administration · The Axiom</title>
+<meta name="application-name" content="{{ product_name }}">
+<title>{{ page|capitalize }} · Administration · {{ product_name }}</title>
   <style>
     :root { font-family: ui-sans-serif, system-ui, sans-serif; color:#17332b; background:#eef4f0; --green:#176b4d; --dark:#123c32; --line:#d4e4db; --muted:#587067; --paper:#fff; --accent:#e2f2e9; }
     * { box-sizing: border-box; }
@@ -383,7 +383,7 @@
 <body>
   <a class="skip" href="#main-content">Skip to administration</a>
   <header class="site-header">
-    <a class="brand" href="/">← The Axiom</a>
+    <a class="brand" href="/">← {{ product_name }}</a>
     <span class="brand">Admin</span>
     <button id="admin-logout" class="button" type="button"{% if not session_csrf_token %} hidden{% endif %}>Sign out</button>
   </header>
@@ -391,7 +391,7 @@
     {% set available_updates = (catalog|default({})).available_updates|default(0) %}
     <nav class="admin-nav" aria-label="Administration"><a class="button" href="/admin/sources"{% if page == "sources" %} aria-current="page"{% endif %}>Sources</a><a class="button" href="/admin/updates"{% if page == "updates" %} aria-current="page"{% endif %}>Updates{% if page == "sources" %}<span class="update-nav-count" data-update-nav-count aria-hidden="true"{% if not available_updates %} hidden{% endif %}>{{ available_updates }}</span>{% endif %}</a><a class="button" href="/admin/groupings"{% if page == "groupings" %} aria-current="page"{% endif %}>Groupings</a><a class="button" href="/admin/activity"{% if page == "activity" %} aria-current="page"{% endif %}>Activity</a><a class="button" href="/admin/settings"{% if page == "settings" %} aria-current="page"{% endif %}>Settings</a></nav>
     <nav class="mobile-admin-toolbar" aria-label="Administration tools">
-      <a href="/" class="brand desktop-library-link">The Axiom</a>
+      <a href="/" class="brand desktop-library-link">{{ product_name }}</a>
       <details><summary class="button">{{ page|capitalize }} ▾{% if page == "sources" %}<span class="update-nav-count" data-update-nav-count aria-hidden="true"{% if not available_updates %} hidden{% endif %}>{{ available_updates }}</span>{% endif %}</summary><div>
         <a class="button" href="/">Back to library</a>
         {% for section in ['sources', 'updates', 'activity', 'groupings', 'settings'] %}
@@ -889,7 +889,7 @@
     <dialog id="source-guide" aria-labelledby="source-help-title">
       <section id="source-help" class="source-note" aria-labelledby="source-help-title">
   <h3 id="source-help-title">Adding offline content sources</h3>
-  <p>This guide is stored with The Axiom and remains available without internet access. Finding and downloading new content generally requires connectivity.</p>
+  <p>This guide is stored with {{ product_name }} and remains available without internet access. Finding and downloading new content generally requires connectivity.</p>
   <h4>1. Find content</h4>
   <p>For Kiwix archives, browse the <a href="https://library.kiwix.org/">Kiwix library</a> or <a href="https://download.kiwix.org/zim/">official ZIM download directory</a>. Choose your language, edition and archive size. Copy the direct .zim download link rather than the catalog or article page. For PDF documents, use the original publisher, for example <a href="https://www.ready.gov/">Ready.gov</a>, and look for a direct HTTPS PDF link. Check permission to store and distribute the material offline.</p>
   <h4>2. Add a source profile</h4>
@@ -900,7 +900,7 @@
   <p><strong>ZIM:</strong> Set a supported HTTPS ZIM download URL, then use Download on the source card. The archive is verified before it can be published.</p>
   <p><strong>PDF:</strong> Use Download from URL for a configured HTTPS PDF link (up to three independently validated HTTPS redirects; query strings and private addresses remain unsupported), or Upload PDF to choose a file from your computer. Both support up to 16 MiB, compute missing size and SHA-256, and record provenance. A URL is optional for uploads. When publishing a PDF without a documented license, confirm you have permission to make it available to library users. Local or explicitly configured NFS storage is supported; the expected mount target and export must match.</p>
   <h4>5. Publish and read offline</h4>
-  <p>After matching content is verified and its reader is ready, use Publish on the source card. Open the published collection from The Axiom homepage, even without internet connectivity. PDFs use the browser PDF viewer; PDF full-text search is not yet supported.</p>
+  <p>After matching content is verified and its reader is ready, use Publish on the source card. Open the published collection from {{ product_name }} homepage, even without internet connectivity. PDFs use the browser PDF viewer; PDF full-text search is not yet supported.</p>
   <h4>6. Edit or remove</h4>
   <p>Edit display details without changing the stable ID. Unpublish before changing the artifact identity. Removing a published profile automatically unpublishes it and does not delete installed files. Changing the URL, size or checksum does not transfer verification to a different artifact. Active or unresolved acquisitions may block editing.</p>
 </section>

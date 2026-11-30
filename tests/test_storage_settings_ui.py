@@ -5,13 +5,13 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from jinja2 import Environment
+from jinja2 import Environment, FileSystemLoader
 
 TEMPLATE = Path(__file__).parents[1] / "templates/admin-page.html.j2"
 
 
 def test_settings_markup():
-    template = Environment().from_string(TEMPLATE.read_text())
+    template = Environment(loader=FileSystemLoader(TEMPLATE.parent)).get_template(TEMPLATE.name)
     page = template.render(admin_page="settings", offline_library_content_manifest=[], offline_library_kiwix_zim_enabled=False)
     for key in ("storage-root", "storage-mode", "storage-mount", "storage-source",
                 "storage-feedback", "status-free", "status-library"):

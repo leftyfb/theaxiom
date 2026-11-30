@@ -1,4 +1,4 @@
-<!doctype html>
+{% from "branding.html.j2" import product_name %}<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -6,8 +6,8 @@
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
 <link rel="shortcut icon" href="/favicon.ico" sizes="any">
-<meta name="application-name" content="The Axiom">
-<title>{{ document.title }} · The Axiom</title>
+<meta name="application-name" content="{{ product_name }}">
+<title>{{ document.title }} · {{ product_name }}</title>
   <style>
     :root { font-family: ui-sans-serif, system-ui, sans-serif; color:#17332b; background:#eef4f0; --green:#176b4d; --line:#d4e4db; }
     * { box-sizing:border-box; } body { margin:0; } a { color:var(--green); } a:focus-visible { outline:3px solid #f1b84b; outline-offset:3px; }

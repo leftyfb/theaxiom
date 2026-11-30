@@ -1,9 +1,9 @@
-<!doctype html>
+{% from "branding.html.j2" import product_name %}<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{ profile.title }} — The Axiom</title>
+<title>{{ profile.title }} — {{ product_name }}</title>
 <style>
 :root { color-scheme: light dark; --bg:#f4f6f4; --surface:#fff; --fg:#17241e; --muted:#506059; --border:#d2dcd6; --accent:#176b4d; }
 @media(prefers-color-scheme:dark){:root{--bg:#111b16;--surface:#1b2a21;--fg:#eef5ef;--muted:#bdcec2;--border:#43584a;--accent:#a9e7c6}}
