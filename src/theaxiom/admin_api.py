@@ -2506,7 +2506,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                             identity = kiwix_update_discovery.installed_identity_from_job(local_job, artifact)
                             if identity:
                                 installed_edition = identity["edition"]
-                            update_check = update_check_store.load(sid, artifact["sha256"])
+                            update_check = update_check_store.load(sid, update_discovery_config.cache_identity(
+                                record["configuration"], artifact["sha256"]))
                         elif matches_profile and local_job["state"] == "completed":
                             job = dict(local_job, state="unavailable", verified=False, detail="Installed archive unavailable")
                     else:
