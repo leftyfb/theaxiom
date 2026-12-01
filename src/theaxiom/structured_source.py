@@ -70,7 +70,55 @@ def options(config):
     if title and columns and title not in columns:
         raise ValueError("Record title must be a displayed column")
     range_labels(config, columns)
+    if config.get("data_index"):
+        _indexed_projection(config, columns, title)
     return path, columns, title
+
+
+def _indexed_projection(config, columns, title):
+    from . import structured_index
+    raw = config.get("data_index", "")
+    if (config.get("format") != "csv" or not isinstance(raw, str)
+            or not 0 < len(raw) <= 512 or config.get("data_range_labels")):
+        raise ValueError("Indexed mode requires explicit CSV columns, title and import settings")
+    try:
+        spec = json.loads(raw, object_pairs_hook=_pairs, parse_constant=_invalid_constant)
+        if not isinstance(spec, dict) or spec.keys() - {"compression", "delimiter", "member", "relations"}:
+            raise ValueError("Unexpected indexed import setting")
+        projection = dict(columns=columns, title=title,
+                          compression=spec.get("compression", "none"),
+                          delimiter=spec.get("delimiter", ","),
+                          member=spec.get("member", ""),
+                          relations=spec.get("relations", []))
+        structured_index.import_digest(**projection)
+        return projection
+    except (ValueError, TypeError, KeyError, RecursionError) as exc:
+        raise ValueError("Invalid indexed CSV import settings") from exc
+
+
+def indexed_projection(config):
+    if not config.get("data_index"):
+        return None
+    _, columns, title = options(config)
+    return _indexed_projection(config, columns, title)
+
+
+def byte_limit(config):
+    from . import structured_index
+    return structured_index.MAX_ARCHIVE_BYTES if indexed_projection(config) else MAX_BYTES
+
+
+def media_type(config):
+    projection = indexed_projection(config)
+    if projection:
+        compression = projection["compression"]
+        if compression == "gzip":
+            return "application/gzip, application/x-gzip"
+        if compression == "zip":
+            return "application/zip"
+        if projection["delimiter"] == "\t":
+            return "text/tab-separated-values, text/csv"
+    return MEDIA_TYPES[config["format"]]
 
 
 def _pairs(pairs):
@@ -133,6 +181,8 @@ class Dataset:
 def parse(stream, config):
     """Read a bounded UTF-8 snapshot; reject malformed or oversized data before promotion."""
     path, selected, title = options(config)
+    if config.get("data_index"):
+        raise ValueError("Indexed data requires streaming preparation")
     raw = stream.read(MAX_BYTES + 1)
     if not 0 < len(raw) <= MAX_BYTES:
         raise ValueError("Structured data exceeds the 16 MiB download limit")
