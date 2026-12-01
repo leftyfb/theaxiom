@@ -176,7 +176,23 @@
       "kind": "planned",
       "issue": 24,
       "availability": "planned",
-      "icon_png": "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAACeElEQVR42o1Tz0tVURD+5pxz/YX2roGilfps0do/wRYuCvpbjP6CMAgSchOtJCSEWvhjFQTRD6NtkAoZRZnvZolEz3uf79737px7zrR4+go0aGAWh5n55ptv5hD+YbXDw8k0zQAItNbx4MDA+ml59PcjzbKQma8T0bRSKlRKASIonIO1dsfa4uG54aGbpwIktdqEd/6VCUzYEQTQWoOoFRYRFEWBZp4jyxrrzHy5PDYa/6Fbq5V/VasH9TQVZhbnnEgYigAtD0Nxzkme5xIniex+//Eu+rYbAoACALZ2QWsdGq2htYZS6uSsRNBaoyMI0NnZMcHMNwBAHcRx2Xs/aYwBKQUQna4qURvEGIMgMNMXR8e6jHNuUqQlhhkcBAB4AEiStkCSJEB/PwDAAKBKBUEQnLkzN3fVuKIogxREBM04Pr27CHAiRoh2doaNcx6kBF4EOf7PtPfw3iNJkj7jvF+HB5xzaJZK7dW5JGl1Pppfl0qQIzZdzoOZUT88rBtXFGteJOGcS31RBGMMtNaIhobgj2irUgkje3twRQG2FsyMarWarK4sb6hyeSy2zPcbzSZyZlhrYa1FQwQZgAxAQwTWWrC1sLZAmmZYXV5+QqDPCgCuTE3NHBxUX2dphmYzBzO3i489zxl5zqjX69jc3Nh6tLj4mIj220sfHxkdmF9YeFAeH79mAoPAGBC1Dkq8R24ZrnB4+eL529szt+5prVe2o0qqjwHiWpK9WVt7FlUqX3p7+856Lz3d3d09zjm839r6+XHrw9e7s7NLq0vL81rrp9tRJT3xGwHg4uiYEZELInJJIOch6AKhTqCIiD4R0f52VPHH+b8BQf9qrX4yKMcAAAAASUVORK5CYII="
+      "icon_png": "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAACeElEQVR42o1Tz0tVURD+5pxz/YX2roGilfps0do/wRYuCvpbjP6CMAgSchOtJCSEWvhjFQTRD6NtkAoZRZnvZolEz3uf79737px7zrR4+go0aGAWh5n55ptv5hD+YbXDw8k0zQAItNbx4MDA+ml59PcjzbKQma8T0bRSKlRKASIonIO1dsfa4uG54aGbpwIktdqEd/6VCUzYEQTQWoOoFRYRFEWBZp4jyxrrzHy5PDYa/6Fbq5V/VasH9TQVZhbnnEgYigAtD0Nxzkme5xIniex+//Eu+rYbAoACALZ2QWsdGq2htYZS6uSsRNBaoyMI0NnZMcHMNwBAHcRx2Xs/aYwBKQUQna4qURvEGIMgMNMXR8e6jHNuUqQlhhkcBAB4AEiStkCSJEB/PwDAAKBKBUEQnLkzN3fVuKIogxREBM04Pr27CHAiRoh2doaNcx6kBF4EOf7PtPfw3iNJkj7jvF+HB5xzaJZK7dW5JGl1Pppfl0qQIzZdzoOZUT88rBtXFGteJOGcS31RBGMMtNaIhobgj2irUgkje3twRQG2FsyMarWarK4sb6hyeSy2zPcbzSZyZlhrYa1FQwQZgAxAQwTWWrC1sLZAmmZYXV5+QqDPCgCuTE3NHBxUX2dphmYzBzO3i489zxl5zqjX69jc3Nh6tLj4mIj220sfHxkdmF9YeFAeH79mAoPAGBC1Dkq8R24ZrnB4+eL529szt+5prVe2o0qqjwHiWpK9WVt7FlUqX3p7+856Lz3d3d09zjm839r6+XHrw9e7s7NLq0vL81rrp9tRJT3xGwHg4uiYEZELInJJIOch6AKhTqCIiD4R0f52VPHH+b8BQf9qrX4yKMcAAAAASUVORK5CYII=",
+      "setup": {
+        "format": "pdf",
+        "title": "Red Cross / IFRC — First Aid Guidelines",
+        "description": "International first aid, resuscitation and education guidelines for trainers and programme designers; not a substitute for emergency services.",
+        "publisher": "International Federation of Red Cross and Red Crescent Societies (IFRC)",
+        "edition": "2025 (released 2026-03-18)",
+        "language": "eng",
+        "source_url": "https://www.ifrc.org/sites/default/files/2026-03/IFRC%20International%20First%20Aid%2C%20Resuscitation%20and%20Education%20Guidelines%202025.pdf",
+        "expected_size_bytes": "",
+        "sha256": "",
+        "provenance": "Official IFRC publication: https://www.ifrc.org/document/ifrc-international-first-aid-resuscitation-and-education-guidelines-2025 ; page 2 copyright notice reviewed 2026-11-30. Publisher lists 5.97 MB; exact bytes and SHA-256 to be measured by the generic PDF acquisition adapter.",
+        "license": "IFRC 2025 copyright; page 2 permits noncommercial copying with source acknowledgement. Preserve attribution and notices; commercial reproduction requires permission. Third-party material retains its rights.",
+        "update_method": "head",
+        "update_endpoint": "https://www.ifrc.org/sites/default/files/2026-03/IFRC%20International%20First%20Aid%2C%20Resuscitation%20and%20Education%20Guidelines%202025.pdf",
+        "update_policy": "notify"
+      }
     },
     {
       "source_id": "usda-preservation",
