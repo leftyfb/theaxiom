@@ -533,7 +533,8 @@
         "data_columns": "code,product_name,brands,ingredients_text,categories",
         "data_title_field": "product_name",
         "data_index": "{\"compression\":\"gzip\",\"delimiter\":\"\\t\"}",
-        "update_policy": "disabled"
+        "update_policy": "notify",
+        "update_method": "head"
       }
     },
     {
@@ -556,7 +557,8 @@
         "data_columns": "fdc_id,description,data_type,publication_date",
         "data_title_field": "description",
         "data_index": "{\"compression\":\"zip\",\"member\":\"food.csv\",\"relations\":[{\"name\":\"Nutrients\",\"member\":\"food_nutrient.csv\",\"parent\":\"fdc_id\",\"foreign\":\"fdc_id\",\"columns\":[\"fdc_id\",\"nutrient_id\",\"amount\"],\"reference\":{\"member\":\"nutrient.csv\",\"foreign\":\"nutrient_id\",\"key\":\"id\",\"columns\":[\"id\",\"name\",\"unit_name\"]}}]}",
-        "update_policy": "disabled"
+        "update_policy": "disabled",
+        "update_method": "manual"
       }
     },
     {
