@@ -1344,7 +1344,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         # credentials that cannot be cleared by the application's Sign out.
         # Preserve Basic for explicit nonbrowser clients and deploy probes.
         browser_admin_navigation = (not post and self.path.rstrip("/") in {
-            "/admin", "/admin/sources", "/admin/settings", "/admin/groupings", "/admin/updates", "/admin/activity"
+            "/admin", "/admin/sources", "/admin/settings", "/admin/groupings", "/admin/organization", "/admin/appearance", "/admin/updates", "/admin/activity"
         } and "text/html" in self.headers.get("Accept", "").lower())
         # Browser background fetches may omit Sec-Fetch-Mode (notably older
         # clients and some proxied requests). Other browser-only headers must
@@ -1371,7 +1371,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 self._session_csrf, self._session_token = csrf, token
         if not login and not basic and self._session_csrf is None:
             if not post and self.path.rstrip("/") in {
-                    "/admin", "/admin/sources", "/admin/settings", "/admin/groupings", "/admin/updates", "/admin/activity"}:
+                    "/admin", "/admin/sources", "/admin/settings", "/admin/groupings", "/admin/organization", "/admin/appearance", "/admin/updates", "/admin/activity"}:
                 # Real browser navigation advertises HTML; render the branded
                 # login. Legacy curl/API probes still receive their expected
                 # 401 Basic challenge, preserving fixed deploy preflight checks.
@@ -1713,8 +1713,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                             | {item["source_id"]: state for item, state in self._zim_publications()})
         elif self.path.rstrip("/") == "/health":
             self._send_json(200, health_response())
-        elif self.path.rstrip("/") in {"/admin", "/admin/sources", "/admin/settings", "/admin/groupings", "/admin/updates", "/admin/activity"}:
-            page = {"/admin/settings": "settings", "/admin/groupings": "groupings", "/admin/updates": "updates", "/admin/activity": "activity"}.get(self.path.rstrip("/"), "sources")
+        elif self.path.rstrip("/") in {"/admin", "/admin/sources", "/admin/settings", "/admin/groupings", "/admin/organization", "/admin/appearance", "/admin/updates", "/admin/activity"}:
+            page = {"/admin/settings": "settings", "/admin/groupings": "organization", "/admin/organization": "organization", "/admin/appearance": "appearance", "/admin/updates": "updates", "/admin/activity": "activity"}.get(self.path.rstrip("/"), "sources")
             self._send_admin_page(page)
         elif self.path.rstrip("/") == "/api/acquisitions":
             self._send_json(200, self._snapshot())
@@ -2628,13 +2628,13 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         template = _admin_template_environment(ADMIN_TEMPLATE_DIR).get_template("admin-page.html.j2")
         timings["template_load"] = time.perf_counter() - started
         try:
-            catalog_snapshot = SOURCE_CATALOG.get() if page in {"sources", "groupings", "updates"} else {"revision": None, "sources": []}
+            catalog_snapshot = SOURCE_CATALOG.get() if page in {"sources", "organization", "appearance", "updates"} else {"revision": None, "sources": []}
         except (catalog_store.CatalogError, OSError):
             self._send_json(503, {"error": "source catalog unavailable; stored data was not replaced"})
             return
         timings["catalog"] = time.perf_counter() - started - timings["template_load"]
         rendered_catalog = (self._source_profiles(catalog_snapshot, timings=timings) if page in {"sources", "updates"}
-                            else catalog_snapshot if page == "groupings" else None)
+                            else catalog_snapshot if page in {"organization", "appearance"} else None)
         rendering = time.perf_counter()
         body = template.render(
             admin_page=page,

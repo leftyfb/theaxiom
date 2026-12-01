@@ -398,12 +398,12 @@
   </header>
   <main id="main-content"{% if page == "sources" %} class="sources-admin"{% endif %}>
     {% set available_updates = (catalog|default({})).available_updates|default(0) %}
-    <nav class="admin-nav" aria-label="Administration"><a class="button" href="/admin/sources"{% if page == "sources" %} aria-current="page"{% endif %}>Sources</a><a class="button" href="/admin/updates"{% if page == "updates" %} aria-current="page"{% endif %}>Updates{% if page == "sources" %}<span class="update-nav-count" data-update-nav-count aria-hidden="true"{% if not available_updates %} hidden{% endif %}>{{ available_updates }}</span>{% endif %}</a><a class="button" href="/admin/groupings"{% if page == "groupings" %} aria-current="page"{% endif %}>Groupings</a><a class="button" href="/admin/activity"{% if page == "activity" %} aria-current="page"{% endif %}>Activity</a><a class="button" href="/admin/settings"{% if page == "settings" %} aria-current="page"{% endif %}>Settings</a></nav>
+    <nav class="admin-nav" aria-label="Administration"><a class="button" href="/admin/sources"{% if page == "sources" %} aria-current="page"{% endif %}>Sources</a><a class="button" href="/admin/updates"{% if page == "updates" %} aria-current="page"{% endif %}>Updates{% if page == "sources" %}<span class="update-nav-count" data-update-nav-count aria-hidden="true"{% if not available_updates %} hidden{% endif %}>{{ available_updates }}</span>{% endif %}</a><a class="button" href="/admin/appearance"{% if page == "appearance" %} aria-current="page"{% endif %}>Appearance</a><a class="button" href="/admin/activity"{% if page == "activity" %} aria-current="page"{% endif %}>Activity</a><a class="button" href="/admin/settings"{% if page == "settings" %} aria-current="page"{% endif %}>Settings</a></nav>
     <nav class="mobile-admin-toolbar" aria-label="Administration tools">
       <a href="/" class="brand desktop-library-link">{{ product_name }}</a>
       <details><summary class="button">{{ page|capitalize }} ▾{% if page == "sources" %}<span class="update-nav-count" data-update-nav-count aria-hidden="true"{% if not available_updates %} hidden{% endif %}>{{ available_updates }}</span>{% endif %}</summary><div>
         <a class="button" href="/">Back to library</a>
-        {% for section in ['sources', 'updates', 'activity', 'groupings', 'settings'] %}
+        {% for section in ['sources', 'updates', 'activity', 'appearance', 'settings'] %}
         <a class="button" href="/admin/{{ section }}"{% if section == page %} aria-current="page"{% endif %}>{{ section|capitalize }}{% if section == "updates" and page == "sources" %}<span class="update-nav-count" data-update-nav-count aria-hidden="true"{% if not available_updates %} hidden{% endif %}>{{ available_updates }}</span>{% endif %}</a>
         {% endfor %}
       </div></details>
@@ -512,8 +512,9 @@
       <p id="password-feedback" role="status" aria-live="polite"></p>
     </section>
     {% endif %}
-    {% elif page == "groupings" %}
-    <h1>Manage groupings</h1>
+    {% elif page == "organization" %}
+    <a class="button" href="/admin/sources">← Sources</a>
+    <h1>Manage organization</h1>
     <p>Categories classify subjects, collections curate resources, and tags describe sources. Assign memberships from Sources. Deleting a grouping never deletes sources or installed content.</p>
     <section class="group-panel" id="grouping-management" aria-label="Grouping management">
       <label for="manage-kind">Grouping type</label>
@@ -556,94 +557,6 @@
         @media(max-width:640px){.membership-panes{grid-template-columns:minmax(0,1fr)}}
       </style>
     </section>
-    <section class="group-panel" aria-labelledby="library-layout-title">
-      <h2 id="library-layout-title">Public library layout</h2>
-      <p>Move sources to set their order when published. New sources follow the saved order.</p>
-      <form id="library-layout">
-        <label for="layout-group-by">Group the homepage by</label>
-        <select id="layout-group-by">
-          <option value="none">No grouping</option>
-          <option value="categories">Category</option>
-          <option value="collections">Collection</option>
-        </select>
-        <p>For sources in several groups, the first group alphabetically is used. Other memberships stay available in filters.</p>
-        <ol id="layout-sources">
-          {% for source in catalog.sources %}
-          <li data-layout-source="{{ source.source_id }}">
-            <span>{{ source.profile.title }}</span>
-            <div class="source-actions">
-              <button class="button" type="button" data-layout-move="-1" aria-label="Move {{ source.profile.title }} up">Move up</button>
-              <button class="button" type="button" data-layout-move="1" aria-label="Move {{ source.profile.title }} down">Move down</button>
-            </div>
-          </li>
-          {% endfor %}
-        </ol>
-        <div class="source-actions">
-          <button class="button" type="submit">Save library layout</button>
-          <button class="button" id="layout-reset" type="button">Reset to default</button>
-        </div>
-        <p id="layout-feedback" role="status"></p>
-      </form>
-    </section>
-    <script>
-    (() => {
-      const form = document.getElementById('library-layout');
-      const list = document.getElementById('layout-sources');
-      const groupBy = document.getElementById('layout-group-by');
-      const feedback = document.getElementById('layout-feedback');
-      const layout = {{ catalog.library_layout|default({})|tojson }};
-      const revision = {{ catalog.revision|tojson }};
-      let saving = false;
-      const items = new Map(Array.from(list.children, row => [row.dataset.layoutSource, row]));
-      for (const id of new Set([...(layout.source_order || []), ...items.keys()])) {
-        if (items.has(id)) list.append(items.get(id));
-      }
-      groupBy.value = layout.group_by || 'none';
-      function setBoundaries() {
-        Array.from(list.children).forEach((row, index) => {
-          row.querySelector('[data-layout-move="-1"]').disabled = index === 0;
-          row.querySelector('[data-layout-move="1"]').disabled = index === list.children.length - 1;
-        });
-      }
-      list.addEventListener('click', event => {
-        const button = event.target.closest('[data-layout-move]');
-        if (!button || saving) return;
-        const row = button.closest('li');
-        const up = button.dataset.layoutMove === '-1';
-        const sibling = up ? row.previousElementSibling : row.nextElementSibling;
-        if (!sibling) return;
-        if (up) list.insertBefore(row, sibling);
-        else list.insertBefore(sibling, row);
-        setBoundaries();
-        (button.disabled ? row.querySelector('[data-layout-move]:not(:disabled)') : button)?.focus();
-        feedback.textContent = row.firstElementChild.textContent + ' moved to position ' +
-          (Array.from(list.children).indexOf(row) + 1) + '. Save to apply.';
-      });
-      async function save(next) {
-        if (saving) return;
-        saving = true;
-        try {
-          const response = await fetch('/api/library-layout', {
-            method: 'POST',
-            headers: {...(window.axiomCsrfHeaders?.() || {}), 'Content-Type': 'application/json'},
-            body: JSON.stringify({revision, layout: next})
-          });
-          const result = await response.json();
-          if (!response.ok) throw new Error(result.error || 'Library layout could not be saved.');
-          location.reload();
-        } catch (error) {
-          feedback.textContent = error.message;
-          saving = false;
-        }
-      }
-      form.addEventListener('submit', event => {
-        event.preventDefault();
-        save({group_by: groupBy.value, source_order: Array.from(list.children, row => row.dataset.layoutSource)});
-      });
-      document.getElementById('layout-reset').addEventListener('click', () => save(null));
-      setBoundaries();
-    })();
-    </script>
     <script>
     (() => {
       const groups = {{ catalog.groups|default([])|tojson }};
@@ -820,6 +733,96 @@
       search.addEventListener('input',render); render(); renderMembers();
     })();
     </script>
+    {% elif page == "appearance" %}
+    <h1>Library appearance</h1>
+    <section class="group-panel" aria-labelledby="library-layout-title">
+      <h2 id="library-layout-title">Public library layout</h2>
+      <p>Move sources to set their order when published. New sources follow the saved order.</p>
+      <form id="library-layout">
+        <label for="layout-group-by">Group the homepage by</label>
+        <select id="layout-group-by">
+          <option value="none">No grouping</option>
+          <option value="categories">Category</option>
+          <option value="collections">Collection</option>
+        </select>
+        <p>For sources in several groups, the first group alphabetically is used. Other memberships stay available in filters.</p>
+        <ol id="layout-sources">
+          {% for source in catalog.sources %}
+          <li data-layout-source="{{ source.source_id }}">
+            <span>{{ source.profile.title }}</span>
+            <div class="source-actions">
+              <button class="button" type="button" data-layout-move="-1" aria-label="Move {{ source.profile.title }} up">Move up</button>
+              <button class="button" type="button" data-layout-move="1" aria-label="Move {{ source.profile.title }} down">Move down</button>
+            </div>
+          </li>
+          {% endfor %}
+        </ol>
+        <div class="source-actions">
+          <button class="button" type="submit">Save library layout</button>
+          <button class="button" id="layout-reset" type="button">Reset to default</button>
+        </div>
+        <p id="layout-feedback" role="status"></p>
+      </form>
+    </section>
+    <script>
+    (() => {
+      const form = document.getElementById('library-layout');
+      const list = document.getElementById('layout-sources');
+      const groupBy = document.getElementById('layout-group-by');
+      const feedback = document.getElementById('layout-feedback');
+      const layout = {{ catalog.library_layout|default({})|tojson }};
+      const revision = {{ catalog.revision|tojson }};
+      let saving = false;
+      const items = new Map(Array.from(list.children, row => [row.dataset.layoutSource, row]));
+      for (const id of new Set([...(layout.source_order || []), ...items.keys()])) {
+        if (items.has(id)) list.append(items.get(id));
+      }
+      groupBy.value = layout.group_by || 'none';
+      function setBoundaries() {
+        Array.from(list.children).forEach((row, index) => {
+          row.querySelector('[data-layout-move="-1"]').disabled = index === 0;
+          row.querySelector('[data-layout-move="1"]').disabled = index === list.children.length - 1;
+        });
+      }
+      list.addEventListener('click', event => {
+        const button = event.target.closest('[data-layout-move]');
+        if (!button || saving) return;
+        const row = button.closest('li');
+        const up = button.dataset.layoutMove === '-1';
+        const sibling = up ? row.previousElementSibling : row.nextElementSibling;
+        if (!sibling) return;
+        if (up) list.insertBefore(row, sibling);
+        else list.insertBefore(sibling, row);
+        setBoundaries();
+        (button.disabled ? row.querySelector('[data-layout-move]:not(:disabled)') : button)?.focus();
+        feedback.textContent = row.firstElementChild.textContent + ' moved to position ' +
+          (Array.from(list.children).indexOf(row) + 1) + '. Save to apply.';
+      });
+      async function save(next) {
+        if (saving) return;
+        saving = true;
+        try {
+          const response = await fetch('/api/library-layout', {
+            method: 'POST',
+            headers: {...(window.axiomCsrfHeaders?.() || {}), 'Content-Type': 'application/json'},
+            body: JSON.stringify({revision, layout: next})
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error || 'Library layout could not be saved.');
+          location.reload();
+        } catch (error) {
+          feedback.textContent = error.message;
+          saving = false;
+        }
+      }
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        save({group_by: groupBy.value, source_order: Array.from(list.children, row => row.dataset.layoutSource)});
+      });
+      document.getElementById('layout-reset').addEventListener('click', () => save(null));
+      setBoundaries();
+    })();
+    </script>
     {% elif page == "activity" %}
     <h1>Source activity</h1>
     <section class="group-panel">
@@ -904,6 +907,7 @@
     <div class="source-search-row">
       <button class="button" type="button" id="source-add">Add Source</button>
       <button class="button" type="button" id="source-guide-open">Content source guide</button>
+      <a class="button" id="source-organization" href="/admin/organization">Manage organization</a>
       <div class="source-browse-tools">
         <input id="source-filter-search" type="search" aria-label="Search source names" placeholder="Search sources…" maxlength="512">
         <button class="button source-filter-toggle" type="button" id="source-filter-toggle" aria-label="Filter sources" title="Filter sources" aria-controls="source-filters-panel" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg> Filters<span id="source-filter-active" hidden></span></button>
@@ -985,7 +989,7 @@
         </fieldset>
         <details id="source-editor-groups" hidden>
           <summary>Groupings <span id="editor-group-count" class="source-note"></span></summary>
-          <p class="source-note">Choose memberships for this source. <a href="/admin/groupings">Manage grouping options</a>.</p>
+          <p class="source-note">Choose memberships for this source. <a href="/admin/organization">Manage organization</a>.</p>
           {% for kind in ['categories','tags','collections'] %}
           <details class="membership-section" data-editor-group="{{ kind }}">
             <summary>{{ kind|capitalize }} <span data-membership-count></span></summary>
@@ -993,7 +997,7 @@
             {% for group in groups|selectattr("kind","equalto",kind)|sort(attribute="name") %}
               <label class="membership-option"><input type="checkbox" value="{{ group.group_id }}" data-editor-member>{{ group.name }}</label>
             {% else %}
-              <p class="source-note">No {{ kind }} available. <a href="/admin/groupings">Manage groupings</a>.</p>
+              <p class="source-note">No {{ kind }} available. <a href="/admin/organization">Manage organization</a>.</p>
             {% endfor %}
             </div>
             {% if kind == 'tags' %}
@@ -1106,7 +1110,7 @@
       <p id="bulk-queue-feedback" role="status"></p>
         <details class="group-panel" id="group-panel">
           <summary>Organize sources</summary>
-          <p class="source-note">Select source cards to assign groupings. <a href="/admin/groupings">Manage categories, tags and collections separately.</a></p>
+          <p class="source-note">Select source cards to assign groupings. <a href="/admin/organization">Manage categories, tags and collections separately.</a></p>
           <div class="editor-grid" id="bulk-group-fields" hidden>
             <div><label for="group-kind">Grouping type</label><select id="group-kind"><option value="categories">Categories</option><option value="collections">Collections</option><option value="tags">Tags</option></select></div>
             <div><label for="group-existing">Choose groupings (Ctrl/Command to select multiple)</label><select id="group-existing" multiple size="6">{% for group in groups|sort(attribute="name") %}<option data-kind="{{ group.kind }}" value="{{ group.group_id }}">{{ group.name }}</option>{% endfor %}</select></div>
@@ -1126,7 +1130,7 @@
           </div>
 
           <p id="group-feedback" role="status" aria-live="polite"></p>
-          {% if not groups %}<p class="source-note">No groupings available yet. <a href="/admin/groupings">Add starter categories and tags</a>.</p>{% endif %}
+          {% if not groups %}<p class="source-note">No groupings available yet. <a href="/admin/organization">Add starter categories and tags</a>.</p>{% endif %}
         </details>
       </div>
     </section>
@@ -3471,7 +3475,7 @@
           '--sources-toolbar-height', toolbar.getBoundingClientRect().height + 'px');
       }).observe(toolbar);
       const moves = [
-        ['source-guide-open', byId('mobile-admin-tools')],
+        ['source-guide-open', byId('mobile-admin-tools')], ['source-organization', byId('mobile-admin-tools')],
         ['source-select-mode', byId('mobile-admin-tools')], ['source-add', byId('mobile-add-control')],
         ['source-filter-toggle', byId('mobile-filter-control')], ['source-filter-search', searchSlot],
         ['group-count', byId('mobile-selection')], ['select-all-label', byId('mobile-selection')],

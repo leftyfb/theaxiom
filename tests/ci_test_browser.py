@@ -266,7 +266,7 @@ def exercise(browser, base, name, viewport, artifacts):
         isolated = browser.new_context(viewport=viewport)
         try:
             outsider = isolated.new_page()
-            for protected in ("/admin", "/admin/sources", "/admin/groupings", "/admin/settings", "/admin/updates"):
+            for protected in ("/admin", "/admin/sources", "/admin/organization", "/admin/appearance", "/admin/settings", "/admin/updates"):
                 outsider.goto(base + protected)
                 expect(outsider).to_have_url(base + "/admin/login")
             outsider.goto(base + "/")
@@ -632,7 +632,7 @@ def exercise(browser, base, name, viewport, artifacts):
         expect(page.locator(".source-card[data-source-id='" + sid + "']")).to_have_count(0)
 
         # Closed #71: manage an ephemeral collection in its own namespace.
-        page.goto(base + "/admin/groupings")
+        page.goto(base + "/admin/appearance")
         # #52: Keyboard reorder, persist the preference across reload, then reset.
         layout_rows = page.locator("#layout-sources > li")
         old_order = layout_rows.evaluate_all("(items) => items.map(item => item.dataset.layoutSource)")
@@ -652,6 +652,7 @@ def exercise(browser, base, name, viewport, artifacts):
         expect(layout_rows.first).to_have_attribute("data-layout-source", old_order[0])
         expect(page.locator("#layout-group-by")).to_have_value("none")
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), name
+        page.goto(base + "/admin/organization")
         group_name = "Browser Group " + name
         renamed = "Browser Renamed " + name
         page.locator("#manage-kind").select_option("collections")
@@ -707,11 +708,11 @@ def exercise(browser, base, name, viewport, artifacts):
         expect(page.get_by_role("textbox", name="Name of " + renamed)).to_have_count(0)
 
         # Mobile usability guard: horizontal viewport overflow breaks controls.
-        page.goto(base + "/admin/groupings")
+        page.goto(base + "/admin/organization")
         expect(page.locator("h1")).to_be_visible()
         page.goto(base + "/admin/settings")
         expect(page.locator("h1")).to_be_visible()
-        for path in ("/admin", "/admin/sources", "/admin/groupings", "/admin/settings", "/admin/updates"):
+        for path in ("/admin", "/admin/sources", "/admin/organization", "/admin/appearance", "/admin/settings", "/admin/updates"):
             page.goto(base + path)
             overflow = page.evaluate("""() => ({
                 scroll: document.documentElement.scrollWidth,
@@ -770,7 +771,7 @@ def exercise(browser, base, name, viewport, artifacts):
         page.go_back()
         # A cached admin document may briefly reappear via history, but
         # subsequent navigation must still enforce the revoked session.
-        page.goto(base + "/admin/groupings")
+        page.goto(base + "/admin/organization")
         expect(page).to_have_url(base + "/admin/login")
         assert not errors, f"{name} uncaught browser JavaScript errors: {errors}"
         print(f"PASS {name}: login, navigation, guide, filters, add/edit, selection, overflow, logout")

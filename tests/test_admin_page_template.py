@@ -62,8 +62,11 @@ def test_page_specific_scripts_and_navigation():
         assert marker in sources and marker not in settings
     for marker in ("storage-settings-script", "admin-password-script", "storage-form"):
         assert marker in settings and marker not in sources
-    groupings = render(admin_page="groupings", password_change_enabled=True)
+    groupings = render(admin_page="organization", password_change_enabled=True)
     assert "manage-kind" in groupings
+    appearance = render(admin_page="appearance", password_change_enabled=True)
+    assert 'href="/admin/appearance" aria-current="page"' in appearance
+    assert 'id="library-layout"' in appearance and 'id="manage-members"' not in appearance
     assert "storage-settings-script" not in groupings
     assert "admin-password-script" not in groupings
     assert "source-catalog-script" not in groupings
@@ -208,8 +211,11 @@ def test_source_editor_group_membership_controls():
 
 def test_standalone_groupings_page():
     groups = [{"kind":"tags","group_id":"winter","name":"Winter","source_ids":["fixture"]}]
-    page = render(admin_page="groupings", catalog=dict(sources=[],revision=1,groups=groups))
-    assert 'href="/admin/groupings" aria-current="page"' in page
+    page = render(admin_page="organization", catalog=dict(sources=[],revision=1,groups=groups))
+    assert 'href="/admin/sources"' in page
+    assert 'id="manage-members"' in page
+    assert 'id="library-layout"' not in page
+    assert 'href="/admin/groupings"' not in page
     for marker in ('id="manage-kind"', 'id="manage-search"', 'id="manage-create"', 'id="manage-list"'):
         assert marker in page
     assert 'Winter' in page and 'source assignments?' in page
