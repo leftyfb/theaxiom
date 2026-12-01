@@ -283,6 +283,74 @@ class CatalogStoreTests(unittest.TestCase):
         state = self.store.mutate("remove", "manual", {}, state["revision"])
         self.assertTrue(all("manual" not in g["source_ids"] for g in state["groups"]))
 
+    def test_group_custom_order_survives_membership_edits_and_restart(self):
+        state = self.store.get()
+        for sid in ("manual", "guide"):
+            state = self.store.mutate("add", sid, {"title": sid}, state["revision"])
+        for kind in ("categories", "collections", "tags"):
+            state = self.store.mutate_group("create", kind, "ordered", state["revision"], name="Ordered")
+            state = self.store.mutate_group("add-members", kind, "ordered", state["revision"],
+                                            source_ids=["manual", "wikipedia-en"])
+            state = self.store.mutate_group("reorder-members", kind, "ordered", state["revision"],
+                                            source_ids=["wikipedia-en", "manual"])
+            before = self.path.read_bytes()
+            for bad in (["manual"], ["wikipedia-en", "guide"], ["manual", "manual"]):
+                with self.assertRaises(catalog_store.CatalogError):
+                    self.store.mutate_group("reorder-members", kind, "ordered", state["revision"], source_ids=bad)
+                self.assertEqual(self.path.read_bytes(), before)
+            state = self.store.mutate_group("bulk-add", kind, "bulk", state["revision"],
+                                            source_ids=["guide"], group_ids=["ordered"])
+            group = next(g for g in state["groups"] if g["kind"] == kind and g["group_id"] == "ordered")
+            self.assertEqual(group["source_ids"], ["wikipedia-en", "manual", "guide"])
+            state = self.store.mutate_group("remove-members", kind, "ordered", state["revision"],
+                                            source_ids=["manual"])
+            group = next(g for g in state["groups"] if g["kind"] == kind and g["group_id"] == "ordered")
+            self.assertEqual(group["source_ids"], ["wikipedia-en", "guide"])
+        self.assertEqual(catalog_store.CatalogStore(self.path).get(), state)
+
+    def test_create_and_assign_is_atomic(self):
+        state = self.store.get()
+        before = self.path.read_bytes()
+        with self.assertRaises(catalog_store.CatalogError):
+            self.store.mutate_group("create-and-assign", "collections", "new", state["revision"],
+                                    name="New collection", source_ids=["unknown"])
+        self.assertEqual(self.path.read_bytes(), before)
+        state = self.store.mutate_group("create-and-assign", "collections", "new", state["revision"],
+                                        name="New collection", source_ids=["wikipedia-en"])
+        group = next(g for g in state["groups"] if g["kind"] == "collections" and g["group_id"] == "new")
+        self.assertEqual(group["source_ids"], ["wikipedia-en"])
+        self.assertIn("collections:new", state["added_at"])
+
+    def test_mixed_layout_validation_and_deletion_cleanup(self):
+        state = self.store.get()
+        state = self.store.mutate("add", "manual", {"title": "Manual"}, state["revision"])
+        state = self.store.mutate_group("create-and-assign", "collections", "food", state["revision"],
+                                        name="Food", source_ids=["manual"])
+        layout = {"source_order": ["manual", "wikipedia-en"], "group_by": "none",
+                  "homepage": {"mode": "collections", "modes": {
+                      "sources": {"sort": "date-added"},
+                      "collections": {"sort": "custom", "standalone": ["manual", "wikipedia-en"],
+                                      "order": ["group:food", "source:manual", "source:wikipedia-en"]}}}}
+        state = self.store.set_library_layout(state["revision"], layout)
+        self.assertEqual(catalog_store.CatalogStore(self.path).get()["library_layout"], layout)
+        self.assertIn("source:manual", state["added_at"])
+        self.assertIn("collections:food", state["added_at"])
+        before = self.path.read_bytes()
+        invalid = json.loads(json.dumps(layout))
+        invalid["homepage"]["modes"]["collections"]["order"].append("group:unknown")
+        with self.assertRaises(catalog_store.CatalogError):
+            self.store.set_library_layout(state["revision"], invalid)
+        self.assertEqual(self.path.read_bytes(), before)
+        state = self.store.mutate_group("delete", "collections", "food", state["revision"])
+        self.assertNotIn("collections:food", state["added_at"])
+        self.assertNotIn("group:food", state["library_layout"]["homepage"]["modes"]["collections"]["order"])
+        state = self.store.mutate("remove", "manual", {}, state["revision"])
+        self.assertNotIn("source:manual", state["added_at"])
+        self.assertEqual(state["library_layout"]["source_order"], ["wikipedia-en"])
+        config = state["library_layout"]["homepage"]["modes"]["collections"]
+        self.assertEqual(config["standalone"], ["wikipedia-en"])
+        self.assertEqual(config["order"], ["source:wikipedia-en"])
+
     def test_default_groups_seed_fresh_and_never_automatically_reseed_deleted_group(self):
         initial = self.store.get()
         state = initial

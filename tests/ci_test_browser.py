@@ -266,7 +266,7 @@ def exercise(browser, base, name, viewport, artifacts):
         isolated = browser.new_context(viewport=viewport)
         try:
             outsider = isolated.new_page()
-            for protected in ("/admin", "/admin/sources", "/admin/groupings", "/admin/settings", "/admin/updates"):
+            for protected in ("/admin", "/admin/sources", "/admin/organization", "/admin/appearance", "/admin/settings", "/admin/updates"):
                 outsider.goto(base + protected)
                 expect(outsider).to_have_url(base + "/admin/login")
             outsider.goto(base + "/")
@@ -597,6 +597,17 @@ def exercise(browser, base, name, viewport, artifacts):
         # an already-open card before interacting with its Remove button.
         if not card.evaluate("(element) => element.open"):
             card.locator("summary.source-header").click()
+        organization = card.locator('[data-source-membership="collections"]')
+        organization.locator("summary").click()
+        inline_name = "Inline collection " + name
+        organization.locator("[data-membership-name]").fill(inline_name)
+        with page.expect_navigation(wait_until="domcontentloaded"):
+            organization.get_by_role("button", name="Create and add").click()
+        chip = organization.get_by_role("button", name=re.compile(r"^Remove " + inline_name))
+        expect(chip).to_be_visible()
+        with page.expect_navigation(wait_until="domcontentloaded"):
+            chip.click()
+        expect(chip).to_have_count(0)
         expect(card.locator("[data-catalog-remove]")).to_be_hidden()
         more_actions = card.get_by_text("More actions", exact=True)
         menu_box = more_actions.bounding_box()
@@ -632,7 +643,7 @@ def exercise(browser, base, name, viewport, artifacts):
         expect(page.locator(".source-card[data-source-id='" + sid + "']")).to_have_count(0)
 
         # Closed #71: manage an ephemeral collection in its own namespace.
-        page.goto(base + "/admin/groupings")
+        page.goto(base + "/admin/appearance")
         # #52: Keyboard reorder, persist the preference across reload, then reset.
         layout_rows = page.locator("#layout-sources > li")
         old_order = layout_rows.evaluate_all("(items) => items.map(item => item.dataset.layoutSource)")
@@ -645,51 +656,77 @@ def exercise(browser, base, name, viewport, artifacts):
         page.locator("#layout-group-by").select_option("collections")
         with page.expect_navigation(wait_until="domcontentloaded"):
             page.get_by_role("button", name="Save library layout").click()
-        expect(layout_rows.first).to_have_attribute("data-layout-source", old_order[1])
         expect(page.locator("#layout-group-by")).to_have_value("collections")
+        page.locator("#layout-group-by").select_option("sources")
+        expect(layout_rows.first).to_have_attribute("data-layout-source", old_order[1])
         with page.expect_navigation(wait_until="domcontentloaded"):
-            page.get_by_role("button", name="Reset to default").click()
-        expect(layout_rows.first).to_have_attribute("data-layout-source", old_order[0])
-        expect(page.locator("#layout-group-by")).to_have_value("none")
+            page.get_by_role("button", name="Reset appearance to default").click()
+        expect(layout_rows.first).to_have_attribute("data-layout-source", old_order[1])
+        expect(page.locator("#layout-group-by")).to_have_value("sources")
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), name
+        page.goto(base + "/admin/organization")
         group_name = "Browser Group " + name
         renamed = "Browser Renamed " + name
-        page.locator("#manage-kind").select_option("collections")
+        page.get_by_role("tab", name="Collections").click()
+        page.once("dialog", lambda dialog: dialog.accept())
+        with page.expect_navigation(wait_until="domcontentloaded"):
+            page.get_by_role("button", name="Delete " + inline_name).click()
         page.locator("#manage-new").fill(group_name)
         create_group = page.locator("#manage-create")
         create_group.focus()
         expect(create_group).to_be_focused()
         with page.expect_navigation(wait_until="domcontentloaded"):
             page.keyboard.press("Enter")
-        page.locator("#manage-kind").select_option("collections")
+        page.get_by_role("tab", name="Collections").click()
+        page.get_by_role("button", name="Rename " + group_name).click()
         row_input = page.get_by_role("textbox", name="Name of " + group_name)
         expect(row_input).to_be_visible()
         row_input.fill(renamed)
-        row = row_input.locator("xpath=..").locator("xpath=..")
-        rename_group = row.get_by_role("button", name="Rename")
+        rename_group = page.get_by_role("button", name="Save", exact=True)
         rename_group.focus()
         expect(rename_group).to_be_focused()
         with page.expect_navigation(wait_until="domcontentloaded"):
             page.keyboard.press("Enter")
-        page.locator("#manage-kind").select_option("collections")
-        row_input = page.get_by_role("textbox", name="Name of " + renamed)
-        expect(row_input).to_have_value(renamed)
-        row = row_input.locator("xpath=..").locator("xpath=..")
-        delete_group = row.get_by_role("button", name="Delete")
+        page.get_by_role("tab", name="Collections").click()
+        expect(page.get_by_role("button", name="Manage members of " + renamed)).to_be_visible()
+        page.get_by_role("button", name="Manage members of " + renamed).click()
+        available = page.locator("#available-members .membership-row")
+        included = page.locator("#included-members .membership-row")
+        assert available.count() >= 2
+        first_id = available.nth(0).get_attribute("data-member-id")
+        second_id = available.nth(1).get_attribute("data-member-id")
+        available.nth(0).locator("input").check()
+        available.nth(1).locator("input").check()
+        with page.expect_navigation(wait_until="domcontentloaded"):
+            page.locator("#add-selected-members").click()
+        expect(included).to_have_count(2)
+        old_first = included.first.get_attribute("data-member-id")
+        old_second = included.nth(1).get_attribute("data-member-id")
+        assert {old_first, old_second} == {first_id, second_id}
+        with page.expect_navigation(wait_until="domcontentloaded"):
+            included.nth(1).get_by_role("button", name=re.compile(r"^Move .* up$")).click()
+        expect(included.first).to_have_attribute("data-member-id", old_second)
+        with page.expect_navigation(wait_until="domcontentloaded"):
+            included.first.get_by_role("button", name=re.compile(r"^Remove ")).click()
+        expect(included).to_have_count(1)
+        expect(included.first).to_have_attribute("data-member-id", old_first)
+        expect(page.locator('#available-members [data-member-id="' + old_second + '"]')).to_be_visible()
+        page.locator("#manage-members-close").click()
+        delete_group = page.get_by_role("button", name="Delete " + renamed)
         delete_group.focus()
         expect(delete_group).to_be_focused()
         page.once("dialog", lambda dialog: dialog.accept())
         with page.expect_navigation(wait_until="domcontentloaded"):
             page.keyboard.press("Enter")
-        page.locator("#manage-kind").select_option("collections")
-        expect(page.get_by_role("textbox", name="Name of " + renamed)).to_have_count(0)
+        page.get_by_role("tab", name="Collections").click()
+        expect(page.get_by_role("button", name="Manage members of " + renamed)).to_have_count(0)
 
         # Mobile usability guard: horizontal viewport overflow breaks controls.
-        page.goto(base + "/admin/groupings")
+        page.goto(base + "/admin/organization")
         expect(page.locator("h1")).to_be_visible()
         page.goto(base + "/admin/settings")
         expect(page.locator("h1")).to_be_visible()
-        for path in ("/admin", "/admin/sources", "/admin/groupings", "/admin/settings", "/admin/updates"):
+        for path in ("/admin", "/admin/sources", "/admin/organization", "/admin/appearance", "/admin/settings", "/admin/updates"):
             page.goto(base + path)
             overflow = page.evaluate("""() => ({
                 scroll: document.documentElement.scrollWidth,
@@ -748,7 +785,7 @@ def exercise(browser, base, name, viewport, artifacts):
         page.go_back()
         # A cached admin document may briefly reappear via history, but
         # subsequent navigation must still enforce the revoked session.
-        page.goto(base + "/admin/groupings")
+        page.goto(base + "/admin/organization")
         expect(page).to_have_url(base + "/admin/login")
         assert not errors, f"{name} uncaught browser JavaScript errors: {errors}"
         print(f"PASS {name}: login, navigation, guide, filters, add/edit, selection, overflow, logout")
@@ -1449,7 +1486,7 @@ def exercise_source_order(browser, viewport):
         def open_reorder_tools():
             expect(page.locator(".source-order-controls").first).to_be_hidden()
             page.get_by_label("More admin tools").click()
-            page.get_by_role("button", name="Reorder published sources").click()
+            page.get_by_role("button", name="Reorder sources").click()
 
         open_reorder_tools()
         cards.first.locator("summary.source-header").click()
@@ -1459,7 +1496,10 @@ def exercise_source_order(browser, viewport):
         expect(page.locator("#source-order-feedback")).to_have_text("Source order saved.")
         expect(cards.first).to_have_attribute("data-source-id", "second")
         expect(cards.nth(1)).to_have_attribute("open", "")
-        expect(page.get_by_role("button", name="Move Zulu up")).to_be_focused()
+        # Unpublished sources are reorderable too, so Zulu is not at the
+        # bottom yet. Retain focus on the enabled direction for repeat moves.
+        expect(page.get_by_role("button", name="Move Zulu down")).to_be_enabled()
+        expect(page.get_by_role("button", name="Move Zulu down")).to_be_focused()
         page.reload()
         expect(cards.first).to_have_attribute("data-source-id", "second")
         open_reorder_tools()
@@ -1479,6 +1519,19 @@ def exercise_source_order(browser, viewport):
                         destination["y"] + destination["height"] / 2, steps=5)
         page.mouse.up()
         expect(cards.first).to_have_attribute("data-source-id", "first")
+        # Unpublished sources are now reorderable and retain their position across reload.
+        unpublished = page.get_by_role("button", name="Move Archive up")
+        unpublished.click()
+        expect(cards.nth(1)).to_have_attribute("data-source-id", "third")
+        page.reload()
+        expect(cards.nth(1)).to_have_attribute("data-source-id", "third")
+        open_reorder_tools()
+        unpublished = page.get_by_role("button", name="Move Archive up")
+        unpublished.focus()
+        page.keyboard.press("Enter")
+        expect(cards.first).to_have_attribute("data-source-id", "third")
+        expect(unpublished).to_be_disabled()
+        expect(page.get_by_role("button", name="Move Archive down")).to_be_focused()
     finally:
         page.close()
 
@@ -1507,7 +1560,7 @@ def exercise_compact_sources(browser, viewport):
         assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
 
         toolbar.get_by_text("Sources ▾").click()
-        expect(toolbar.get_by_role("link", name="Groupings")).to_be_visible()
+        expect(toolbar.get_by_role("link", name="Appearance")).to_be_visible()
         expect(toolbar.get_by_role("link", name="Settings")).to_be_visible()
         expect(toolbar.get_by_role("link", name="Back to library")).to_be_visible()
         toolbar.get_by_text("Sources ▾").click()
@@ -1576,7 +1629,7 @@ def exercise_admin_navigation(browser, viewport):
         page.goto("http://fixture.local/admin/sources")
         toolbar = page.get_by_role("navigation", name="Administration tools")
         for current, next_page in (("Sources", "Updates"), ("Updates", "Settings"),
-                                   ("Settings", "Groupings"), ("Groupings", "Sources")):
+                                   ("Settings", "Appearance"), ("Appearance", "Sources")):
             expect(toolbar).to_be_visible()
             expect(page.locator(".site-header")).to_be_hidden()
             expect(page.locator(".admin-nav")).to_be_hidden()

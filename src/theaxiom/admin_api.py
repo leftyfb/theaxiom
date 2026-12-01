@@ -65,6 +65,7 @@ kiwix_update_discovery = importlib.import_module(f"{__package__}.kiwix_update_di
 kiwix_update_scheduler = importlib.import_module(f"{__package__ or 'theaxiom'}.kiwix_update_scheduler")
 update_schedule = importlib.import_module(f"{__package__ or 'theaxiom'}.update_schedule")
 library_search = importlib.import_module(f"{__package__}.search" if __package__ else "theaxiom.search")
+library_layout = importlib.import_module(f"{__package__ or 'theaxiom'}.library_layout")
 library_selection = importlib.import_module(f"{__package__}.library_selection" if __package__ else "theaxiom.library_selection")
 local_transfer = importlib.import_module(f"{__package__}.local_transfer" if __package__ else "theaxiom.local_transfer")
 upstream_catalog = importlib.import_module(f"{__package__}.upstream_catalog" if __package__ else "theaxiom.upstream_catalog")
@@ -1344,7 +1345,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         # credentials that cannot be cleared by the application's Sign out.
         # Preserve Basic for explicit nonbrowser clients and deploy probes.
         browser_admin_navigation = (not post and self.path.rstrip("/") in {
-            "/admin", "/admin/sources", "/admin/settings", "/admin/groupings", "/admin/updates", "/admin/activity"
+            "/admin", "/admin/sources", "/admin/settings", "/admin/groupings", "/admin/organization", "/admin/appearance", "/admin/updates", "/admin/activity"
         } and "text/html" in self.headers.get("Accept", "").lower())
         # Browser background fetches may omit Sec-Fetch-Mode (notably older
         # clients and some proxied requests). Other browser-only headers must
@@ -1371,7 +1372,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 self._session_csrf, self._session_token = csrf, token
         if not login and not basic and self._session_csrf is None:
             if not post and self.path.rstrip("/") in {
-                    "/admin", "/admin/sources", "/admin/settings", "/admin/groupings", "/admin/updates", "/admin/activity"}:
+                    "/admin", "/admin/sources", "/admin/settings", "/admin/groupings", "/admin/organization", "/admin/appearance", "/admin/updates", "/admin/activity"}:
                 # Real browser navigation advertises HTML; render the branded
                 # login. Legacy curl/API probes still receive their expected
                 # 401 Basic challenge, preserving fixed deploy preflight checks.
@@ -1619,15 +1620,29 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 return
             environment = Environment(loader=FileSystemLoader(ADMIN_TEMPLATE_DIR), autoescape=True)
             sections = []
+            homepage_tiles = None
             if not search_page:
+                ordered = sorted(sources, key=lambda source: source.get("homepage_rank", 0))
+                if len(selected) == 1:
+                    kind, gid = next(iter(selected.items()))
+                    plural = "categories" if kind == "category" else kind + "s"
+                    group = next((g for g in groups if g["kind"] == plural and g["group_id"] == gid), None)
+                    if group:
+                        ranks = {sid: index for index, sid in enumerate(group["source_ids"])}
+                        ordered.sort(key=lambda source: ranks.get(source["source_id"], len(ranks)))
+                elif not selected and not error:
+                    try:
+                        homepage_tiles = library_layout.tiles(SOURCE_CATALOG.get(initialize=False), sources, groups)
+                    except (catalog_store.CatalogError, OSError):
+                        pass
                 sections = self._library_sections(
-                    sorted(sources, key=lambda source: source.get("homepage_rank", 0)),
-                    lambda source: source.get("homepage_section") if not selected else None,
+                    ordered,
+                    lambda source: None,
                     any(source.get("preserve_source_order") for source in sources),
                 )
             body = environment.get_template("search.html.j2" if search_page else "library.html.j2").render(
                 sources=sources, groups=results, filter_groups=groups, selected=selected,
-                query=query, error=error, sections=sections, search_source=search_source,
+                query=query, error=error, sections=sections, homepage_tiles=homepage_tiles, search_source=search_source,
                 progressive=search_mode == "progressive").encode("utf-8")
             self.send_response(code)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -1713,8 +1728,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                             | {item["source_id"]: state for item, state in self._zim_publications()})
         elif self.path.rstrip("/") == "/health":
             self._send_json(200, health_response())
-        elif self.path.rstrip("/") in {"/admin", "/admin/sources", "/admin/settings", "/admin/groupings", "/admin/updates", "/admin/activity"}:
-            page = {"/admin/settings": "settings", "/admin/groupings": "groupings", "/admin/updates": "updates", "/admin/activity": "activity"}.get(self.path.rstrip("/"), "sources")
+        elif self.path.rstrip("/") in {"/admin", "/admin/sources", "/admin/settings", "/admin/groupings", "/admin/organization", "/admin/appearance", "/admin/updates", "/admin/activity"}:
+            page = {"/admin/settings": "settings", "/admin/groupings": "organization", "/admin/organization": "organization", "/admin/appearance": "appearance", "/admin/updates": "updates", "/admin/activity": "activity"}.get(self.path.rstrip("/"), "sources")
             self._send_admin_page(page)
         elif self.path.rstrip("/") == "/api/acquisitions":
             self._send_json(200, self._snapshot())
@@ -2062,17 +2077,6 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             sections[None] = sections.pop(None)
         return list(sections.items())
 
-    @staticmethod
-    def _library_memberships(catalog):
-        kind = catalog.get("library_layout", {}).get("group_by")
-        memberships = {}
-        for group in sorted(catalog.get("groups", []),
-                            key=lambda item: (item["name"].casefold(), item["group_id"])):
-            if group["kind"] == kind:
-                for sid in group["source_ids"]:
-                    memberships.setdefault(sid, (group["group_id"], group["name"]))
-        return memberships
-
     def _library_order(self, catalog, published_ids=None):
         layout = catalog.get("library_layout", {})
         order = list(dict.fromkeys([
@@ -2081,14 +2085,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
               if self._pdf_record(record) or self._epub_record(record)),
             *(record["source_id"] for record in catalog["sources"] if self._archive_record(record)),
             *(record["source_id"] for record in catalog["sources"] if record["configuration"].get("format") == "kolibri"),
+            *(record["source_id"] for record in catalog["sources"]),
         ]))
-        if published_ids is not None and not layout.get("preserve_source_order"):
-            memberships = self._library_memberships(catalog)
-            if memberships:
-                sections = self._library_sections(
-                    (sid for sid in order if sid in published_ids), memberships.get, False)
-                return [sid for _, members in sections for sid in members] + [
-                    sid for sid in order if sid not in published_ids]
         return order
 
     def _public_library(self):
@@ -2160,12 +2158,10 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                             key=lambda group: (group["name"].casefold(), group["group_id"]))
             layout = catalog.get("library_layout", {})
             order = {sid: position for position, sid in enumerate(self._library_order(catalog))}
-            sections = self._library_memberships(catalog)
             for source in sources:
                 sid = source["source_id"]
                 source["memberships"] = [group["name"] for group in groups if sid in group["source_ids"]]
                 source["homepage_rank"] = order.get(sid, len(order))
-                source["homepage_section"] = sections.get(sid)
                 source["preserve_source_order"] = layout.get("preserve_source_order", False)
             return sources, groups
 
@@ -2628,13 +2624,13 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         template = _admin_template_environment(ADMIN_TEMPLATE_DIR).get_template("admin-page.html.j2")
         timings["template_load"] = time.perf_counter() - started
         try:
-            catalog_snapshot = SOURCE_CATALOG.get() if page in {"sources", "groupings", "updates"} else {"revision": None, "sources": []}
+            catalog_snapshot = SOURCE_CATALOG.get() if page in {"sources", "organization", "appearance", "updates"} else {"revision": None, "sources": []}
         except (catalog_store.CatalogError, OSError):
             self._send_json(503, {"error": "source catalog unavailable; stored data was not replaced"})
             return
         timings["catalog"] = time.perf_counter() - started - timings["template_load"]
-        rendered_catalog = (self._source_profiles(catalog_snapshot, timings=timings) if page in {"sources", "updates"}
-                            else catalog_snapshot if page == "groupings" else None)
+        rendered_catalog = (self._source_profiles(catalog_snapshot, timings=timings) if page in {"sources", "updates", "appearance"}
+                            else catalog_snapshot if page == "organization" else None)
         rendering = time.perf_counter()
         body = template.render(
             admin_page=page,
@@ -3287,9 +3283,11 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                         if layout.get("group_by", "none") != "none" and not layout.get("preserve_source_order"):
                             sources, _ = self._public_library()
                             published_ids = {source["source_id"] for source in sources}
-                        order = [sid for sid in self._library_order(catalog, published_ids) if sid != source_id]
-                        order.append(source_id)
+                        order = self._library_order(catalog, published_ids)
+                        if source_id not in layout.get("source_order", []):
+                            order = [sid for sid in order if sid != source_id] + [source_id]
                         catalog = SOURCE_CATALOG.set_library_layout(catalog["revision"], {
+                            **layout,
                             "source_order": order,
                             "group_by": layout.get("group_by", "none"),
                             "preserve_source_order": True,
