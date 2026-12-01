@@ -16,7 +16,7 @@ from threading import Event, Lock, Thread
 from hashlib import sha256
 
 from . import (catalog_store, document_replacement, document_update_discovery, kiwix_update_discovery, kolibri_admin,
-               storage_settings, update_check_store, update_diagnostics,
+               storage_settings, structured_update_discovery, update_check_store, update_diagnostics,
                update_discovery_config as discovery, update_schedule, zim_jobs)
 
 LOGGER = logging.getLogger(__name__)
@@ -48,6 +48,13 @@ def _check_source(record, *, manual=False, unattended=None):
             options = {"expected_identity": unattended["installed"]} if unattended else {}
             outcome = kiwix_update_discovery.refresh_checked_source(
                 sid, force=manual or bool(unattended), installed_only=True, **options)
+        elif config["format"] in {"csv", "json"}:
+            if unattended:
+                current = zim_jobs.read(sid)
+                if (not current or kiwix_update_discovery.installed_identity_from_job(
+                        current, current.get("artifact") or {}) != unattended["installed"]):
+                    return None
+            outcome = structured_update_discovery.check_installed_structured(record, installed_only=True)
         else:
             if unattended and document_replacement.installed(record) != unattended["installed"]:
                 return None
@@ -75,7 +82,7 @@ def check_records(records, *, manual=False):
             continue
         sid, config = record.get("source_id"), record.get("configuration")
         if (isinstance(sid, str) and isinstance(config, dict)
-                and config.get("format") in {"zim", "pdf", "epub", "pmtiles", "kolibri"}):
+                and config.get("format") in {"zim", "pdf", "epub", "pmtiles", "kolibri", "csv", "json"}):
             selected = discovery.settings(config)
             if selected["periodic"] or (manual and selected["method"] != "manual"):
                 eligible[sid] = record
