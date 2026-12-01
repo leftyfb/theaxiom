@@ -1239,7 +1239,7 @@ def test_existing_source_placeholders_are_configured_without_downloads(app, monk
     placeholders = {entry["source_id"]: entry for entry in source_catalog.planned_sources()}
     for index, record in enumerate(state["sources"]):
         sid = record["source_id"]
-        if sid in {"epa-water", "cdc"}:
+        if sid in {"epa-water", "cdc", "red-cross"}:
             state["sources"][index] = store._seed_record(placeholders[sid])
     state["sources"].append(store._record("operator-source", {"title": "Operator entry"}))
     store.path.write_text(json.dumps(state))
