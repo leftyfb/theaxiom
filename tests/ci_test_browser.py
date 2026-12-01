@@ -1496,7 +1496,10 @@ def exercise_source_order(browser, viewport):
         expect(page.locator("#source-order-feedback")).to_have_text("Source order saved.")
         expect(cards.first).to_have_attribute("data-source-id", "second")
         expect(cards.nth(1)).to_have_attribute("open", "")
-        expect(page.get_by_role("button", name="Move Zulu up")).to_be_focused()
+        # Unpublished sources are reorderable too, so Zulu is not at the
+        # bottom yet. Retain focus on the enabled direction for repeat moves.
+        expect(page.get_by_role("button", name="Move Zulu down")).to_be_enabled()
+        expect(page.get_by_role("button", name="Move Zulu down")).to_be_focused()
         page.reload()
         expect(cards.first).to_have_attribute("data-source-id", "second")
         open_reorder_tools()
@@ -1522,6 +1525,13 @@ def exercise_source_order(browser, viewport):
         expect(cards.nth(1)).to_have_attribute("data-source-id", "third")
         page.reload()
         expect(cards.nth(1)).to_have_attribute("data-source-id", "third")
+        open_reorder_tools()
+        unpublished = page.get_by_role("button", name="Move Archive up")
+        unpublished.focus()
+        page.keyboard.press("Enter")
+        expect(cards.first).to_have_attribute("data-source-id", "third")
+        expect(unpublished).to_be_disabled()
+        expect(page.get_by_role("button", name="Move Archive down")).to_be_focused()
     finally:
         page.close()
 
