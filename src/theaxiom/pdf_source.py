@@ -22,8 +22,9 @@ ROUTE = re.compile(ROUTE_PREFIX + r"([a-z0-9-]{1,63})(/document\.pdf)?\Z")
 
 
 def valid_source_url(url):
-    # Deliberately require a plain HTTPS document URL (no credentials, query,
-    # fragments, encoded path components, port overrides, or address literals).
+    # Require a plain HTTPS document URL. Allow only encoded spaces and commas
+    # in path segments for publisher filenames; reject encoded separators, dots,
+    # percent signs, controls, credentials, query, fragments and port overrides.
     try:
         origin = urlsplit(url)
         host = origin.hostname or ""
@@ -33,7 +34,7 @@ def valid_source_url(url):
             and len(labels) >= 2 and re.fullmatch(r"[a-z]{2,63}", labels[-1])
             and labels[-1] not in {"local", "localhost", "internal", "onion", "test", "invalid", "example"}
             and all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in labels)
-            and re.fullmatch(r"(?:/[A-Za-z0-9._~-]+)+", origin.path)
+            and re.fullmatch(r"(?:/(?:[A-Za-z0-9._~-]|%20|%2[Cc])+)+", origin.path)
             and not any(segment in {".", ".."} for segment in origin.path.split("/"))
             and url == "https://" + origin.netloc + origin.path
         )
