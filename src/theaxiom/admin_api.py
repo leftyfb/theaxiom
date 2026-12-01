@@ -2980,6 +2980,9 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                     with update_diagnostics.attempt(sid, discovery, trigger="manual") as diagnostic:
                         if record["configuration"]["format"] in {"zim", "pmtiles"}:
                             result = kiwix_update_discovery.refresh_checked_source(sid)
+                        elif record["configuration"]["format"] in {"csv", "json"}:
+                            from . import structured_update_discovery
+                            result = structured_update_discovery.check_installed_structured(record)
                         else:
                             result = document_update_discovery.check_installed_document(record)
                         diagnostic.update(result)
