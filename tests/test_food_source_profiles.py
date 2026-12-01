@@ -27,7 +27,8 @@ def test_independent_opt_in_profiles_and_artwork(tmp_path):
         config = row["configuration"]
         assert row["profile"]["icon_png"] == declared[sid]["icon_png"]
         assert config["format"] == "csv"
-        assert config["update_policy"] == "disabled"
+        assert config["update_policy"] == ("notify" if sid == IDS[0] else "disabled")
+        assert config["update_method"] == ("head" if sid == IDS[0] else "manual")
         assert config["source_url"].startswith("https://")
         assert not config.get("sha256") and not config.get("expected_size_bytes")
         assert structured_source.indexed_projection(config)
