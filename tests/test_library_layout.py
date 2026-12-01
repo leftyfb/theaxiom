@@ -38,9 +38,11 @@ def test_mixed_homepage_order_and_publication_gate():
     assert [entry["name"] for entry in library_layout.tiles(catalog, sources, groups)] == ["Food", "Alpha", "Zulu"]
 
 
-def test_source_mode_uses_global_custom_order_and_legacy_layout_unchanged():
+def test_source_mode_uses_global_custom_order_and_existing_layout_defaults():
     catalog, sources, groups = fixture()
     catalog["library_layout"]["homepage"]["mode"] = "sources"
     assert [entry["name"] for entry in library_layout.tiles(catalog, sources, groups)] == ["Zulu", "Alpha"]
     catalog["library_layout"].pop("homepage")
-    assert library_layout.tiles(catalog, sources, groups) is None
+    assert [entry["name"] for entry in library_layout.tiles(catalog, sources, groups)] == ["Zulu", "Alpha"]
+    catalog["library_layout"]["group_by"] = "collections"
+    assert [entry["name"] for entry in library_layout.tiles(catalog, sources, groups)] == ["Food", "Zulu"]

@@ -7,13 +7,20 @@ _MIN_DATE = datetime.min.replace(tzinfo=timezone.utc)
 
 
 def tiles(catalog, sources, groups):
-    """Return None for legacy layouts; otherwise ordered, publication-gated tiles."""
+    """Return ordered, publication-gated tiles without rewriting existing settings."""
     layout = catalog.get("library_layout", {})
     homepage = layout.get("homepage")
     if homepage is None:
-        return None
-    mode = homepage["mode"]
-    config = homepage["modes"].get(mode, {})
+        mode = layout.get("group_by", "none")
+        if mode == "none":
+            mode = "sources"
+        assigned = {sid for group in catalog.get("groups", []) if group["kind"] == mode
+                    for sid in group["source_ids"]}
+        config = {"sort": "custom", "standalone": [source["source_id"] for source in sources
+                                                  if source["source_id"] not in assigned]}
+    else:
+        mode = homepage["mode"]
+        config = homepage["modes"].get(mode, {})
     sort = config.get("sort", "custom")
     sources_by_id = {source["source_id"]: source for source in sources}
     source_rank = {sid: index for index, sid in enumerate(layout.get("source_order", []))}
@@ -50,6 +57,6 @@ def tiles(catalog, sources, groups):
         return sorted(sorted(entries, key=alphabetical), key=added, reverse=True)
     if mode == "sources":
         return sorted(entries, key=lambda entry: (source_rank.get(entry["source_id"], len(source_rank)),
-                       entry["insertion"], entry["tile_key"]))
+                       entry.get("homepage_rank", entry["insertion"]), entry["tile_key"]))
     rank = {key: index for index, key in enumerate(config.get("order", []))}
     return sorted(entries, key=lambda entry: (rank.get(entry["tile_key"], len(rank)), alphabetical(entry)))

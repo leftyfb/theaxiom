@@ -321,6 +321,36 @@ class CatalogStoreTests(unittest.TestCase):
         self.assertEqual(group["source_ids"], ["wikipedia-en"])
         self.assertIn("collections:new", state["added_at"])
 
+    def test_mixed_layout_validation_and_deletion_cleanup(self):
+        state = self.store.get()
+        state = self.store.mutate("add", "manual", {"title": "Manual"}, state["revision"])
+        state = self.store.mutate_group("create-and-assign", "collections", "food", state["revision"],
+                                        name="Food", source_ids=["manual"])
+        layout = {"source_order": ["manual", "wikipedia-en"], "group_by": "none",
+                  "homepage": {"mode": "collections", "modes": {
+                      "sources": {"sort": "date-added"},
+                      "collections": {"sort": "custom", "standalone": ["manual", "wikipedia-en"],
+                                      "order": ["group:food", "source:manual", "source:wikipedia-en"]}}}}
+        state = self.store.set_library_layout(state["revision"], layout)
+        self.assertEqual(catalog_store.CatalogStore(self.path).get()["library_layout"], layout)
+        self.assertIn("source:manual", state["added_at"])
+        self.assertIn("collections:food", state["added_at"])
+        before = self.path.read_bytes()
+        invalid = json.loads(json.dumps(layout))
+        invalid["homepage"]["modes"]["collections"]["order"].append("group:unknown")
+        with self.assertRaises(catalog_store.CatalogError):
+            self.store.set_library_layout(state["revision"], invalid)
+        self.assertEqual(self.path.read_bytes(), before)
+        state = self.store.mutate_group("delete", "collections", "food", state["revision"])
+        self.assertNotIn("collections:food", state["added_at"])
+        self.assertNotIn("group:food", state["library_layout"]["homepage"]["modes"]["collections"]["order"])
+        state = self.store.mutate("remove", "manual", {}, state["revision"])
+        self.assertNotIn("source:manual", state["added_at"])
+        self.assertEqual(state["library_layout"]["source_order"], ["wikipedia-en"])
+        config = state["library_layout"]["homepage"]["modes"]["collections"]
+        self.assertEqual(config["standalone"], ["wikipedia-en"])
+        self.assertEqual(config["order"], ["source:wikipedia-en"])
+
     def test_default_groups_seed_fresh_and_never_automatically_reseed_deleted_group(self):
         initial = self.store.get()
         state = initial

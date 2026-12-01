@@ -597,6 +597,17 @@ def exercise(browser, base, name, viewport, artifacts):
         # an already-open card before interacting with its Remove button.
         if not card.evaluate("(element) => element.open"):
             card.locator("summary.source-header").click()
+        organization = card.locator('[data-source-membership="collections"]')
+        organization.locator("summary").click()
+        inline_name = "Inline collection " + name
+        organization.locator("[data-membership-name]").fill(inline_name)
+        with page.expect_navigation(wait_until="domcontentloaded"):
+            organization.get_by_role("button", name="Create and add").click()
+        chip = organization.get_by_role("button", name=re.compile(r"^Remove " + inline_name))
+        expect(chip).to_be_visible()
+        with page.expect_navigation(wait_until="domcontentloaded"):
+            chip.click()
+        expect(chip).to_have_count(0)
         expect(card.locator("[data-catalog-remove]")).to_be_hidden()
         more_actions = card.get_by_text("More actions", exact=True)
         menu_box = more_actions.bounding_box()
@@ -657,6 +668,9 @@ def exercise(browser, base, name, viewport, artifacts):
         group_name = "Browser Group " + name
         renamed = "Browser Renamed " + name
         page.get_by_role("tab", name="Collections").click()
+        page.once("dialog", lambda dialog: dialog.accept())
+        with page.expect_navigation(wait_until="domcontentloaded"):
+            page.get_by_role("button", name="Delete " + inline_name).click()
         page.locator("#manage-new").fill(group_name)
         create_group = page.locator("#manage-create")
         create_group.focus()

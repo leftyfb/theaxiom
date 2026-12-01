@@ -1637,7 +1637,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                         pass
                 sections = self._library_sections(
                     ordered,
-                    lambda source: source.get("homepage_section") if not selected else None,
+                    lambda source: None,
                     any(source.get("preserve_source_order") for source in sources),
                 )
             body = environment.get_template("search.html.j2" if search_page else "library.html.j2").render(
@@ -2077,17 +2077,6 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             sections[None] = sections.pop(None)
         return list(sections.items())
 
-    @staticmethod
-    def _library_memberships(catalog):
-        kind = catalog.get("library_layout", {}).get("group_by")
-        memberships = {}
-        for group in sorted(catalog.get("groups", []),
-                            key=lambda item: (item["name"].casefold(), item["group_id"])):
-            if group["kind"] == kind:
-                for sid in group["source_ids"]:
-                    memberships.setdefault(sid, (group["group_id"], group["name"]))
-        return memberships
-
     def _library_order(self, catalog, published_ids=None):
         layout = catalog.get("library_layout", {})
         order = list(dict.fromkeys([
@@ -2098,13 +2087,6 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             *(record["source_id"] for record in catalog["sources"] if record["configuration"].get("format") == "kolibri"),
             *(record["source_id"] for record in catalog["sources"]),
         ]))
-        if published_ids is not None and not layout.get("preserve_source_order"):
-            memberships = self._library_memberships(catalog)
-            if memberships:
-                sections = self._library_sections(
-                    (sid for sid in order if sid in published_ids), memberships.get, False)
-                return [sid for _, members in sections for sid in members] + [
-                    sid for sid in order if sid not in published_ids]
         return order
 
     def _public_library(self):
@@ -2176,12 +2158,10 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                             key=lambda group: (group["name"].casefold(), group["group_id"]))
             layout = catalog.get("library_layout", {})
             order = {sid: position for position, sid in enumerate(self._library_order(catalog))}
-            sections = self._library_memberships(catalog)
             for source in sources:
                 sid = source["source_id"]
                 source["memberships"] = [group["name"] for group in groups if sid in group["source_ids"]]
                 source["homepage_rank"] = order.get(sid, len(order))
-                source["homepage_section"] = sections.get(sid)
                 source["preserve_source_order"] = layout.get("preserve_source_order", False)
             return sources, groups
 
