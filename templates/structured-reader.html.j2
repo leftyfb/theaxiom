@@ -33,7 +33,7 @@ th,td{padding:.65rem;vertical-align:top;border-bottom:1px solid var(--border);mi
 <form action="{{ path }}" method="get" role="search"><label for="q">Search records</label><input id="q" name="q" value="{{ query }}" maxlength="160" placeholder="Search displayed fields"><input type="hidden" name="view" value="{{ view }}"><button type="submit">Search</button></form>
 <nav aria-label="View options"><a class="control{% if view == 'cards' %} selected{% endif %}" {% if view == 'cards' %}aria-current="true"{% endif %} href="{{ cards_url }}">Cards</a><a class="control{% if view == 'table' %} selected{% endif %}" {% if view == 'table' %}aria-current="true"{% endif %} href="{{ table_url }}">Table</a></nav>
 </div>
-<p class="muted" role="status">{{ total }} matching record{% if total != 1 %}s{% endif %}{% if entries %} · Page {{ page }}{% endif %}</p>
+<p class="muted" role="status">{% if total is none %}{{ entries|length }} records on this page{% else %}{{ total }} matching record{% if total != 1 %}s{% endif %}{% endif %}{% if entries %} · Page {{ page }}{% endif %}</p>
 {% endif %}
 {% if not entries %}<p>No records on this page. <a href="{{ path }}">Show all records</a>.</p>
 {% elif view == 'table' %}
@@ -41,6 +41,7 @@ th,td{padding:.65rem;vertical-align:top;border-bottom:1px solid var(--border);mi
 {% else %}
 <div class="records">{% for entry in entries %}<article class="record"><h2>{% if detail %}{{ entry.title }}{% else %}<a href="{{ entry.href }}">{{ entry.title }}</a>{% endif %}</h2><dl>{% for column in columns %}<dt>{{ column }}</dt><dd>{{ entry.cells[loop.index0] or '—' }}</dd>{% endfor %}</dl></article>{% endfor %}</div>
 {% endif %}
+{% if detail %}{% for group in related %}<section><h2>{{ group.name }}</h2><div class="table-shell"><table><thead><tr>{% for column in group.columns %}<th scope="col">{{ column }}</th>{% endfor %}</tr></thead><tbody>{% for row in group.rows %}<tr>{% for cell in row %}<td>{{ cell or '—' }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>{% if group.more %}<p class="muted">Additional related records are available in the dataset.</p>{% endif %}</section>{% endfor %}{% endif %}
 {% if previous or following %}<nav class="pager" aria-label="Record pages">{% if previous %}<a class="control" href="{{ previous }}">← Previous</a>{% endif %}<span>Page {{ page }}</span>{% if following %}<a class="control" href="{{ following }}">Next →</a>{% endif %}</nav>{% endif %}
 <footer class="muted">Source rights: {{ license }}. Search covers displayed fields. Content is presented as publisher-supplied text; verify important information against current authoritative sources.</footer>
 </main></body></html>
