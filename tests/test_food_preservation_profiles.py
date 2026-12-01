@@ -86,11 +86,13 @@ def test_offline_preservation_result_and_publication_gate(pdf_app, disk, monkeyp
     monkeypatch.setattr(document_search, "schedule", lambda *_: None)
     catalog = request("/api/sources")
     record = source(catalog, sid)
-    assert record["adapter"] == "pdf" and record["configuration_valid"]
+    assert record["adapter"] == "pdf" and record["pdf_download"]
+    assert not record["configuration_valid"] and not record["installed_verified"]
     title = record["profile"]["title"]
     catalog = mutate(request, catalog, "edit", {
         "expected_size_bytes": str(len(raw)), "sha256": hashlib.sha256(raw).hexdigest()},
         sid=sid)
+    assert source(catalog, sid)["configuration_valid"]
     inbox, _ = disk
     local = inbox.with_name(sid + ".pdf")
     local.write_bytes(raw)
