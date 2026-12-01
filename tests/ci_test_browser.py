@@ -674,6 +674,28 @@ def exercise(browser, base, name, viewport, artifacts):
         page.locator("#manage-kind").select_option("collections")
         row_input = page.get_by_role("textbox", name="Name of " + renamed)
         expect(row_input).to_have_value(renamed)
+        page.get_by_role("button", name="Manage members of " + renamed).click()
+        available = page.locator("#available-members .membership-row")
+        included = page.locator("#included-members .membership-row")
+        assert available.count() >= 2
+        first_id = available.nth(0).get_attribute("data-member-id")
+        second_id = available.nth(1).get_attribute("data-member-id")
+        available.nth(0).locator("input").check()
+        available.nth(1).locator("input").check()
+        with page.expect_navigation(wait_until="domcontentloaded"):
+            page.locator("#add-selected-members").click()
+        expect(included).to_have_count(2)
+        old_first = included.first.get_attribute("data-member-id")
+        old_second = included.nth(1).get_attribute("data-member-id")
+        assert {old_first, old_second} == {first_id, second_id}
+        with page.expect_navigation(wait_until="domcontentloaded"):
+            included.nth(1).get_by_role("button", name=re.compile(r"^Move .* up$")).click()
+        expect(included.first).to_have_attribute("data-member-id", old_second)
+        with page.expect_navigation(wait_until="domcontentloaded"):
+            included.first.get_by_role("button", name=re.compile(r"^Remove ")).click()
+        expect(included).to_have_count(1)
+        expect(included.first).to_have_attribute("data-member-id", old_first)
+        expect(page.locator('#available-members [data-member-id="' + old_second + '"]')).to_be_visible()
         row = row_input.locator("xpath=..").locator("xpath=..")
         delete_group = row.get_by_role("button", name="Delete")
         delete_group.focus()
