@@ -1,6 +1,8 @@
 """Streaming ZIM installation primitive; no HTTP routes or publication side effects."""
 from contextlib import nullcontext
 import hashlib
+import csv
+import zipfile
 import os
 import re
 import struct
@@ -13,8 +15,10 @@ from . import structured_source
 
 ARCHIVE_FORMATS = {"zim", "pmtiles"} | structured_source.FORMATS
 
-def byte_limit(kind):
-    return structured_source.MAX_BYTES if kind in structured_source.FORMATS else MAX_BYTES
+def byte_limit(kind, config=None):
+    if kind in structured_source.FORMATS:
+        return structured_source.byte_limit(config) if config is not None else structured_source.MAX_BYTES
+    return MAX_BYTES
 
 def minimum_bytes(kind):
     return 1 if kind in structured_source.FORMATS else 96
@@ -31,7 +35,7 @@ def candidate(config):
     digest = config.get("sha256", "")
     if config.get("format") not in ARCHIVE_FORMATS or not pdf_source.valid_source_url(url):
         raise ValueError("ZIM download requires a direct plain HTTPS URL")
-    if size and (not re.fullmatch(r"[1-9][0-9]{0,19}", size) or int(size) > byte_limit(config["format"])):
+    if size and (not re.fullmatch(r"[1-9][0-9]{0,19}", size) or int(size) > byte_limit(config["format"], config)):
         raise ValueError("Expected ZIM size exceeds supported limits")
     if digest and not re.fullmatch(r"[a-fA-F0-9]{64}", digest):
         raise ValueError("Invalid expected ZIM SHA-256")
@@ -72,6 +76,24 @@ def check_header(header, size):
         raise ValueError("Invalid ZIM header or index bounds")
 
 
+def prepare_structured(stream, configuration, library, source_id, digest, *,
+                       available, check_mount, stopped=lambda: False, progress=lambda *_: None):
+    from . import structured_index, structured_index_store
+    import sqlite3
+    projection = structured_source.indexed_projection(configuration)
+    if projection is None:
+        structured_source.parse(stream, configuration)
+        return
+    try:
+        structured_index_store.prepare(
+            stream, library, pdf_source._mount_id(library), source_id, digest, projection,
+            available=available, check_mount=check_mount, stopped=stopped, progress=progress)
+    except structured_index.Cancelled as exc:
+        raise TransferStopped() from exc
+    except (sqlite3.Error, EOFError, UnicodeError, csv.Error, zipfile.BadZipFile) as exc:
+        raise ValueError("Unable to prepare structured data index") from exc
+
+
 def install_stream(source_id, config, stream, *, progress=lambda current, total: None):
     """Install a verified byte snapshot on the configured mount, retaining prior versions.
 
@@ -83,7 +105,7 @@ def install_stream(source_id, config, stream, *, progress=lambda current, total:
     url, expected, expected_digest = candidate(config)
     kind = config["format"]
     reported = getattr(stream, "length", None)
-    if reported is not None and (type(reported) is not int or not 0 < reported <= byte_limit(kind)):
+    if reported is not None and (type(reported) is not int or not 0 < reported <= byte_limit(kind, config)):
         raise ValueError("Invalid server ZIM size")
     if expected is not None and reported is not None and expected != reported:
         raise ValueError("ZIM server size differs from expected size")
@@ -123,7 +145,7 @@ def install_stream(source_id, config, stream, *, progress=lambda current, total:
             sha1 = hashlib.sha1(usedforsecurity=False) if expected_sha1 else None
             with os.fdopen(fd, "w+b") as target:
                 while block := stream.read(CHUNK):
-                    if count + len(block) > (total or byte_limit(kind)):
+                    if count + len(block) > (total or byte_limit(kind, config)):
                         raise ValueError("ZIM exceeds download limit or expected size")
                     check_mount()
                     if len(block) > available():
@@ -151,7 +173,8 @@ def install_stream(source_id, config, stream, *, progress=lambda current, total:
                     from . import pmtiles_source
                     pmtiles_source.check_header(target.read(127), count)
                 elif kind in structured_source.FORMATS:
-                    structured_source.parse(target, config)
+                    prepare_structured(target, config, library, source_id, identity,
+                                       available=available, check_mount=check_mount)
                 else:
                     check_header(target.read(80), count)
                 if kind == "zim":
@@ -187,8 +210,8 @@ def install_stream(source_id, config, stream, *, progress=lambda current, total:
 
 def download(source_id, config, *, progress=lambda current, total: None):
     url, expected, _ = candidate(config)
-    with pdf_transport.open_pdf(url, format_name="zim", limit=expected or byte_limit(config["format"]),
-                                **({"media_type": structured_source.MEDIA_TYPES[config["format"]]} if config["format"] in structured_source.FORMATS else {}),
+    with pdf_transport.open_pdf(url, format_name="zim", limit=expected or byte_limit(config["format"], config),
+                                **({"media_type": structured_source.media_type(config)} if config["format"] in structured_source.FORMATS else {}),
                                 total_seconds=TOTAL_SECONDS) as stream:
         return install_stream(source_id, config, stream, progress=progress)
 
@@ -228,7 +251,7 @@ def download_resumable(source_id, config, *, offset=0, validator=None,
     """
     url, expected, expected_digest = candidate(config)
     kind = config["format"]
-    if type(offset) is not int or offset < 0 or offset > byte_limit(kind):
+    if type(offset) is not int or offset < 0 or offset > byte_limit(kind, config):
         raise ValueError("Invalid saved archive offset")
     complete = complete_pinned_staging(config, offset)
     if offset and not validator and not complete:
@@ -286,8 +309,8 @@ def download_resumable(source_id, config, *, offset=0, validator=None,
                 raise TransferStopped()
             # This network context re-validates every redirect destination and pins TLS
             # to the DNS result, just like normal document acquisition.
-            with pdf_transport.open_pdf(url, format_name="zim", limit=expected or byte_limit(config["format"]),
-                                **({"media_type": structured_source.MEDIA_TYPES[config["format"]]} if config["format"] in structured_source.FORMATS else {}),
+            with pdf_transport.open_pdf(url, format_name="zim", limit=expected or byte_limit(config["format"], config),
+                                **({"media_type": structured_source.media_type(config)} if config["format"] in structured_source.FORMATS else {}),
                                         total_seconds=TOTAL_SECONDS, offset=offset,
                                         validator=validator) as stream:
                 total = stream.total_size or expected
@@ -332,7 +355,7 @@ def download_resumable(source_id, config, *, offset=0, validator=None,
                         if stopped():
                             raise TransferStopped()
                         block = batch
-                        if count + len(block) > (total or byte_limit(kind)):
+                        if count + len(block) > (total or byte_limit(kind, config)):
                             raise ValueError("ZIM exceeds download limit or expected size")
                         # Keep the capacity check and write together across ZIM workers.
                         with write_lock():
@@ -404,7 +427,19 @@ def _verify_and_promote(fd, staging, library, name, source_id, url, count,
             from . import pmtiles_source
             pmtiles_source.check_header(target.read(127), count)
         elif kind in structured_source.FORMATS:
-            structured_source.parse(target, configuration)
+            digest = sha.hexdigest()
+            if expected_digest and digest != expected_digest:
+                raise ValueError("ZIM SHA-256 differs from expected digest")
+            def report_index(rows, selected_bytes):
+                nonlocal last_report
+                now = time.monotonic()
+                if now - last_report >= 1:
+                    progress(count, count, {"verifying": True, "index_rows": rows,
+                                            "index_selected_bytes": selected_bytes})
+                    last_report = now
+            prepare_structured(target, configuration, library, source_id, digest,
+                               available=available, check_mount=check_mount,
+                               stopped=stopped, progress=report_index)
         else:
             check_header(target.read(80), count)
         if kind == "zim":
@@ -471,7 +506,7 @@ def revalidate_retained(source_id, config, *, expected_bytes, progress=lambda cu
     """
     url, configured_size, expected_digest = candidate(config)
     kind = config["format"]
-    if (type(expected_bytes) is not int or not minimum_bytes(kind) <= expected_bytes <= byte_limit(kind)
+    if (type(expected_bytes) is not int or not minimum_bytes(kind) <= expected_bytes <= byte_limit(kind, config)
             or configured_size is not None and expected_bytes != configured_size):
         raise ValueError("A known complete expected ZIM size is required for local revalidation")
     settings = storage_settings.load_settings()
