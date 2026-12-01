@@ -11,7 +11,7 @@ from theaxiom import catalog_store, document_search, pdf_source, source_catalog
 from test_pdf_sources import disk, pdf_app  # noqa: F401
 from test_source_profiles_http import mutate, source
 
-IDS = ["usda-preservation","usda-canning-introduction","usda-canning-fruit","usda-canning-tomatoes","usda-canning-vegetables","usda-canning-meat","usda-canning-pickles","usda-canning-jams","nchfp-freezing","nchfp-drying","food-safety-cold-storage","food-safety-power-outage"]
+IDS = ["usda-preservation","usda-canning-introduction","usda-canning-fruit","usda-canning-tomatoes","usda-canning-vegetables","usda-canning-meat","usda-canning-pickles","usda-canning-jams"]
 
 
 def test_preservation_profiles_are_independent_and_opt_in(tmp_path):
@@ -36,22 +36,18 @@ def test_preservation_profiles_are_independent_and_opt_in(tmp_path):
         urls.add(config["source_url"])
         if sid != "usda-preservation":
             assert not config.get("sha256") and not config.get("expected_size_bytes")
-        if sid.startswith("food-safety-"):
-            assert config["update_method"] == "manual"
-            assert config["update_policy"] == "disabled"
-        else:
-            assert config["update_method"] == "head"
-            assert config["update_endpoint"] == config["source_url"]
-            assert config["update_policy"] == "notify"
+        assert config["update_method"] == "head"
+        assert config["update_endpoint"] == config["source_url"]
+        assert config["update_policy"] == "notify"
 
 
 @pytest.mark.parametrize("sid, marker, query", [
     ("usda-canning-fruit", "Fixture apple recipe", "apple recipe"),
     ("usda-canning-tomatoes", "Fixture acidification warning", "acidification"),
-    ("nchfp-freezing", "Fixture blanching reference", "blanching"),
-    ("nchfp-drying", "Fixture fruit leather recipe", "fruit leather"),
-    ("food-safety-cold-storage", "Fixture refrigerated leftovers", "leftovers"),
-    ("food-safety-power-outage", "Fixture refreeze warning", "refreeze"),
+    ("usda-canning-vegetables", "Fixture pressure canning method", "pressure canning"),
+    ("usda-canning-meat", "Fixture poultry recipe", "poultry recipe"),
+    ("usda-canning-pickles", "Fixture fermentation warning", "fermentation"),
+    ("usda-canning-jams", "Fixture jelly recipe", "jelly recipe"),
 ])
 def test_offline_preservation_result_and_publication_gate(pdf_app, disk, monkeypatch,
                                                           sid, marker, query):

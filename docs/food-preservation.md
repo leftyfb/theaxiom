@@ -1,8 +1,8 @@
 # Food preservation source review (#25)
 
-Reviewed 2026-12-01. Operator approval is required before downloading or deploying. The application ships metadata and existing local identification artwork only, not the publications. No new adapter or publisher-specific code is necessary. Use the generic PDF acquisition (16 MiB per document), verification, local PDF.js reader, publication gates, document index and search. The existing Guide 1 ID and pin are retained. New entries are additive through the existing generic seed manifest version, with no new migration logic.
+Reviewed 2026-12-01. Operator selected all eight USDA 2015 canning PDFs as the complete reference; the four supplementary publications below are deferred, not seeded or authorized for acquisition. Deployment requires successful exact-SHA CI and the existing guarded deployment process. The application ships metadata and existing local identification artwork only, not the publications. No new adapter or publisher-specific code is necessary. Use the generic PDF acquisition (16 MiB per document), verification, local PDF.js reader, publication gates, document index and search. The existing Guide 1 ID and pin are retained. New entries are additive through the existing generic seed manifest version, with no new migration logic.
 
-## Proposed packages
+## Selected packages and deferred research
 
 | Source | Edition / pages | Size evidence |
 | --- | --- | --- |
@@ -19,7 +19,7 @@ Reviewed 2026-12-01. Operator approval is required before downloading or deployi
 | [Cold Food Storage](https://www.foodsafety.gov/print/pdf/node/15) | page reviewed 2023-09-19 / 3 | Unknown |
 | [Food Safety During Power Outage](https://www.foodsafety.gov/print/pdf/node/16) | page reviewed 2024-08-08 / 4 | Unknown |
 
-The USDA [official index](https://nchfp.uga.edu/resources/entry/about-the-usda-guide-to-home-canning-2015-revision) identifies all eight PDFs as one edition; recommend selecting them together. Publisher-rounded chapter sizes are informational, not exact verification pins. The existing Guide 1 digest is 60d1e1a74a9fe61c19e6f5312a76d291905a8ca51b28d0def04c677294416d86. No independent publisher digest was found for new files. HTTP metadata HEAD could not be checked from the development session (DNS resolution unavailable); exact sizes, content types, validators, transport and hashes remain operator approval prerequisites. Do not present an observed hash as a publisher-authenticated checksum. After approval, compute size and SHA-256 on acquisition, verify format and preserve original bytes; compare publisher metadata if available. Check each unknown size against the 16 MiB cap before download.
+The last four rows are research candidates only. The USDA [official index](https://nchfp.uga.edu/resources/entry/about-the-usda-guide-to-home-canning-2015-revision) identifies all eight PDFs as one edition; recommend selecting them together. Publisher-rounded chapter sizes are informational, not exact verification pins. The existing Guide 1 digest is 60d1e1a74a9fe61c19e6f5312a76d291905a8ca51b28d0def04c677294416d86. No independent publisher digest was found for new files. HTTP metadata HEAD could not be checked from the development session (DNS resolution unavailable); exact sizes, content types, validators, transport and hashes remain operator approval prerequisites. Do not present an observed hash as a publisher-authenticated checksum. After approval, compute size and SHA-256 on acquisition, verify format and preserve original bytes; compare publisher metadata if available. Check each unknown size against the 16 MiB cap before download.
 
 ## Rights and limitations
 

@@ -22,4 +22,3 @@ Source cards use local copies of these project icons for identification. PNG cop
 - wikivoyage: https://en.wikivoyage.org/favicon.ico
 - wiktionary: https://en.wiktionary.org/favicon.ico
 - fema-ready: https://commons.wikimedia.org/wiki/File:Ready.gov_logo.png
-- food-safety-cold-storage and food-safety-power-outage: original local refrigerator illustrations, no publisher logo or implied endorsement.
