@@ -63,7 +63,7 @@ def _zip_member(entries, member):
     A basename is accepted only when it identifies precisely one safe member.
     """
     if (not isinstance(member, str) or not member or member.startswith("/")
-            or "\\\\" in member
+            or chr(92) in member
             or any(part in ("", ".", "..") for part in member.split("/"))):
         raise ValueError("Invalid ZIP member path")
     matches = [entry for entry in entries if entry.filename == member]
@@ -72,7 +72,7 @@ def _zip_member(entries, member):
     if len(matches) != 1 or matches[0].is_dir() or matches[0].flag_bits & 1:
         raise ValueError("Expected one unencrypted data member")
     chosen = matches[0]
-    if (chosen.filename.startswith("/") or "\\\\" in chosen.filename
+    if (chosen.filename.startswith("/") or chr(92) in chosen.filename
             or any(part in ("", ".", "..") for part in chosen.filename.split("/"))):
         raise ValueError("Unsafe ZIP member path")
     return chosen

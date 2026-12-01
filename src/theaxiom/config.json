@@ -521,7 +521,7 @@
       "issue": 42,
       "availability": "planned",
       "introduced_in": 8,
-      "icon_png": "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAiElEQVR4nNWTSw6AIAxEuYbX8ibef6FxYWKw05l+FtikCZShr1AY236cyB/Lrt8+KpsVnQlQkyv6D2AWsytiEBOQ7QEFRKpXC4IAS8xiJcBs7YD2E1g9QAC5B2yDMi/9g8gaBHjiaBwCPKiXbF0AshbAOxkarwuYk7B5CsCeYxoQtfIzzfr/ARfgalcYJ9mzyQAAAABJRU5ErkJggg==",
+      "icon_png": "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAB10lEQVR42t2Wz0vacRjHX377MiuwGRkJgcJmhwrCDpte6rBBOBYMGfMfsNglWIMJHUqobWwRI6FORYzdPKyErWDzInjZ5qX9AC8y0UaQ2FYqzR+z2aFN1HQs/QrRc3zzPM+bz/P+PJ/3R6aZHshRxxBLgbDdW1ND7cxgZYKw3Xsi4bRR2kOQsvnfExROQZCyeTkSgTpH3QnEcqCpe5ARg4UedRei0EDw+zecm+u88K2R4/hWf7i/ilrRfqL2xpIV/06gMsGI0cLU0BiBaIhbK3dJpA54MvyAadM9etU6bK9mi/LHXY9wfXH/34iUTS3Yro0C8NC9SCAaYicRZWJ9jsPcbyz6m/R39lSvwVVNH42iHID34Y95PJLYJbi7BcDA5SvVa9DafBGAVDZNOpspStxLxgFoa1YW4Q7zJA7zJACZw190Pb5emWDvZwyARlGOXLxQRNLa1ALAjz85VWng2/pMKpsGwKjV5/EOhYpLKg0A3q++6jXYT8Z55lkBYGpoDJ1KS4dCxdNhGw0ygZef3rC57a9tD5beOdmORbAa7vB6dDm/BzNvF3juW5Vm0Tb8Hjb8nn8WGuZvn42n4pwQlJpErVHoL0IlJ5LKMmWlvwqpTV9W72/LEVBrqV1XToBqAAAAAElFTkSuQmCC",
       "setup": {
         "format": "csv",
         "source_url": "https://static.openfoodfacts.org/data/en.openfoodfacts.org.products.csv.gz",
@@ -544,7 +544,7 @@
       "issue": 42,
       "availability": "planned",
       "introduced_in": 8,
-      "icon_png": "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAiElEQVR4nNWTSw6AIAxEuYbX8ibef6FxYWKw05l+FtikCZShr1AY236cyB/Lrt8+KpsVnQlQkyv6D2AWsytiEBOQ7QEFRKpXC4IAS8xiJcBs7YD2E1g9QAC5B2yDMi/9g8gaBHjiaBwCPKiXbF0AshbAOxkarwuYk7B5CsCeYxoQtfIzzfr/ARfgalcYJ9mzyQAAAABJRU5ErkJggg==",
+      "icon_png": "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAACDUlEQVR42t2WXUhTYRjHf+cw29dhO6Jt2JdSQXohEl6UQUkXSaMuJPBCsKCbNqULcXRVEbWQZkEQmHlRUSP78qPozrBSUq/CD8YuMuZNW9Yg2UXN7WxnXURlsx0MzyD6X77vw//H+74Pz/8V5ANnshRQhtyFxWHfmgyLG87mBywO+1YU/K1yPUQ9zX+cYPktiHqa/wkiUmAVHLCii0J9pygrteH29/NoZAaAax2NHD1Yy+MXM5y41A/AFqfMRbeLuupyZMnMl0SKSCxOy/k+5qOf8wNWq7vnmqneVsZh702m56JUljtwN+7GbCzSPsFqVGK3ULN9A0klTTC8QCKpMPU2gqdrQJ83SCTTZFQVY5GB8d6TdHpcNOzagXGdQR/A16UUl++9AmCzU6b1yB4e+lp4c7udqgqnNkBrMKnqr11/4CX1bde5+mCMYHgBgI3r7Xib92kDIp/iANgl0881WTJ/34vFf6udffeBC7ees9fTTffAOACSxagNeDIWBKBpfw0ldgtVFU7qd24lnVF59joEgM1q4mnXcVx1lTiKJWxWE5scMgCjU2HtLroxNEkWOOaqZTbgJalkCM1/5Mr9UabnogCk0hlSShp/2yFKZSuiIPA+Fqfzzgi9Q5PaADWbpWdwgp7BibxvsZRUaDod+DdGxX8CyA2JtWp5voj5kkivyBRyfxV6h75Q6G/LN21ZvGNRCuv4AAAAAElFTkSuQmCC",
       "setup": {
         "format": "csv",
         "source_url": "https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_csv_2026-10-29.zip",

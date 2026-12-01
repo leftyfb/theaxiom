@@ -19,10 +19,18 @@ adapter discovers top-level scalar fields or CSV headers. A record title field
 is optional. Only displayed scalar fields are searchable. Nested objects and
 arrays are not executed, fetched, or rendered as HTML.
 
-The first version is intentionally bounded to 16 MiB, 50,000 records, 48
-displayed columns, one million displayed cells and 4,096 characters per cell.
-Large JSONL, compressed bulk exports, multi-gigabyte datasets, and arbitrary
-transformations are not supported. Data is validated before atomic installation.
+For ordinary JSON and unindexed CSV snapshots the adapter is bounded to
+16 MiB, 50,000 records, 48 displayed columns, one million displayed cells
+and 4,096 characters per cell. An explicitly configured indexed CSV profile
+instead streams plain, gzip-compressed or ZIP-contained CSV/TSV into a private
+SQLite index, with archive SHA-256 and projection digest binding. It supports
+bounded pages, local record links and declarative ZIP relationships/dictionary
+joins without extracting archive contents. Limits include 8 GiB compressed,
+64 GiB expanded, 50 million source records and 64 GiB of derived index;
+storage reserve and cancellation checks apply. ZIP entry basenames are accepted
+only if they uniquely identify a safe non-encrypted member, including within
+a publisher's dated enclosing directory. No publisher data is bundled.
+Indexed mode never reuses an index for a changed archive or projection.
 The reader renders escaped plain text in responsive cards or a scrollable table,
 with local search, 20-record pages, source attribution, and digest-bound record
 links; global search uses the same records and respects publication and search
@@ -52,3 +60,31 @@ Last-Modified validator, so discovery is manual. See the publisher's
 [application-use permission](https://hearham.com/repeaters) and
 [terms](https://hearham.com/terms). No dataset is bundled or downloaded
 automatically.
+
+
+## Food data reference profiles (issue #42)
+
+The two opt-in defaults have separate attribution and indexes:
+
+* Open Food Facts — reduced English `en.openfoodfacts.org.products.csv.gz`,
+  a mutable gzip-compressed tab-separated export. The profile projects
+  product code, name, brand, ingredients and categories, without images.
+  The source and contributors require ODbL 1.0 and Database Contents License
+  attribution and any applicable database share-alike obligations.
+* USDA FoodData Central — official October 29, 2026 full CSV ZIP, published as
+  version 16.0 (publisher lists 463 MB compressed, 3.1 GB expanded). The
+  primary `food.csv` rows link to `food_nutrient.csv` and `nutrient.csv`
+  through generic bounded relationships. A unique dated ZIP top-directory
+  is supported without hardcoding its name. USDA data is generally public
+  domain; acknowledge USDA and respect third-party content notices.
+
+The initial source profiles deliberately do not pin a guessed byte count
+or SHA-256. Installation computes a content SHA-256 and validates the schema;
+independent publisher authenticity requires an authoritative published
+checksum or equivalent. Archive header names, current OFF export recency,
+USDA member layout, and source response validators must be checked against
+actual publisher bytes at acquisition; the included synthetic fixtures
+exercise the declared schemas but are not a substitute for live verification.
+No automatic acquisition, publication, image download, or claims of food
+safety/medical fitness are made. A food composition reference is not
+validated food-safety or food-preservation guidance.
