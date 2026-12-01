@@ -1,0 +1,75 @@
+"""Managed index lifecycle fixtures without network or production storage."""
+import gzip
+import io
+import os
+
+import pytest
+
+from theaxiom import pdf_source, structured_index, structured_index_store as store
+
+
+PROJECTION = {"columns": ("id", "name"), "title": "name", "compression": "gzip"}
+DIGEST = "a" * 64
+
+
+def prepare(tmp_path, *, available=lambda: 32 * 1024**2, stopped=lambda: False,
+            projection=PROJECTION):
+    fd = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        return store.prepare(io.BytesIO(gzip.compress(b"id,name\n1,Apple\n2,Bread\n")),
+            fd, pdf_source._mount_id(fd), "dataset", DIGEST, projection,
+            available=available, check_mount=lambda: None, stopped=stopped)
+    finally:
+        os.close(fd)
+
+
+def test_managed_index_reuse_and_exact_edition(tmp_path):
+    assert prepare(tmp_path) == 2
+    root = tmp_path / store.DIRECTORY
+    name = structured_index.index_filename("dataset", DIGEST,
+                                             structured_index.import_digest(**PROJECTION))
+    index = root / name
+    assert index.is_file()
+    before = index.stat()
+    assert prepare(tmp_path) == 2
+    assert index.stat().st_ino == before.st_ino
+    fd = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        mount = pdf_source._mount_id(fd)
+        with store.open_installed(fd, mount, "dataset", DIGEST, PROJECTION) as db:
+            assert structured_index.page(db, "bread")[0] == [(2, ("2", "Bread"))]
+        with pytest.raises(FileNotFoundError):
+            with store.open_installed(fd, mount, "dataset", "b" * 64, PROJECTION):
+                pytest.fail("Wrong edition served")
+        with pytest.raises(FileNotFoundError):
+            with store.open_installed(fd, mount, "dataset", DIGEST,
+                                      dict(PROJECTION, title="id")):
+                pytest.fail("Wrong projection served")
+    finally:
+        os.close(fd)
+    assert list(root.iterdir()) == [index]
+
+
+def test_insufficient_capacity_and_cancel_never_install(tmp_path):
+    with pytest.raises(ValueError, match="Insufficient storage"):
+        prepare(tmp_path, available=lambda: 4096)
+    assert not list((tmp_path / store.DIRECTORY).iterdir())
+    with pytest.raises(structured_index.Cancelled):
+        prepare(tmp_path, stopped=lambda: True)
+    assert not list((tmp_path / store.DIRECTORY).iterdir())
+
+
+def test_unsafe_index_directory_refused(tmp_path):
+    target = tmp_path / "external"
+    target.mkdir()
+    (tmp_path / store.DIRECTORY).symlink_to(target, target_is_directory=True)
+    with pytest.raises(OSError):
+        prepare(tmp_path)
+    assert not list(target.iterdir())
+
+
+def test_index_reserve_exhaustion_cleans_staged_file(tmp_path):
+    values = iter([32 * 1024**2, -1])
+    with pytest.raises(ValueError, match="storage reserve"):
+        prepare(tmp_path, available=lambda: next(values))
+    assert not list((tmp_path / store.DIRECTORY).iterdir())
