@@ -116,6 +116,11 @@ def main():
                     raise RuntimeError("isolated nginx failed to listen")
                 for path in ("/api/sources", "/api/sources/"):
                     assert request(front_port, path) == (200, b"archive reached")
+                for page in ("organization", "appearance", "groupings"):
+                    for suffix in ("", "/"):
+                        path = "/admin/" + page + suffix
+                        assert request(front_port, path) == (200, b"archive reached"), path
+                        assert Archive.requests[-1] == path
                 for icon, magic in [
                     ("favicon.svg", b"<svg"),
                     ("favicon.png", bytes.fromhex("89504e470d0a1a0a")),
