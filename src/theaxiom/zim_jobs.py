@@ -23,6 +23,7 @@ RECORD_OPEN_ATTEMPTS = 3
 ACTIVE = {"queued", "downloading", "retrying", "verifying", "pausing", "cancelling", "publishing"}
 CANDIDATE_ACTIVE = {"downloading", "retrying", "verifying", "cancelling"}
 CHECKSUM_FIELDS = ("checksum_bytes", "checksum_pass", "checksum_passes")
+INDEX_FIELDS = ("index_rows", "index_selected_bytes", "index_started_at")
 CHECKSUM_SAMPLE_MAX_AGE = 10
 TRANSFER_SAMPLE_MAX_AGE = 10
 TRANSFER_FIELDS = ("sampled_at", "speed_bytes_per_second", "eta_seconds")
@@ -32,8 +33,24 @@ LOCK = threading.RLock()
 
 
 def _record_checksum(job, metadata):
+    for field in INDEX_FIELDS:
+        job.pop(field, None)
     job.update({field: metadata[field] for field in CHECKSUM_FIELDS})
     job["checksum_sampled_at"] = time.time()
+
+
+def _record_index(job, metadata):
+    for field in (*CHECKSUM_FIELDS, "checksum_sampled_at"):
+        job.pop(field, None)
+    job.setdefault("index_started_at", time.time())
+    job.update(index_rows=metadata["index_rows"], index_selected_bytes=metadata["index_selected_bytes"])
+
+
+def current_index(job):
+    if job.get("state") == "verifying" and all(field in job for field in INDEX_FIELDS):
+        return {"index_rows": job["index_rows"], "index_selected_bytes": job["index_selected_bytes"],
+                "index_elapsed_seconds": max(0, time.time() - job["index_started_at"])}
+    return {}
 
 
 def current_checksum(job):
@@ -323,7 +340,7 @@ def start_candidate_acquisition(sid, config, *, automatic_job=None, activity_tri
             candidate["downloaded_bytes"] = offset
             if configuration["expected_size_bytes"]:
                 candidate["expected_bytes"] = int(configuration["expected_size_bytes"])
-            for field in (*TRANSFER_FIELDS, *CHECKSUM_FIELDS, "checksum_sampled_at"):
+            for field in (*TRANSFER_FIELDS, *CHECKSUM_FIELDS, *INDEX_FIELDS, "checksum_sampled_at"):
                 candidate.pop(field, None)
             signal = threading.Event()
             CANDIDATE_CONTROLS[sid] = signal
@@ -356,9 +373,32 @@ def _retry_archive(transfer, staging_id, signal, offset, validator, load, persis
     retrying = False
     prior_retries = load().get("automatic_retry_count", 0)
 
+    restarted_range = False
+
+    def receive(start, stable, **kwargs):
+        nonlocal restarted_range
+        try:
+            return transfer(start, stable, **kwargs)
+        except pdf_transport.ResumeRangeRejected:
+            # An HTTP 416 never supplies valid continuation bytes. Restart at
+            # most once, inside the existing lock and retry budget. The staging
+            # primitive truncates only after a valid fresh response is opened.
+            with LOCK:
+                if (restarted_range or not start or signal.is_set()
+                        or storage_settings.load_settings() != settings
+                        or staged_size(staging_id) != start):
+                    raise
+                job = load()
+                if job.get("restart_recovery"):
+                    raise
+                restarted_range = True
+                job.update(state="downloading", speed_bytes_per_second=0)
+                persist(job)
+            return transfer(0, None, restart_from=start)
+
     def attempt():
         if not retrying:
-            return transfer(offset, validator, **({"restart_from": restart_from} if restart_from else {}))
+            return receive(offset, validator, **({"restart_from": restart_from} if restart_from else {}))
         with LOCK:
             if signal.is_set():
                 raise zim_source.TransferStopped()
@@ -378,7 +418,7 @@ def _retry_archive(transfer, staging_id, signal, offset, validator, load, persis
             job.update(state="downloading", speed_bytes_per_second=0)
             job.pop("retry_delay_seconds", None)
             persist(job)
-        return transfer(retained if stable or complete else 0, stable,
+        return receive(retained if stable or complete else 0, stable,
                         **({"restart_from": retained} if retained and not stable and not complete else {}))
 
     def on_retry(count, delay, _error):
@@ -431,6 +471,8 @@ def _run_candidate(sid, configuration, guard, signal, offset, validator, *, rest
                 candidate["state"] = "verifying"
                 if "checksum_bytes" in metadata:
                     _record_checksum(candidate, metadata)
+                elif "index_rows" in metadata:
+                    _record_index(candidate, metadata)
             _save_candidate(candidate)
         last = now
 
@@ -1422,6 +1464,8 @@ def _run(job, guard, signal, offset, validator, *, local=False, restart_from=0):
                 job["state"] = "verifying"
                 if "checksum_bytes" in metadata:
                     _record_checksum(job, metadata)
+                elif "index_rows" in metadata:
+                    _record_index(job, metadata)
             if now - last >= 1 or metadata.get("verifying") or current == offset:
                 job.update(_transfer_sample(current, offset, now - begun))
                 save(job)
@@ -1433,7 +1477,7 @@ def _run(job, guard, signal, offset, validator, *, local=False, restart_from=0):
         with LOCK:
             if job["state"] not in {"pausing", "cancelling"}:
                 job.pop("checksum_sampled_at", None)
-                for field in CHECKSUM_FIELDS:
+                for field in (*CHECKSUM_FIELDS, *INDEX_FIELDS):
                     job.pop(field, None)
                 job.update(state="verifying" if local else "downloading", sampled_at=time.time())
                 save(job)

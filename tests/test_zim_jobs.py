@@ -1992,3 +1992,30 @@ def test_initial_retry_verifies_complete_pinned_stage_without_network(disk, monk
     join_worker()
     assert zim_jobs.status("ready")["state"] == "completed"
     assert not partial.exists()
+
+
+def test_range_rejection_restarts_once_without_appending(monkeypatch):
+    from theaxiom import pdf_transport
+    calls = []
+    job = {"configuration": zim_jobs.identity(CONFIG), "downloaded_bytes": 80}
+    monkeypatch.setattr(zim_jobs.storage_settings, "load_settings", lambda: {})
+    monkeypatch.setattr(zim_jobs, "staged_size", lambda sid: 80)
+
+    def transfer(offset, validator, **kwargs):
+        calls.append((offset, validator, kwargs))
+        if offset:
+            raise pdf_transport.ResumeRangeRejected("HTTP 416")
+        return {"bytes": 100}
+
+    assert zim_jobs._retry_archive(transfer, "ready", threading.Event(), 80, '"old"',
+                                   lambda: job, lambda value: None) == {"bytes": 100}
+    assert calls == [(80, '"old"', {}), (0, None, {"restart_from": 80})]
+
+
+def test_index_progress_replaces_checksum_sample():
+    job = {"state": "verifying"}
+    zim_jobs._record_checksum(job, dict(checksum_bytes=100, checksum_pass=1, checksum_passes=1))
+    zim_jobs._record_index(job, dict(index_rows=1000, index_selected_bytes=20000))
+    assert zim_jobs.current_checksum(job) == {}
+    assert zim_jobs.current_index(job)["index_rows"] == 1000
+    assert zim_jobs.current_index(job | {"state": "completed"}) == {}

@@ -19,6 +19,14 @@
         return bytes.toLocaleString(undefined, {maximumFractionDigits: 2}) + ' ' + units[i];
       }
 
+      function indexStatus(job) {
+        if (job?.state !== 'verifying' || !Number.isFinite(job.index_rows)) return null;
+        const elapsed = job.index_elapsed_seconds;
+        return 'Building search index · ' + job.index_rows.toLocaleString() + ' rows processed' +
+          (elapsed > 0 ? ' · ' + Math.round(job.index_rows / elapsed).toLocaleString() + ' rows/s · ' +
+            Math.floor(elapsed / 60) + ' min elapsed' : '');
+      }
+
       function transferStatus(job, replacement = false) {
         const state = job?.state;
         if (!['downloading','retrying','verifying','cancelling','publishing','queued','pausing'].includes(state)) return null;
@@ -34,7 +42,8 @@
           size(job.speed_bytes_per_second) + '/s' +
           (Number.isFinite(job.eta_seconds) && job.eta_seconds >= 0 ?
             ' · ' + Math.ceil(job.eta_seconds / 60) + ' min remaining (transfer only)' : '') : '';
-        const label = (replacement ?
+        const indexing = indexStatus(job);
+        const label = indexing ? "Building search index" : (replacement ?
           {downloading:'Downloading update', retrying:'Waiting to retry update',
             verifying:'Verifying update', cancelling:'Cancelling update download'} :
           {downloading:'Downloading', retrying:'Waiting to retry', verifying:'Verifying checksum',
@@ -42,10 +51,10 @@
         const checksum = checksumSample(job);
         const verification = state === 'verifying' || state === 'publishing';
         return {label, progress, rate, transferPercent: percent, checksum,
-          text: verification ? label + ' · ' +
+          text: indexing || (verification ? label + ' · ' +
             (checksum ? checksumLabel(checksum) : 'Checksum percentage unavailable.') :
-            [label, progress, rate].filter(Boolean).join(' · '),
-          percent: verification ? checksum?.percent ?? null : percent, verification};
+            [label, progress, rate].filter(Boolean).join(' · ')),
+          percent: indexing ? null : verification ? checksum?.percent ?? null : percent, verification};
       }
 {% endmacro %}
 <!doctype html>
@@ -3426,7 +3435,7 @@
         const status = installedSource ?
           (Number.isSafeInteger(installedBytes) && installedBytes > 0 ? size(installedBytes) : 'Installed · size unavailable') :
           stale ? 'Stale sample — status unknown' :
-          !job ? 'Waiting for status' : (labels[job.state] || 'Status unknown') +
+          !job ? 'Waiting for status' : (indexStatus(job) ? 'Building search index' : labels[job.state] || 'Status unknown') +
             (job.automatic_retry_count ? ' · automatic retries: ' + job.automatic_retry_count + ' of 3' : '');
         put('status', status);
         field('status').className = 'badge' + (installedSource || verified ?
@@ -3451,8 +3460,8 @@
         } else {
           verify.removeAttribute('value');
         }
-        put('verification-label', checking ? (sample ? checksumLabel(sample) :
-          'Checksum / publishing in progress — percentage unavailable.') : '');
+        put('verification-label', checking ? (indexStatus(job) || (sample ? checksumLabel(sample) :
+          'Checksum / publishing in progress — percentage unavailable.')) : '');
         put('rate', transfer?.rate || '');
         put('detail', verified ? '' : job?.detail || '');
         put('sample', Number.isFinite(job?.sampled_at) ? new Date(job.sampled_at * 1000).toLocaleString() : '—');

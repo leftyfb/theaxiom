@@ -293,3 +293,11 @@ def test_kolibri_initial_and_staged_transfers_advance_without_reload():
     assert staged["replacement-summary-progress"]["value"] == 50
     assert finished["transfer-summary"]["hidden"]
     assert finished["replacement-summary-progress"]["hidden"]
+
+
+def test_index_progress_is_not_a_checksum():
+    state = run_ui([job("verifying", index_rows=1000, index_selected_bytes=20000,
+                        index_elapsed_seconds=60)])["states"][0]
+    assert "Building search index" in state["status"]["textContent"]
+    assert "rows processed" in state["verification-label"]["textContent"]
+    assert "value" not in state["verification"]

@@ -28,6 +28,10 @@ class DownloadError(ValueError):
     """Sanitized remote transport failure, distinct from local storage errors."""
 
 
+class ResumeRangeRejected(DownloadError):
+    """Publisher cannot serve the requested continuation; no bytes were appended."""
+
+
 class RetryableDownloadError(DownloadError):
     def __init__(self, message, *, retry_after: float = 0):
         super().__init__(message)
@@ -294,8 +298,10 @@ def open_pdf(url, *, format_name="pdf", limit=None, total_seconds=None, offset=0
                 if offset:
                     if response.status == 200:
                         raise ValueError("Publisher ignored HTTP Range; partial archive preserved")
+                    if response.status == 416:
+                        raise ResumeRangeRejected("Publisher rejected download resume (HTTP 416)")
                     if response.status != 206:
-                        raise ValueError(f"ZIM resume rejected by publisher (HTTP {response.status})")
+                        raise ValueError(f"Download resume rejected by publisher (HTTP {response.status})")
                 elif response.status != 200:
                     raise ValueError(f"PDF server returned HTTP {response.status}")
                 encoding = response.getheader("Content-Encoding")
@@ -327,15 +333,15 @@ def open_pdf(url, *, format_name="pdf", limit=None, total_seconds=None, offset=0
                     ranges = response.headers.get_all("Content-Range", [])
                     match = re.fullmatch(r"bytes ([0-9]+)-([0-9]+)/([0-9]+)", ranges[0]) if len(ranges) == 1 else None
                     if not match:
-                        raise ValueError("Missing or malformed ZIM Content-Range")
+                        raise ValueError("Missing or malformed Download Content-Range")
                     first, last, total_size = map(int, match.groups())
                     if first != offset or last < first or total_size > limit or total_size != last + 1:
-                        raise ValueError("ZIM Content-Range does not match saved offset")
+                        raise ValueError("Download Content-Range does not match saved offset")
                     if length is not None and length != last - first + 1:
-                        raise ValueError("ZIM Content-Range length mismatch")
+                        raise ValueError("Download Content-Range length mismatch")
                     length = last - first + 1
                     if validator != etag and validator != last_modified:
-                        raise ValueError("Publisher changed ZIM identity since partial download")
+                        raise ValueError("Publisher changed download identity since partial download")
                 body = _BoundedBody(response, deadline, length, limit - offset,
                                    etag=etag if format_name == "zim" or hop == 0 else None, last_modified=last_modified, total_size=total_size)
                 yield body

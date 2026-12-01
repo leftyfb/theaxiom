@@ -430,6 +430,7 @@ def _verify_and_promote(fd, staging, library, name, source_id, url, count,
             digest = sha.hexdigest()
             if expected_digest and digest != expected_digest:
                 raise ValueError("ZIM SHA-256 differs from expected digest")
+            progress(count, count, {"verifying": True, "index_rows": 0, "index_selected_bytes": 0})
             def report_index(rows, selected_bytes):
                 nonlocal last_report
                 now = time.monotonic()

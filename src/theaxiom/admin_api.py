@@ -255,6 +255,10 @@ def _public_acquisition(job):
         for field in zim_jobs.CHECKSUM_FIELDS:
             job.pop(field, None)
         job.update(sample)
+    index = zim_jobs.current_index(job)
+    for field in zim_jobs.INDEX_FIELDS:
+        job.pop(field, None)
+    job.update(index)
     if "attempt_history" not in job:
         return job
     history = job["attempt_history"]
@@ -292,7 +296,7 @@ def _public_zim_replacement(candidate):
     if candidate["state"] in {"verified", "activated", "rolled_back"}:
         result["sha256"] = candidate["artifact"].get("sha256")
         result["review_token"] = zim_jobs.candidate_review_token(candidate)
-    return result | zim_jobs.current_checksum(candidate) | zim_jobs.current_transfer(candidate)
+    return result | zim_jobs.current_checksum(candidate) | zim_jobs.current_index(candidate) | zim_jobs.current_transfer(candidate)
 
 
 def _update_notifications_disabled(source):

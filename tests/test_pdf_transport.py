@@ -388,3 +388,11 @@ def test_pool_revalidates_dns_before_reuse(monkeypatch):
     with pytest.raises(ValueError, match="non-public"):
         with pdf_transport.open_pdf("https://publisher.org/guide.pdf", pool=Pool()):
             pass
+
+
+def test_resume_416_is_distinct_and_never_yields_bytes(monkeypatch):
+    mock_response(monkeypatch, 416, [("Content-Range", "bytes */3")], b"")
+    with pytest.raises(pdf_transport.ResumeRangeRejected, match="HTTP 416"):
+        with pdf_transport.open_pdf("https://publisher.org/guide.pdf", format_name="zim",
+                                    offset=3, validator='"v1"', limit=100, total_seconds=30):
+            pytest.fail("Rejected range must not yield bytes")
