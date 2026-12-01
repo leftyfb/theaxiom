@@ -37,12 +37,10 @@ links; global search uses the same records and respects publication and search
 opt-out. No browser network access to upstream data is needed. Record links to
 a replaced dataset stop resolving rather than pointing to unrelated records.
 
-Update discovery is manual in this version. To prepare a replacement, edit the
+Update discovery is manual or guarded metadata-only HEAD for HTTPS sources. To prepare a replacement, edit the
 candidate URL or pin an independently verified changed SHA-256/size and use
 the existing staged replacement controls. Resume requires a stable publisher
-validator, and rollback retains the previous verified snapshot. No unattended
-update policy is offered for these formats until trusted update discovery is
-implemented. A source with an unchanged URL and no changed pin is not
+validator, and rollback retains the previous verified snapshot. HEAD discovery reports only unchanged/changed publisher representation when an exact-URL strong ETag was recorded during the verified acquisition. A changed ETag is not a verified new edition and never queues a transfer or activation. Notify-only periodic checks are supported; automatic or scheduled structured transfers remain disabled until a publisher-authoritative edition and checksum resolver is available. A source with an unchanged URL and no changed pin is not
 automatically treated as a new edition.
 
 Optional numeric range labels use a JSON array `["field","label",[[0,10,"Low"],[10,20,"Medium"]]]`.
@@ -64,7 +62,7 @@ automatically.
 
 ## Food data reference profiles (issue #42)
 
-The two opt-in defaults have separate attribution and indexes:
+The two opt-in defaults have separate attribution and indexes. OFF is configured with notify-only HEAD checks (once an installed archive has a strong capture-time ETag); USDA has manual release review because its dated ZIP requires an independently verified new URL and checksum:
 
 * Open Food Facts — reduced English `en.openfoodfacts.org.products.csv.gz`,
   a mutable gzip-compressed tab-separated export. The profile projects
