@@ -108,7 +108,11 @@ def prepare(archive, library_fd, mount_id, source_id, digest, projection, *,
             count = structured_index.build_index(
                 archive, path, **projection, archive_digest=digest,
                 index_limit=limit, stop=stopped, progress=report)
-            report(count, 0)
+            check_mount()
+            if stopped():
+                raise structured_index.Cancelled("Index preparation cancelled")
+            if available() < 0:
+                raise ValueError("Structured index would exceed storage reserve")
             with _open(root, mount_id, temp, binding):
                 pass
             # Never replace a retained edition or an existing index. The
