@@ -967,7 +967,7 @@ def _promoted_artifact(job):
         if (not re.fullmatch("[a-f0-9]{64}", checksum)
                 or name != f'{job["source_id"]}.{checksum}.{job["configuration"]["format"]}'
                 or artifact["source_url"] != url or (digest and checksum != digest)
-                or type(length) is not int or not zim_source.minimum_bytes(job["configuration"]["format"]) <= length <= zim_source.byte_limit(job["configuration"]["format"])
+                or type(length) is not int or not zim_source.minimum_bytes(job["configuration"]["format"]) <= length <= zim_source.byte_limit(job["configuration"]["format"], job["configuration"])
                 or (size and length != size)):
             return None
         with pdf_source._directory("library", format_name=job["configuration"]["format"]) as (fd, mount, _):
@@ -1079,6 +1079,8 @@ def identity(config):
         result.update({field: config.get(field, "") for field in zim_source.structured_source.CONFIG_FIELDS})
         if config.get("data_range_labels"):
             result["data_range_labels"] = config["data_range_labels"]
+        if config.get("data_index"):
+            result["data_index"] = config["data_index"]
     return result
 
 
