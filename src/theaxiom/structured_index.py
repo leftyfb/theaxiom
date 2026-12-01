@@ -56,6 +56,28 @@ class _BoundedStream(io.RawIOBase):
         return len(data)
 
 
+def _zip_member(entries, member):
+    """Resolve an exact path or an unambiguous basename without extracting.
+
+    Publisher ZIP releases may wrap the same schema in a dated top directory.
+    A basename is accepted only when it identifies precisely one safe member.
+    """
+    if (not isinstance(member, str) or not member or member.startswith("/")
+            or "\\\\" in member
+            or any(part in ("", ".", "..") for part in member.split("/"))):
+        raise ValueError("Invalid ZIP member path")
+    matches = [entry for entry in entries if entry.filename == member]
+    if not matches and "/" not in member:
+        matches = [entry for entry in entries if entry.filename.endswith("/" + member)]
+    if len(matches) != 1 or matches[0].is_dir() or matches[0].flag_bits & 1:
+        raise ValueError("Expected one unencrypted data member")
+    chosen = matches[0]
+    if (chosen.filename.startswith("/") or "\\\\" in chosen.filename
+            or any(part in ("", ".", "..") for part in chosen.filename.split("/"))):
+        raise ValueError("Unsafe ZIP member path")
+    return chosen
+
+
 @contextmanager
 def _text_stream(archive, *, compression, member, expanded_limit, stop):
     if compression == "none" and not member:
@@ -73,12 +95,10 @@ def _text_stream(archive, *, compression, member, expanded_limit, stop):
             entries = bundle.infolist()
             if len(entries) > MAX_ZIP_ENTRIES:
                 raise ValueError("Too many archive members")
-            matches = [entry for entry in entries if entry.filename == member]
-            if len(matches) != 1 or matches[0].is_dir() or matches[0].flag_bits & 1:
-                raise ValueError("Expected one unencrypted data member")
-            if matches[0].file_size > expanded_limit:
+            selected = _zip_member(entries, member)
+            if selected.file_size > expanded_limit:
                 raise ValueError("Expanded dataset exceeds configured limit")
-            with bundle.open(matches[0]) as raw:
+            with bundle.open(selected) as raw:
                 with io.TextIOWrapper(io.BufferedReader(_BoundedStream(
                         raw, expanded_limit, stop)), encoding="utf-8-sig", newline="") as text:
                     yield text
@@ -143,10 +163,7 @@ def _zip_budget(archive, members, expanded_limit):
             raise ValueError("Too many archive members")
         total = 0
         for member in members:
-            matches = [item for item in entries if item.filename == member]
-            if len(matches) != 1 or matches[0].is_dir() or matches[0].flag_bits & 1:
-                raise ValueError("Expected one unencrypted data member")
-            total += matches[0].file_size
+            total += _zip_member(entries, member).file_size
             if total > expanded_limit:
                 raise ValueError("Expanded relationships exceed configured limit")
     archive.seek(0)

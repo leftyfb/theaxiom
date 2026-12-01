@@ -91,11 +91,11 @@ def test_cancel_preserves_existing_destination(tmp_path):
     assert dest.read_bytes() == b"existing"
 
 
-def test_zip_exact_member_no_extraction(tmp_path):
+def test_zip_missing_member_no_extraction(tmp_path):
     dest = tmp_path / "index.sqlite"
     with pytest.raises(ValueError, match="one unencrypted"):
         index.build_index(archive("zip"), dest, columns=FIELDS, title="name",
-                          compression="zip", delimiter="\t", member="foods.tsv")
+                          compression="zip", delimiter="\t", member="missing.tsv")
     assert not dest.exists()
     assert list(tmp_path.iterdir()) == []
 
@@ -183,3 +183,28 @@ def test_archive_and_projection_binding(tmp_path):
     with pytest.raises(ValueError, match="Invalid archive SHA"):
         index.build_index(archive("gzip"), tmp_path / "invalid.sqlite",
                           **settings, archive_digest="bad")
+
+
+
+def test_zip_unique_nested_basename_and_relations(tmp_path):
+    dest = tmp_path / "nested.sqlite"
+    specs = [{**RELATIONS[0], "member": "measurements.csv",
+              "reference": {**RELATIONS[0]["reference"], "member": "dictionary.csv"}}]
+    assert index.build_index(
+        related_archive(), dest, columns=("item_id", "description"), title="description",
+        compression="zip", member="items.csv", relations=specs) == 2
+    with index.open_index(dest) as db:
+        assert index.page(db, "first")[0][0][0] == 1
+        assert index.related(db, 1, 0)[0][0][1] == ("9", "Weight", "g")
+
+
+def test_zip_ambiguous_nested_basename_fails_closed(tmp_path):
+    payload = io.BytesIO()
+    with zipfile.ZipFile(payload, "w") as bundle:
+        bundle.writestr("release-a/foods.tsv", DATA)
+        bundle.writestr("release-b/foods.tsv", DATA)
+    with pytest.raises(ValueError, match="one unencrypted"):
+        index.build_index(payload, tmp_path / "ambiguous.sqlite",
+                          columns=FIELDS, title="name", compression="zip",
+                          member="foods.tsv", delimiter="\t")
+    assert not (tmp_path / "ambiguous.sqlite").exists()
