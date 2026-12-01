@@ -160,3 +160,26 @@ def test_relation_archive_budget_and_failure_cleanup(tmp_path):
             related_archive(), dest, columns=("item_id", "description"), title="description",
             compression="zip", member="edition/items.csv", relations=RELATIONS, expanded_limit=100)
     assert not dest.exists()
+
+
+def test_archive_and_projection_binding(tmp_path):
+    settings = {"columns": FIELDS, "title": "name", "delimiter": "\t",
+                "compression": "gzip"}
+    archive_digest = "a" * 64
+    projection = index.import_digest(**settings)
+    assert projection == index.import_digest(**dict(settings, columns=list(FIELDS)))
+    assert projection != index.import_digest(**dict(settings, title="code"))
+    dest = tmp_path / index.index_filename("dataset", archive_digest, projection)
+    index.build_index(archive("gzip"), dest, **settings, archive_digest=archive_digest)
+    with index.open_index(dest, expected_binding=(archive_digest, projection)) as db:
+        assert index.metadata(db)["count"] == 3
+    for wrong in [("b" * 64, projection), (archive_digest, "c" * 64)]:
+        with pytest.raises(ValueError, match="does not match"):
+            with index.open_index(dest, expected_binding=wrong):
+                pytest.fail("Wrong archive or projection must not be served")
+    for invalid in ["../dataset", "bad/name", "A"]:
+        with pytest.raises(ValueError):
+            index.index_filename(invalid, archive_digest, projection)
+    with pytest.raises(ValueError, match="Invalid archive SHA"):
+        index.build_index(archive("gzip"), tmp_path / "invalid.sqlite",
+                          **settings, archive_digest="bad")
