@@ -7,6 +7,7 @@ import io
 import json
 import math
 import re
+import sqlite3
 import threading
 import time
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -20,7 +21,7 @@ MAX_COLUMNS = 48
 MAX_CELL = 4096
 MAX_CELLS = 1_000_000
 PAGE_SIZE = 20
-ROUTE = re.compile(r"/api/library/data/([a-z0-9-]{1,63})(?:/record/([a-f0-9]{64})/([1-9][0-9]{0,5}))?\Z")
+ROUTE = re.compile(r"/api/library/data/([a-z0-9-]{1,63})(?:/record/([a-f0-9]{64})/([1-9][0-9]{0,7}))?\Z")
 _READERS = threading.BoundedSemaphore(2)
 
 
@@ -311,18 +312,73 @@ def current(catalog, sid):
     return None
 
 
+class IndexedDataset:
+    """A bounded, immutable, on-disk reader; never materializes a full dataset."""
+    def __init__(self, db):
+        from . import structured_index
+        self.db = db
+        info = structured_index.metadata(db)
+        self.columns = info["columns"]
+        self.title_index = self.columns.index(info["title"])
+        self.count = info["count"]
+        self.relations = json.loads(dict(db.execute(
+            "SELECT key, value FROM metadata WHERE key='relations'")).get("relations", "[]"))
+
+    title = Dataset.title
+
+    def page(self, query, offset, limit):
+        from . import structured_index
+        if offset >= self.count:
+            return [], False
+        return structured_index.page(self.db, query, offset=offset, limit=limit)
+
+    def record(self, number):
+        from . import structured_index
+        if not 1 <= number <= self.count:
+            return None
+        return structured_index.record(self.db, number)
+
+    def related(self, number):
+        from . import structured_index
+        groups = []
+        for i, spec in enumerate(self.relations):
+            rows, more = structured_index.related(self.db, number, i)
+            reference = spec.get("reference", {})
+            # The primary foreign key is redundant on the record detail.
+            columns = list(spec["columns"]) + list(reference.get("columns", []))
+            groups.append(dict(name=spec["name"], columns=columns,
+                               rows=[list(cells) + (list(ref) if ref else
+                                     [""] * len(reference.get("columns", [])))
+                                     for cells, ref in rows],
+                               more=more))
+        return groups
+
+
 @contextmanager
-def open_dataset(snapshot):
+def open_dataset(snapshot, *, deadline=None):
     from . import pdf_source, zim_jobs
     if not _READERS.acquire(blocking=False):
         raise RuntimeError("Data reader busy")
     try:
         artifact = snapshot["artifact"]
         config = snapshot["configuration"]
-        if not 0 < artifact["bytes"] <= MAX_BYTES:
+        if not 0 < artifact["bytes"] <= byte_limit(config):
             raise ValueError("Invalid dataset size")
+        projection = indexed_projection(config)
         with pdf_source._directory("library", format_name=config["format"]) as (fd, mount, _):
             with zim_jobs.open_installed_archive(fd, mount, snapshot, artifact) as stream:
+                if projection:
+                    from . import structured_index_store
+                    try:
+                        with structured_index_store.open_installed(
+                                fd, mount, snapshot["source_id"], artifact["sha256"],
+                                projection, deadline=deadline or time.monotonic() + 5) as db:
+                            yield IndexedDataset(db)
+                    except sqlite3.Error as exc:
+                        if "interrupt" in str(exc).lower():
+                            raise TimeoutError("Data search time budget used") from exc
+                        raise ValueError("Structured index unavailable") from exc
+                    return
                 raw = stream.read(MAX_BYTES + 1)
         if len(raw) != artifact["bytes"] or sha256(raw).hexdigest() != artifact["sha256"]:
             raise ValueError("Data snapshot integrity mismatch")
@@ -342,7 +398,7 @@ def reader_params(path, digest, number):
     query = validate_query(params.get("q", [""])[0])
     page = params.get("page", ["1"])[0]
     view = params.get("view", ["cards"])[0]
-    if not re.fullmatch(r"[1-9][0-9]{0,3}", page) or view not in {"cards", "table"}:
+    if not re.fullmatch(r"[1-9][0-9]{0,6}", page) or view not in {"cards", "table"}:
         raise ValueError("Invalid data page or view")
     return query, int(page), view, digest, int(number) if number else None
 
@@ -354,7 +410,21 @@ def record_path(path, snapshot, index):
 def reader_context(dataset, snapshot, params):
     query, page, view, digest, number = params
     path = "/api/library/data/" + snapshot["source_id"]
-    if digest:
+    indexed = isinstance(dataset, IndexedDataset)
+    related = []
+    if indexed:
+        if digest:
+            if digest != snapshot["artifact"]["sha256"]:
+                raise ValueError("Record no longer available")
+            row = dataset.record(number)
+            if row is None:
+                raise ValueError("Record no longer available")
+            entries, more, total, view = [(number, row)], False, 1, "cards"
+            related = dataset.related(number)
+        else:
+            entries, more = dataset.page(query, (page - 1) * PAGE_SIZE, PAGE_SIZE)
+            total = dataset.count if not query else None
+    elif digest:
         if digest != snapshot["artifact"]["sha256"] or not 1 <= number <= len(dataset.rows):
             raise ValueError("Record no longer available")
         entries = [(number, dataset.rows[number - 1])]
@@ -372,12 +442,13 @@ def reader_context(dataset, snapshot, params):
         return path + "?" + urlencode(dict(q=query, page=target_page, view=target_view))
     return dict(profile=snapshot["profile"], license=snapshot["license"], path=path,
                 query=query, view=view, detail=bool(digest), page=page, total=total,
-                row_count=len(dataset.rows), columns=dataset.columns,
+                row_count=dataset.count if indexed else len(dataset.rows), columns=dataset.columns,
+                indexed=indexed, related=related,
                 entries=[dict(index=i, title=dataset.title(i, row), cells=row,
                               href=record_path(path, snapshot, i)) for i, row in entries],
                 cards_url=link(page, "cards"), table_url=link(page, "table"),
                 previous=link(page - 1, view) if not digest and page > 1 else "",
-                following=link(page + 1, view) if not digest and page * PAGE_SIZE < total else "")
+                following=link(page + 1, view) if not digest and (more if indexed else page * PAGE_SIZE < total) else "")
 
 
 def search_records(route, query):
@@ -385,7 +456,13 @@ def search_records(route, query):
     snapshot = route["snapshot"]
     offset = route.get("offset", 0)
     results = []
-    with open_dataset(snapshot) as dataset:
+    with open_dataset(snapshot, deadline=route.get("deadline")) as dataset:
+        if isinstance(dataset, IndexedDataset):
+            rows, more = dataset.page(query, offset, MAX_RESULTS)
+            for index, row in rows:
+                snippet = " · ".join(f"{column}: {cell[:160]}" for column, cell in zip(dataset.columns, row) if cell)
+                results.append(Result(dataset.title(index, row), record_path(route["path"], snapshot, index), snippet[:600]))
+            return Page(results, has_more=more)
         for position, (index, row) in enumerate(dataset.matching(query, route.get("deadline"))):
             if position < offset:
                 continue
