@@ -212,6 +212,7 @@ class CatalogStore:
                     and (prerequisite in ids or (prerequisite is None and ids and "seed_version" in state))
                     and len(state["sources"]) < MAX_ENTRIES):
                 state["sources"].append(self._seed_record(entry))
+                state.setdefault("added_at", {})["source:" + entry["source_id"]] = datetime.now(timezone.utc).isoformat()
                 changed = True
         state["seed_version"] = version
         return changed or "seed_version" in state and previous >= 4

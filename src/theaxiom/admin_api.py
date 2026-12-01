@@ -65,6 +65,7 @@ kiwix_update_discovery = importlib.import_module(f"{__package__}.kiwix_update_di
 kiwix_update_scheduler = importlib.import_module(f"{__package__ or 'theaxiom'}.kiwix_update_scheduler")
 update_schedule = importlib.import_module(f"{__package__ or 'theaxiom'}.update_schedule")
 library_search = importlib.import_module(f"{__package__}.search" if __package__ else "theaxiom.search")
+library_layout = importlib.import_module(f"{__package__ or 'theaxiom'}.library_layout")
 library_selection = importlib.import_module(f"{__package__}.library_selection" if __package__ else "theaxiom.library_selection")
 local_transfer = importlib.import_module(f"{__package__}.local_transfer" if __package__ else "theaxiom.local_transfer")
 upstream_catalog = importlib.import_module(f"{__package__}.upstream_catalog" if __package__ else "theaxiom.upstream_catalog")
@@ -1619,15 +1620,29 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 return
             environment = Environment(loader=FileSystemLoader(ADMIN_TEMPLATE_DIR), autoescape=True)
             sections = []
+            homepage_tiles = None
             if not search_page:
+                ordered = sorted(sources, key=lambda source: source.get("homepage_rank", 0))
+                if len(selected) == 1:
+                    kind, gid = next(iter(selected.items()))
+                    plural = "categories" if kind == "category" else kind + "s"
+                    group = next((g for g in groups if g["kind"] == plural and g["group_id"] == gid), None)
+                    if group:
+                        ranks = {sid: index for index, sid in enumerate(group["source_ids"])}
+                        ordered.sort(key=lambda source: ranks.get(source["source_id"], len(ranks)))
+                elif not selected and not error:
+                    try:
+                        homepage_tiles = library_layout.tiles(SOURCE_CATALOG.get(initialize=False), sources, groups)
+                    except (catalog_store.CatalogError, OSError):
+                        pass
                 sections = self._library_sections(
-                    sorted(sources, key=lambda source: source.get("homepage_rank", 0)),
+                    ordered,
                     lambda source: source.get("homepage_section") if not selected else None,
                     any(source.get("preserve_source_order") for source in sources),
                 )
             body = environment.get_template("search.html.j2" if search_page else "library.html.j2").render(
                 sources=sources, groups=results, filter_groups=groups, selected=selected,
-                query=query, error=error, sections=sections, search_source=search_source,
+                query=query, error=error, sections=sections, homepage_tiles=homepage_tiles, search_source=search_source,
                 progressive=search_mode == "progressive").encode("utf-8")
             self.send_response(code)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -2634,8 +2649,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             self._send_json(503, {"error": "source catalog unavailable; stored data was not replaced"})
             return
         timings["catalog"] = time.perf_counter() - started - timings["template_load"]
-        rendered_catalog = (self._source_profiles(catalog_snapshot, timings=timings) if page in {"sources", "updates"}
-                            else catalog_snapshot if page in {"organization", "appearance"} else None)
+        rendered_catalog = (self._source_profiles(catalog_snapshot, timings=timings) if page in {"sources", "updates", "appearance"}
+                            else catalog_snapshot if page == "organization" else None)
         rendering = time.perf_counter()
         body = template.render(
             admin_page=page,
