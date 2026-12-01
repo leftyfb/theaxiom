@@ -1550,7 +1550,7 @@ def exercise_compact_sources(browser, viewport):
         assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
 
         toolbar.get_by_text("Sources ▾").click()
-        expect(toolbar.get_by_role("link", name="Groupings")).to_be_visible()
+        expect(toolbar.get_by_role("link", name="Appearance")).to_be_visible()
         expect(toolbar.get_by_role("link", name="Settings")).to_be_visible()
         expect(toolbar.get_by_role("link", name="Back to library")).to_be_visible()
         toolbar.get_by_text("Sources ▾").click()
@@ -1619,7 +1619,7 @@ def exercise_admin_navigation(browser, viewport):
         page.goto("http://fixture.local/admin/sources")
         toolbar = page.get_by_role("navigation", name="Administration tools")
         for current, next_page in (("Sources", "Updates"), ("Updates", "Settings"),
-                                   ("Settings", "Groupings"), ("Groupings", "Sources")):
+                                   ("Settings", "Appearance"), ("Appearance", "Sources")):
             expect(toolbar).to_be_visible()
             expect(page.locator(".site-header")).to_be_hidden()
             expect(page.locator(".admin-nav")).to_be_hidden()
