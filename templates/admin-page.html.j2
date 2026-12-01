@@ -524,6 +524,37 @@
       <button class="button" id="manage-defaults" type="button">Add missing starter categories and tags</button>
       <p id="manage-feedback" role="status" aria-live="polite"></p>
       <div id="manage-list"></div>
+      <section id="manage-members" hidden aria-labelledby="manage-members-title" style="margin-top:1rem">
+        <div class="source-actions"><h2 id="manage-members-title"></h2><button class="button" id="manage-members-close" type="button">Close</button></div>
+        <p class="source-note">Drag or use arrows to transfer sources. Select several to transfer together. Removing membership does not delete or unpublish content.</p>
+        <div class="membership-panes">
+          <section aria-labelledby="available-members-title">
+            <h3 id="available-members-title">Available sources</h3>
+            <label for="available-member-search">Search available sources</label>
+            <input id="available-member-search" type="search">
+            <button class="button" id="add-selected-members" type="button">Add selected →</button>
+            <div id="available-members" class="membership-list"></div>
+          </section>
+          <section aria-labelledby="included-members-title">
+            <h3 id="included-members-title">Current members</h3>
+            <label for="included-member-search">Search current members</label>
+            <input id="included-member-search" type="search">
+            <button class="button" id="remove-selected-members" type="button">← Remove selected</button>
+            <div id="included-members" class="membership-list"></div>
+          </section>
+        </div>
+      </section>
+      <style>
+        .membership-panes {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+        .membership-panes>section {min-width:0;padding:.75rem;border:1px solid #cbdad2;border-radius:.6rem}
+        .membership-panes input[type=search] {display:block;width:100%;box-sizing:border-box;margin:.3rem 0}
+        .membership-list {min-height:4rem;max-height:28rem;overflow:auto;margin-top:.5rem}
+        .membership-row {display:flex;align-items:center;gap:.3rem;padding:.35rem;border-bottom:1px solid #cbdad2}
+        .membership-row label {flex:1;min-width:0;overflow-wrap:anywhere}
+        .membership-row .button {padding:.35rem .5rem}
+        .membership-list.member-drop {outline:2px solid currentColor;outline-offset:-2px}
+        @media(max-width:640px){.membership-panes{grid-template-columns:minmax(0,1fr)}}
+      </style>
     </section>
     <section class="group-panel" aria-labelledby="library-layout-title">
       <h2 id="library-layout-title">Public library layout</h2>
@@ -624,6 +655,15 @@
       const feedback = document.getElementById('manage-feedback');
       const panel = document.getElementById('grouping-management');
       let busy = false;
+      const sources = {{ catalog.sources|default([])|tojson }};
+      const editor = document.getElementById('manage-members');
+      const available = document.getElementById('available-members');
+      const included = document.getElementById('included-members');
+      const availableSearch = document.getElementById('available-member-search');
+      const includedSearch = document.getElementById('included-member-search');
+      let selectedGroup = '';
+      let dragging = null;
+      try { selectedGroup = sessionStorage.getItem('axiom-member-group') || ''; } catch (_) {}
       try { kind.value = sessionStorage.getItem('axiom-group-kind') || 'categories'; } catch (_) {}
       if (!kind.value) kind.value = 'categories';
       async function mutate(payload) {
@@ -634,7 +674,10 @@
           const response = await fetch('/api/groups',{method:'POST',headers:{...((typeof window !== 'undefined' && window.axiomCsrfHeaders?.()) || {}),'Content-Type':'application/json'},body:JSON.stringify({...payload,revision})});
           const result = await response.json();
           if (!response.ok) throw new Error(result.error || 'Grouping update failed');
-          try { sessionStorage.setItem('axiom-group-kind',kind.value); } catch (_) {}
+          try {
+            sessionStorage.setItem('axiom-group-kind',kind.value);
+            sessionStorage.setItem('axiom-member-group',selectedGroup);
+          } catch (_) {}
           location.reload();
         } catch (error) {
           feedback.textContent = error.message;
@@ -665,7 +708,16 @@
             if (window.confirm('Delete ' + group.name + ' and its ' + group.source_ids.length + ' source assignments? Sources and files will remain.'))
               mutate({operation:'delete',kind:group.kind,group_id:group.group_id});
           };
-          row.append(label,count,rename,remove); list.append(row);
+          const members = document.createElement('button');
+          members.className = 'button'; members.type = 'button'; members.textContent = 'Manage members';
+          members.setAttribute('aria-label','Manage members of ' + group.name);
+          members.onclick = () => {
+            selectedGroup = group.group_id;
+            availableSearch.value = includedSearch.value = '';
+            renderMembers();
+            editor.scrollIntoView({block:'nearest'});
+          };
+          row.append(label,count,members,rename,remove); list.append(row);
         }
       }
       document.getElementById('manage-create').onclick = () => {
@@ -681,7 +733,91 @@
         if (window.confirm('Add missing starter categories and tags? Existing groups and memberships are preserved. Previously deleted defaults may be restored.'))
           mutate({operation:'merge-defaults',kind:'categories',group_id:'defaults'});
       };
-      kind.addEventListener('change',render); search.addEventListener('input',render); render();
+      const activeGroup = () => groups.find(g => g.kind === kind.value && g.group_id === selectedGroup);
+      function changeMembers(operation, ids) {
+        const group = activeGroup();
+        if (group && ids.length) mutate({operation,kind:group.kind,group_id:group.group_id,source_ids:ids});
+      }
+      function moveMember(id, target) {
+        const group = activeGroup();
+        if (!group || id === target || !group.source_ids.includes(id) || !group.source_ids.includes(target)) return;
+        const ids = group.source_ids.slice();
+        const index = ids.indexOf(target);
+        ids.splice(ids.indexOf(id),1);
+        ids.splice(index,0,id);
+        changeMembers('reorder-members',ids);
+      }
+      function renderMembers() {
+        const group = activeGroup();
+        editor.hidden = !group;
+        if (!group) return;
+        document.getElementById('manage-members-title').textContent = group.name + ' · ' + group.source_ids.length + ' sources';
+        const records = new Map(sources.map(s => [s.source_id,s]));
+        const memberSet = new Set(group.source_ids);
+        function renderPane(pane, ids, query, isMember) {
+          pane.replaceChildren();
+          for (const id of ids) {
+            const source = records.get(id);
+            if (!source || !source.profile.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())) continue;
+            const title = source.profile.title;
+            const row = document.createElement('div');
+            row.className = 'membership-row';
+            row.dataset.memberId = id;
+            row.draggable = true;
+            const label = document.createElement('label');
+            const select = document.createElement('input');
+            select.type = 'checkbox'; select.value = id;
+            select.setAttribute('aria-label','Select ' + title);
+            label.append(select,document.createTextNode(' ' + title));
+            row.append(label);
+            function action(text, description, callback, disabled = false) {
+              const button = document.createElement('button');
+              button.type = 'button'; button.className = 'button'; button.textContent = text;
+              button.setAttribute('aria-label',description); button.onclick = callback; button.disabled = disabled;
+              row.append(button);
+            }
+            action(isMember ? '←' : '→',(isMember ? 'Remove ' : 'Add ') + title,
+              () => changeMembers(isMember ? 'remove-members' : 'add-members',[id]));
+            if (isMember) {
+              const index = group.source_ids.indexOf(id);
+              action('↑','Move ' + title + ' up',() => moveMember(id,group.source_ids[index-1]),index === 0);
+              action('↓','Move ' + title + ' down',() => moveMember(id,group.source_ids[index+1]),index === group.source_ids.length-1);
+            }
+            row.addEventListener('dragstart',event => {
+              dragging = id; event.dataTransfer.setData('text/plain',id); event.dataTransfer.effectAllowed = 'move';
+            });
+            row.addEventListener('dragend',() => { dragging = null; available.classList.remove('member-drop'); included.classList.remove('member-drop'); });
+            pane.append(row);
+          }
+          if (!pane.children.length) pane.textContent = 'No matching sources.';
+        }
+        renderPane(available,sources.filter(s => !memberSet.has(s.source_id)).sort((a,b) => a.profile.title.localeCompare(b.profile.title)).map(s => s.source_id),availableSearch.value,false);
+        renderPane(included,group.source_ids,includedSearch.value,true);
+      }
+      for (const [pane,isMember] of [[available,false],[included,true]]) {
+        pane.addEventListener('dragover',event => {
+          if (!dragging || busy) return;
+          event.preventDefault(); event.dataTransfer.dropEffect = 'move'; pane.classList.add('member-drop');
+        });
+        pane.addEventListener('dragleave',event => { if (!pane.contains(event.relatedTarget)) pane.classList.remove('member-drop'); });
+        pane.addEventListener('drop',event => {
+          event.preventDefault(); pane.classList.remove('member-drop');
+          const id = dragging; dragging = null;
+          const group = activeGroup();
+          if (!group || !id) return;
+          const already = group.source_ids.includes(id);
+          if (isMember !== already) changeMembers(isMember ? 'add-members' : 'remove-members',[id]);
+          else if (isMember) moveMember(id,event.target.closest('[data-member-id]')?.dataset.memberId);
+        });
+      }
+      function selected(pane) { return Array.from(pane.querySelectorAll('input:checked'),input => input.value); }
+      document.getElementById('add-selected-members').onclick = () => changeMembers('add-members',selected(available));
+      document.getElementById('remove-selected-members').onclick = () => changeMembers('remove-members',selected(included));
+      document.getElementById('manage-members-close').onclick = () => { selectedGroup = ''; renderMembers(); };
+      availableSearch.addEventListener('input',renderMembers);
+      includedSearch.addEventListener('input',renderMembers);
+      kind.addEventListener('change',() => { selectedGroup = ''; render(); renderMembers(); });
+      search.addEventListener('input',render); render(); renderMembers();
     })();
     </script>
     {% elif page == "activity" %}
