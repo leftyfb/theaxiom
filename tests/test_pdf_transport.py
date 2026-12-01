@@ -28,7 +28,11 @@ def test_public_dns_addresses_pinned(monkeypatch):
 
 
 @pytest.mark.parametrize("url", ["http://publisher.org/a.pdf", "https://127.0.0.1/a.pdf",
-                                  "https://user@publisher.org/a.pdf", "https://publisher.org:444/a.pdf"])
+                                  "https://user@publisher.org/a.pdf", "https://publisher.org:444/a.pdf",
+                                  "https://publisher.org/a%2Fb.pdf", "https://publisher.org/a%5Cb.pdf",
+                                  "https://publisher.org/%2e%2e/a.pdf", "https://publisher.org/a%2520.pdf",
+                                  "https://publisher.org/a%0d%0a.pdf", "https://publisher.org/a%3fb.pdf",
+                                  "https://publisher.org/a b.pdf"])
 def test_unsafe_url_rejected_before_dns(monkeypatch, url):
     def unexpected(*a, **k):
         pytest.fail("DNS must not run for invalid URL")
@@ -54,6 +58,31 @@ class Response:
 
     def close(self):
         self.body.close()
+
+
+def test_encoded_filename_preserved_on_wire(monkeypatch):
+    url = "https://publisher.org/First%20Aid%2C%20Guide.pdf"
+    response = Response(200, [("Content-Length", "3")], b"abc")
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: addresses("8.8.8.8"))
+
+    class Connection:
+        def __init__(self, host, address, deadline):
+            assert host == "publisher.org"
+            assert address[-1] == ("8.8.8.8", 443)
+
+        def request(self, method, path, headers):
+            assert method == "GET"
+            assert path == "/First%20Aid%2C%20Guide.pdf"
+
+        def getresponse(self):
+            return response
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(pdf_transport, "_PinnedHTTPS", Connection)
+    with pdf_transport.open_pdf(url) as body:
+        assert body.read(10) == b"abc"
 
 
 def mock_response(monkeypatch, status, headers, body=b"abc"):
