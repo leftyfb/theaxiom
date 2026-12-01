@@ -2081,6 +2081,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
               if self._pdf_record(record) or self._epub_record(record)),
             *(record["source_id"] for record in catalog["sources"] if self._archive_record(record)),
             *(record["source_id"] for record in catalog["sources"] if record["configuration"].get("format") == "kolibri"),
+            *(record["source_id"] for record in catalog["sources"]),
         ]))
         if published_ids is not None and not layout.get("preserve_source_order"):
             memberships = self._library_memberships(catalog)
@@ -3287,9 +3288,11 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                         if layout.get("group_by", "none") != "none" and not layout.get("preserve_source_order"):
                             sources, _ = self._public_library()
                             published_ids = {source["source_id"] for source in sources}
-                        order = [sid for sid in self._library_order(catalog, published_ids) if sid != source_id]
-                        order.append(source_id)
+                        order = self._library_order(catalog, published_ids)
+                        if source_id not in layout.get("source_order", []):
+                            order = [sid for sid in order if sid != source_id] + [source_id]
                         catalog = SOURCE_CATALOG.set_library_layout(catalog["revision"], {
+                            **layout,
                             "source_order": order,
                             "group_by": layout.get("group_by", "none"),
                             "preserve_source_order": True,

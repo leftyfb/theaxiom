@@ -1472,7 +1472,7 @@ def exercise_source_order(browser, viewport):
         def open_reorder_tools():
             expect(page.locator(".source-order-controls").first).to_be_hidden()
             page.get_by_label("More admin tools").click()
-            page.get_by_role("button", name="Reorder published sources").click()
+            page.get_by_role("button", name="Reorder sources").click()
 
         open_reorder_tools()
         cards.first.locator("summary.source-header").click()
@@ -1502,6 +1502,12 @@ def exercise_source_order(browser, viewport):
                         destination["y"] + destination["height"] / 2, steps=5)
         page.mouse.up()
         expect(cards.first).to_have_attribute("data-source-id", "first")
+        # Unpublished sources are now reorderable and retain their position across reload.
+        unpublished = page.get_by_role("button", name="Move Archive up")
+        unpublished.click()
+        expect(cards.nth(1)).to_have_attribute("data-source-id", "third")
+        page.reload()
+        expect(cards.nth(1)).to_have_attribute("data-source-id", "third")
     finally:
         page.close()
 

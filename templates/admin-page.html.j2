@@ -416,7 +416,7 @@
         <summary class="button" aria-label="More admin tools">⋯</summary>
         <div id="mobile-admin-tools">
           {% if page == "sources" %}
-          <button type="button" class="button" id="mobile-reorder" aria-pressed="false">Reorder published sources</button>
+          <button type="button" class="button" id="mobile-reorder" aria-pressed="false">Reorder sources</button>
           {% endif %}
         </div>
       </details>
@@ -3256,7 +3256,7 @@
       let drag = null;
       const rowOf = card => card.closest('.source-row');
       const published = card => card.dataset.filterPublication === 'published';
-      const visiblePublished = () => cards.filter(card => published(card) && !card.hidden);
+      const visibleCards = () => cards.filter(card => !card.hidden);
       const filterToggle = document.getElementById('source-filter-toggle');
       const filterPanel = document.getElementById('source-filters-panel');
       filterToggle.addEventListener('click', () => {
@@ -3299,9 +3299,10 @@
         }
         if (reorder) {
           const positions = new Map(order.map((id, index) => [id, index]));
-          cards.sort((a,b) => rank(a)-rank(b) ||
-            (published(a) ? (positions.get(a.dataset.sourceId) ?? order.length) -
-              (positions.get(b.dataset.sourceId) ?? order.length) : 0) ||
+          cards.sort((a,b) =>
+            (positions.get(a.dataset.sourceId) ?? order.length) -
+              (positions.get(b.dataset.sourceId) ?? order.length) ||
+            rank(a)-rank(b) ||
             a.dataset.filterTitle.localeCompare(b.dataset.filterTitle, undefined, {sensitivity:'base'}) ||
             a.dataset.sourceId.localeCompare(b.dataset.sourceId));
           let next = root.querySelector('.source-row');
@@ -3311,8 +3312,9 @@
             else root.insertBefore(row, next);
           }
         }
-        const movable = visiblePublished();
-        let divider = movable.length > 0;
+        const movable = visibleCards();
+        let divider = movable.some(published) &&
+          movable.every((card, index) => published(card) || !movable.slice(index+1).some(published));
         for (const card of cards) {
           const row = rowOf(card);
           const index = movable.indexOf(card);
@@ -3371,14 +3373,14 @@
         filterToggle.setAttribute('aria-expanded', 'false');
       });
       async function move(card, target, button) {
-        const items = visiblePublished();
+        const items = visibleCards();
         if (saving || !items.includes(card) || !items.includes(target) || card === target) return;
         const ids = items.map(item => item.dataset.sourceId);
         const moved = ids.slice();
         moved.splice(items.indexOf(card), 1);
         moved.splice(items.indexOf(target), 0, card.dataset.sourceId);
         const positions = new Map(ids.map((id, index) => [id, index]));
-        const next = [...new Set([...order, ...ids])].map(id =>
+        const next = [...new Set([...order, ...cards.map(item => item.dataset.sourceId)])].map(id =>
           positions.has(id) ? moved[positions.get(id)] : id);
         const feedback = document.getElementById('source-order-feedback');
         saving = true;
@@ -3388,7 +3390,7 @@
             method: 'POST',
             headers: {...window.axiomCsrfHeaders(), 'Content-Type': 'application/json'},
             body: JSON.stringify({revision: window.axiomSourceRevision(),
-              layout: {group_by: layout.group_by || 'none', source_order: next, preserve_source_order: true}})
+              layout: {...layout, group_by: layout.group_by || 'none', source_order: next, preserve_source_order: true}})
           });
           const result = await response.json();
           if (!response.ok) throw new Error(result.error || 'Could not save source order.');
@@ -3410,7 +3412,7 @@
         const button = event.target.closest('[data-order-move]');
         if (!button) return;
         const card = button.closest('.source-row').querySelector('.source-card');
-        const items = visiblePublished();
+        const items = visibleCards();
         move(card, items[items.indexOf(card) + Number(button.dataset.orderMove)], button);
       });
       root.addEventListener('pointerdown', event => {
@@ -3421,7 +3423,7 @@
       });
       function dropRow(event) {
         const row = document.elementFromPoint(event.clientX, event.clientY)?.closest('.source-row');
-        return row?.querySelector('.source-card').dataset.filterPublication === 'published' ? row : null;
+        return row && !row.hidden ? row : null;
       }
       function clearDrag() {
         drag?.target?.classList.remove('order-drop-target');
@@ -3528,7 +3530,7 @@
       const reorder = byId('mobile-reorder');
       reorder.addEventListener('click', () => {
         const active = document.body.classList.toggle('reordering');
-        reorder.textContent = active ? 'Finish reordering' : 'Reorder published sources';
+        reorder.textContent = active ? 'Finish reordering' : 'Reorder sources';
         reorder.setAttribute('aria-pressed', String(active));
       });
       byId('mobile-actions-open').addEventListener('click', () => {
