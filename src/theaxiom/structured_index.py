@@ -8,9 +8,11 @@ and configuration before making it available to readers.
 from contextlib import contextmanager
 import csv
 import gzip
+from hashlib import sha256
 import io
 import json
 import os
+import re
 from pathlib import Path
 import sqlite3
 import time
@@ -255,11 +257,35 @@ def related(db, number, relation, *, offset=0, limit=100):
     return rows[:limit], len(rows) > limit
 
 
+
+def import_digest(*, columns, title, delimiter=",", compression="none", member="", relations=()):
+    """Canonical, versioned identity of a declarative index projection."""
+    columns = _options(columns, title, delimiter, compression, member)
+    specs = _relation_specs(relations, columns)
+    if specs and compression != "zip":
+        raise ValueError("Indexed relationships require a ZIP archive")
+    canonical = json.dumps({
+        "schema": SCHEMA_VERSION, "columns": columns, "title": title,
+        "delimiter": delimiter, "compression": compression, "member": member,
+        "relations": specs,
+    }, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return sha256(canonical).hexdigest()
+
+
+def index_filename(source_id, archive_digest, projection_digest):
+    """Never reuse an index across a different source, artifact or projection."""
+    if (not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", source_id)
+            or not re.fullmatch(r"[a-f0-9]{64}", archive_digest)
+            or not re.fullmatch(r"[a-f0-9]{64}", projection_digest)):
+        raise ValueError("Invalid structured index identity")
+    return f"{source_id}.{archive_digest}.{projection_digest}.sqlite"
+
+
 def build_index(archive, destination, *, columns, title, delimiter=",",
                 compression="none", member="", relations=(), stop=lambda: False,
                 progress=lambda rows, expanded: None,
                 expanded_limit=MAX_EXPANDED_BYTES, index_limit=MAX_INDEX_BYTES,
-                row_limit=MAX_ROWS):
+                row_limit=MAX_ROWS, archive_digest=""):
     """Import a seekable verified archive into a new, bounded local SQLite file.
 
     No SQL identifiers are derived from publisher field names. Input and
@@ -267,6 +293,8 @@ def build_index(archive, destination, *, columns, title, delimiter=",",
     Progress counts imported rows and selected UTF-8 field bytes (not wire bytes).
     """
     columns = _options(columns, title, delimiter, compression, member)
+    if archive_digest and not re.fullmatch(r"[a-f0-9]{64}", archive_digest):
+        raise ValueError("Invalid archive SHA-256")
     if not (type(expanded_limit) is int and 0 < expanded_limit <= MAX_EXPANDED_BYTES
             and type(index_limit) is int and 65536 <= index_limit <= MAX_INDEX_BYTES
             and type(row_limit) is int and 0 < row_limit <= MAX_ROWS):
@@ -346,6 +374,9 @@ def build_index(archive, destination, *, columns, title, delimiter=",",
         db.executemany("INSERT INTO metadata VALUES (?, ?)", [
             ("columns", json.dumps(columns)), ("title", title), ("count", str(count)),
             ("relations", json.dumps(specs)),
+            ("archive_digest", archive_digest),
+            ("import_digest", import_digest(columns=columns, title=title, delimiter=delimiter,
+                compression=compression, member=member, relations=specs)),
         ])
         db.commit()
         db.close()
@@ -368,7 +399,7 @@ def _insert(db, batch):
 
 
 @contextmanager
-def open_index(path, *, deadline=None):
+def open_index(path, *, deadline=None, expected_binding=None):
     """Read only an application-generated, integrity-bound immutable index."""
     uri = Path(path).absolute().as_uri() + "?mode=ro&immutable=1"
     db = sqlite3.connect(uri, uri=True)
@@ -379,6 +410,10 @@ def open_index(path, *, deadline=None):
             db.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
         if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
             raise ValueError("Unsupported structured index schema")
+        if expected_binding is not None:
+            values = dict(db.execute("SELECT key, value FROM metadata WHERE key IN ('archive_digest', 'import_digest')"))
+            if (values.get("archive_digest"), values.get("import_digest")) != expected_binding:
+                raise ValueError("Structured index does not match the verified archive and import settings")
         yield db
     finally:
         db.close()
