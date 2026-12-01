@@ -237,3 +237,62 @@ def test_indexed_csv_delete_action_unpublishes_and_cleans_derived_index(app, dis
     assert done["deleted"] == 1
     assert not archive.exists() and not index.exists()
     assert not publication.load().get(sid) and zim_jobs.read(sid) is None
+
+
+def test_indexed_csv_replacement_and_rollback_retains_both_searchable_indexes(disk, monkeypatch):
+    """Staging a new indexed edition never changes the serving or rollback index."""
+    import gzip
+    import os
+
+    from theaxiom import pdf_source, structured_index, structured_index_store
+
+    sid = "indexed-rollbacks"
+    before = gzip.compress(b"id,name\\n1,Apples\\n2,Bread\\n")
+    after = gzip.compress(b"id,name\\n1,Carrots\\n2,Beans\\n")
+    fields = dict(data_columns="id,name", data_title_field="name",
+                  data_index='{"compression":"gzip"}', license="CC0",
+                  update_policy="disabled")
+    old_config = config(before, "csv", **fields)
+    new_config = config(after, "csv", **fields)
+    original = zim_source.install_stream(sid, old_config, io.BytesIO(before))
+    live = dict(source_id=sid, state="completed", active=False, verified=True,
+                configuration=zim_jobs.identity(old_config), artifact=original)
+    zim_jobs.save(live)
+
+    projection = data.indexed_projection(old_config)
+    root = disk / "library/csv"
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        mount = pdf_source._mount_id(fd)
+
+        def titles(digest, query):
+            with structured_index_store.open_installed(fd, mount, sid, digest, projection) as db:
+                rows, _ = structured_index.page(db, query)
+                return [row[1][1] for row in rows]
+
+        assert titles(original["sha256"], "Apples") == ["Apples"]
+        zim_jobs.prepare_candidate(sid, new_config)
+        assert zim_jobs.read(sid) == live
+
+        @contextmanager
+        def transport(url, **kwargs):
+            stream = io.BytesIO(after)
+            stream.total_size, stream.etag, stream.last_modified = len(after), '"new-edition"', None
+            yield stream
+
+        monkeypatch.setattr(zim_source.pdf_transport, "open_pdf", transport)
+        candidate = zim_jobs.acquire_candidate(sid, new_config)
+        assert candidate["state"] == "verified"
+        assert zim_jobs.read(sid) == live
+        assert titles(original["sha256"], "Apples") == ["Apples"]
+        assert titles(candidate["artifact"]["sha256"], "Carrots") == ["Carrots"]
+
+        activated = zim_jobs.activate_candidate(sid, new_config)
+        assert activated["artifact"] == candidate["artifact"]
+        assert titles(activated["artifact"]["sha256"], "Carrots") == ["Carrots"]
+        assert zim_jobs.rollback_candidate(sid, new_config) == live
+        assert zim_jobs.read(sid) == live
+        assert titles(original["sha256"], "Apples") == ["Apples"]
+        assert titles(activated["artifact"]["sha256"], "Carrots") == ["Carrots"]
+    finally:
+        os.close(fd)
