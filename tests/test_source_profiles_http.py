@@ -965,34 +965,55 @@ def test_public_layout_order_groups_reset_and_publication_boundary(app, monkeypa
     assert saved["layout"] == layout
     request("/api/library-layout", payload, status=409)
     page = request("/")
-    assert page.index(second) < page.index(first) < page.index(later)
-    assert "<h2>Science &amp; Education</h2>" in page
-    assert "<h2>Other sources</h2>" in page
-    assert page.index('id="library-search"') < page.index(second)
-    assert page.index('href="#getting-started"') < page.index(second)
+    group_tile = 'href="/?category=' + group_id + '" data-library-group="group:' + group_id + '"'
+    assert group_tile in page and later in page
+    assert first not in page and second not in page
+    assert "<h3>Science &amp; Education</h3>" in page
+    assert "2 published sources" in page
+    assert page.index('id="library-search"') < page.index(group_tile)
+    assert page.index('href="#getting-started"') < page.index(group_tile)
     assert "Private reference" not in page
     filtered = request("/?category=" + group_id)
-    assert second in filtered and first in filtered and later not in filtered
-    assert "<h2>Science &amp; Education</h2>" not in filtered
+    assert filtered.index(second) < filtered.index(first)
+    assert later not in filtered and group_tile not in filtered
     assert "Private reference" not in filtered
     admin_order = request("/api/sources")["library_order"]
     assert admin_order.index("fema-ready") < admin_order.index(SID) < admin_order.index("later")
     saved = request("/api/library-layout", {
         "revision": saved["revision"], "layout": {
             "source_order": ["fema-ready", "later", SID, "private"],
-            "group_by": "categories", "preserve_source_order": True,
+            "group_by": "none", "preserve_source_order": True,
+            "homepage": {"mode": "categories", "modes": {
+                "categories": {"sort": "custom", "standalone": ["later", SID, "private"],
+                               "order": ["group:" + group_id, "source:later", "source:" + SID, "source:private"]},
+                "sources": {"sort": "custom"},
+            }},
         },
     })
     reordered = request("/")
-    assert reordered.index(second) < reordered.index(later) < reordered.index(first)
+    assert reordered.index(group_tile) < reordered.index(later) < reordered.index(first)
+    assert second not in reordered and "Private reference" not in reordered
     admin_order = request("/api/sources")["library_order"]
     assert admin_order[:3] == ["fema-ready", "later", SID]
+    # Switching modes must not lose custom mixed ordering or expose private sources.
+    layout = saved["layout"]
+    layout["homepage"]["mode"] = "sources"
+    saved = request("/api/library-layout", {"revision": saved["revision"], "layout": layout})
+    reordered = request("/")
+    assert reordered.index(second) < reordered.index(later) < reordered.index(first)
+    assert group_tile not in reordered and "Private reference" not in reordered
+    layout["homepage"]["mode"] = "categories"
+    saved = request("/api/library-layout", {"revision": saved["revision"], "layout": layout})
+    reordered = request("/")
+    assert reordered.index(group_tile) < reordered.index(later) < reordered.index(first)
+    assert "Private reference" not in reordered
     removed = mutate(request, saved, "remove", sid="private")
     assert removed["library_layout"]["source_order"] == ["fema-ready", "later", SID]
     assert request("/api/library-layout", {"revision": removed["revision"], "layout": None})["layout"] is None
     reset_page = request("/")
     assert reset_page.index(first) < reset_page.index(second) < reset_page.index(later)
-    assert "<h2>Science &amp; Education</h2>" not in reset_page
+    assert group_tile not in reset_page
+    assert "Private reference" not in reset_page
 
 
 def test_public_search_groups_two_published_zims_and_hides_unpublished(app, monkeypatch):
