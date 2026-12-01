@@ -208,3 +208,31 @@ def test_zip_ambiguous_nested_basename_fails_closed(tmp_path):
                           columns=FIELDS, title="name", compression="zip",
                           member="foods.tsv", delimiter="\t")
     assert not (tmp_path / "ambiguous.sqlite").exists()
+
+
+def test_large_dirty_text_is_bounded_without_rejecting_dataset(tmp_path):
+    payload = ("code\tname\tingredients\n001\tApple\twater\x00salt\x0b\n"
+               "002\tBread\t" + "x" * (index.MAX_CELL_CHARS + 1) + "\n").encode()
+    dest = tmp_path / "dirty.sqlite"
+    source = archive("gzip", payload)
+    original = source.getvalue()
+    assert index.build_index(source, dest, columns=FIELDS, title="name",
+                             delimiter="\t", compression="gzip") == 2
+    assert source.getvalue() == original
+    with index.open_index(dest) as db:
+        assert index.record(db, 1) == ("001", "Apple", "water�salt�")
+        value = index.record(db, 2)[2]
+        assert len(value) == index.MAX_CELL_CHARS
+        assert value.endswith("[truncated in index]")
+        assert index.page(db, "bread")[0][0][0] == 2
+
+
+def test_projection_bounds_entire_row_and_preserves_relationship_keys():
+    columns = ["identifier", "a", "b", "c", "d", "e"]
+    cells = ["key"] + ["x" * index.MAX_CELL_CHARS] * 5
+    projected = index._project_cells(cells, columns, {"identifier"})
+    assert projected[0] == "key"
+    assert sum(map(len, projected)) <= index.MAX_ROW_CHARS
+    assert all(len(c) <= index.MAX_CELL_CHARS for c in projected)
+    with pytest.raises(ValueError, match="relationship key"):
+        index._project_cells(["bad\x00key", "text"], ["identifier", "a"], {"identifier"})

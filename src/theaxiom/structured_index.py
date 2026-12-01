@@ -106,10 +106,44 @@ def _text_stream(archive, *, compression, member, expanded_limit, stop):
         raise ValueError("Invalid compression or archive member")
 
 
+_UNDISPLAYABLE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff]")
+
+
 def _valid_text(value, limit):
-    return len(value) <= limit and not any(
-        (ord(c) < 32 and c not in "\r\n\t") or 0xD800 <= ord(c) <= 0xDFFF
-        for c in value)
+    return len(value) <= limit and _UNDISPLAYABLE.search(value) is None
+_TRUNCATED = "… [truncated in index]"
+
+
+def _project_cells(cells, columns, key_fields=()):
+    """Bound display/search text while retaining the original archive unchanged.
+
+    Relationship identifiers must remain exact; never normalize or truncate keys.
+    """
+    keys = set(key_fields)
+    if not any(not _valid_text(c, MAX_CELL_CHARS) for c in cells) and sum(map(len, cells)) <= MAX_ROW_CHARS:
+        return cells
+    result = list(cells)
+    for i, (column, cell) in enumerate(zip(columns, cells)):
+        if column in keys:
+            if not _valid_text(cell, MAX_CELL_CHARS):
+                raise ValueError("Invalid indexed relationship key")
+        else:
+            result[i] = _UNDISPLAYABLE.sub("�", cell)
+            if len(result[i]) > MAX_CELL_CHARS:
+                result[i] = result[i][:MAX_CELL_CHARS - len(_TRUNCATED)] + _TRUNCATED
+    excess = sum(map(len, result)) - MAX_ROW_CHARS
+    for i in sorted(range(len(result)), key=lambda i: len(result[i]), reverse=True):
+        if excess <= 0:
+            break
+        if columns[i] in keys:
+            continue
+        remove = min(excess, max(0, len(result[i]) - len(_TRUNCATED)))
+        if remove:
+            result[i] = result[i][:len(result[i]) - remove - len(_TRUNCATED)] + _TRUNCATED
+            excess -= remove
+    if excess > 0:
+        raise ValueError("Indexed relationship keys exceed row text limit")
+    return result
 
 
 def _options(columns, title, delimiter, compression, member):
@@ -360,6 +394,7 @@ def build_index(archive, destination, *, columns, title, delimiter=",",
                     or any(c not in header for c in columns)):
                 raise ValueError("Missing or invalid indexed data columns")
             indexes = [header.index(c) for c in columns]
+            key_fields = {spec["parent"] for spec in specs}
             for record in reader:
                 if stop():
                     raise Cancelled("Index preparation cancelled")
@@ -368,9 +403,7 @@ def build_index(archive, destination, *, columns, title, delimiter=",",
                 if len(record) != len(header) or count >= row_limit:
                     raise ValueError("Invalid data row width or row limit exceeded")
                 cells = [record[i] for i in indexes]
-                if sum(map(len, cells)) > MAX_ROW_CHARS or any(
-                        not _valid_text(c, MAX_CELL_CHARS) for c in cells):
-                    raise ValueError("Indexed data cell exceeds text limits")
+                cells = _project_cells(cells, columns, key_fields)
                 count += 1
                 expanded += sum(len(c.encode("utf-8")) for c in cells)
                 batch.append((count, json.dumps(cells, ensure_ascii=False),
