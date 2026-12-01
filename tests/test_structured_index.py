@@ -1,0 +1,111 @@
+"""Offline regression tests for the streaming structured index primitive."""
+import gzip
+import io
+import sqlite3
+import zipfile
+
+import pytest
+
+from theaxiom import structured_index as index
+
+
+DATA = b"code\tname\tingredients\n00123\tApple Juice\tApples, water\n00456\tBread\tWheat flour\n00789\tApple Pie\tWheat, apple\n"
+FIELDS = ("code", "name", "ingredients")
+
+
+def archive(kind, data=DATA):
+    if kind == "gzip":
+        return io.BytesIO(gzip.compress(data))
+    if kind == "zip":
+        result = io.BytesIO()
+        with zipfile.ZipFile(result, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
+            bundle.writestr("edition/foods.tsv", data)
+            bundle.writestr("edition/notes.txt", "Provenance")
+        return result
+    return io.BytesIO(data)
+
+
+@pytest.mark.parametrize("kind", ["none", "gzip", "zip"])
+def test_streaming_archive_index_and_search(tmp_path, kind):
+    dest = tmp_path / "index.sqlite"
+    progress = []
+    assert index.build_index(
+        archive(kind), dest, columns=FIELDS, title="name", delimiter="\t",
+        compression=kind, member="edition/foods.tsv" if kind == "zip" else "",
+        progress=lambda *args: progress.append(args)) == 3
+    assert progress[-1][0] == 3
+    with index.open_index(dest) as db:
+        assert index.metadata(db) == {"columns": FIELDS, "title": "name", "count": 3}
+        rows, more = index.page(db, "APPLE", limit=1)
+        assert rows == [(1, ("00123", "Apple Juice", "Apples, water"))]
+        assert more
+        rows, more = index.page(db, "apple", offset=1, limit=1)
+        assert rows == [(3, ("00789", "Apple Pie", "Wheat, apple"))]
+        assert not more
+        assert index.page(db, "456")[0][0][0] == 2
+        assert index.page(db, "wheat")[0][0][0] == 2
+        assert len(index.page(db, "ap")[0]) == 2
+        assert len(index.page(db)[0]) == 3
+        assert index.record(db, 2) == ("00456", "Bread", "Wheat flour")
+        assert index.record(db, 4) is None
+        with pytest.raises(sqlite3.OperationalError):
+            db.execute("DELETE FROM records")
+
+
+def test_streaming_beyond_existing_row_limit(tmp_path):
+    n = 50_001
+    data = b"id,name\n" + b"1,food\n" * n
+    dest = tmp_path / "large.sqlite"
+    assert index.build_index(archive("gzip", data), dest, columns=("id", "name"),
+                             title="name", compression="gzip") == n
+    with index.open_index(dest) as db:
+        assert index.metadata(db)["count"] == n
+        assert index.page(db, offset=50_000) == ([(50_001, ("1", "food"))], False)
+
+
+@pytest.mark.parametrize("data,kwargs", [
+    (DATA, {"expanded_limit": 10}),
+    (DATA, {"row_limit": 2}),
+    (b"code\tname\tname\n1\tA\tB\n", {}),
+    (b"code\tname\tingredients\n1\tA\n", {}),
+    (b"code\tname\tingredients\n1\tA\t\xff\n", {}),
+])
+def test_invalid_input_leaves_no_index(tmp_path, data, kwargs):
+    dest = tmp_path / "index.sqlite"
+    with pytest.raises((ValueError, UnicodeError)):
+        index.build_index(archive("gzip", data), dest, columns=FIELDS, title="name",
+                          compression="gzip", delimiter="\t", **kwargs)
+    assert not dest.exists()
+
+
+def test_cancel_preserves_existing_destination(tmp_path):
+    dest = tmp_path / "index.sqlite"
+    with pytest.raises(index.Cancelled):
+        index.build_index(archive("gzip"), dest, columns=FIELDS, title="name",
+                          compression="gzip", delimiter="\t", stop=lambda: True)
+    assert not dest.exists()
+    dest.write_bytes(b"existing")
+    with pytest.raises(FileExistsError):
+        index.build_index(archive("gzip"), dest, columns=FIELDS, title="name",
+                          compression="gzip", delimiter="\t")
+    assert dest.read_bytes() == b"existing"
+
+
+def test_zip_exact_member_no_extraction(tmp_path):
+    dest = tmp_path / "index.sqlite"
+    with pytest.raises(ValueError, match="one unencrypted"):
+        index.build_index(archive("zip"), dest, columns=FIELDS, title="name",
+                          compression="zip", delimiter="\t", member="foods.tsv")
+    assert not dest.exists()
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_fts_query_is_literal(tmp_path):
+    dest = tmp_path / "index.sqlite"
+    data = b'code,name,ingredients\n1,"a ""quoted"" name",water\n2,Other,flour\n'
+    index.build_index(archive("none", data), dest, columns=FIELDS, title="name")
+    with index.open_index(dest) as db:
+        assert index.page(db, '"quoted"')[0][0][0] == 1
+        assert index.page(db, "water OR flour") == ([], False)
+        with pytest.raises(ValueError):
+            index.page(db, limit=101)
