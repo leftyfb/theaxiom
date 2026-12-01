@@ -639,13 +639,13 @@ class CatalogStore:
                 raise CatalogError("invalid bulk grouping IDs")
         elif group_ids is not None:
             raise CatalogError("unexpected grouping IDs")
-        if operation not in ("bulk-add", "bulk-remove", "bulk-replace", "create", "rename", "delete", "add-members", "remove-members", "initialize-categories", "merge-defaults"):
+        if operation not in ("bulk-add", "bulk-remove", "bulk-replace", "create", "rename", "delete", "add-members", "remove-members", "reorder-members", "initialize-categories", "merge-defaults"):
             raise CatalogError("unknown group operation")
         if operation in ("create", "rename"):
             self._validate_field("title", name)
             if len(name) > MAX_GROUP_NAME or name != name.strip() or source_ids is not None:
                 raise CatalogError("invalid group name or fields")
-        elif bulk or operation in ("add-members", "remove-members"):
+        elif bulk or operation in ("add-members", "remove-members", "reorder-members"):
             if name is not None or not isinstance(source_ids, list) or not 0 < len(source_ids) <= MAX_ENTRIES:
                 raise CatalogError("invalid membership request")
             for sid in source_ids:
@@ -679,7 +679,7 @@ class CatalogStore:
                             members.update(selected)
                         elif operation == "bulk-replace" or (operation == "bulk-remove" and item["group_id"] in targets):
                             members.difference_update(selected)
-                        item["source_ids"] = sorted(members)
+                        item["source_ids"] = [sid for sid in item["source_ids"] if sid in members] + sorted(members - set(item["source_ids"]))
                 elif operation == "merge-defaults":
                     self._merge_starter_groups(state)
                 elif operation == "initialize-categories":
@@ -701,12 +701,15 @@ class CatalogStore:
                     else:
                         if not set(source_ids) <= known:
                             raise CatalogError("unknown source ID")
-                        members = set(group["source_ids"])
-                        if operation == "add-members":
-                            members.update(source_ids)
+                        if operation == "reorder-members":
+                            if set(source_ids) != set(group["source_ids"]):
+                                raise CatalogError("member order must contain exactly the current memberships")
+                            group["source_ids"] = list(source_ids)
+                        elif operation == "add-members":
+                            group["source_ids"].extend(sorted(set(source_ids) - set(group["source_ids"])))
                         else:
-                            members.difference_update(source_ids)
-                        group["source_ids"] = sorted(members)
+                            removed = set(source_ids)
+                            group["source_ids"] = [sid for sid in group["source_ids"] if sid not in removed]
                 state["revision"] += 1
                 state["updated_at"] = datetime.now(timezone.utc).isoformat()
                 self._atomic_write(self._validated_payload(state))
