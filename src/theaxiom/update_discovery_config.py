@@ -99,14 +99,14 @@ def settings(config):
             resolved = "archive"
         elif kind == "kolibri":
             resolved = "kolibri"
-        elif kind in {"pdf", "epub"} and pdf_source.valid_source_url(endpoint or download):
+        elif kind in {"pdf", "epub", "csv", "json"} and pdf_source.valid_source_url(endpoint or download):
             resolved = "head"
         else:
             resolved = "manual"
     else:
         resolved = method
     if ((resolved == "kiwix" and kind != "zim")
-            or (resolved == "head" and kind not in {"pdf", "epub"})):
+            or (resolved == "head" and kind not in {"pdf", "epub", "csv", "json"})):
         raise ValueError("Discovery method is incompatible with the source format")
     if resolved == "kiwix":
         if endpoint and endpoint != OPDS:
