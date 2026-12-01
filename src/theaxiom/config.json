@@ -1,5 +1,5 @@
 {
-  "version": 7,
+  "version": 8,
   "sources": [
     {
       "source_id": "wikipedia-en",
@@ -511,6 +511,52 @@
         "update_method": "head",
         "update_endpoint": "https://archive.org/download/farmmechanicsdra00newy/farmmechanicsdra00newy.pdf",
         "update_policy": "notify"
+      }
+    },
+    {
+      "source_id": "open-food-facts",
+      "title": "Open Food Facts — English",
+      "description": "Crowdsourced packaged-food product and ingredient information; not a food-safety authority.",
+      "kind": "planned",
+      "issue": 42,
+      "availability": "planned",
+      "introduced_in": 8,
+      "icon_png": "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAiElEQVR4nNWTSw6AIAxEuYbX8ibef6FxYWKw05l+FtikCZShr1AY236cyB/Lrt8+KpsVnQlQkyv6D2AWsytiEBOQ7QEFRKpXC4IAS8xiJcBs7YD2E1g9QAC5B2yDMi/9g8gaBHjiaBwCPKiXbF0AshbAOxkarwuYk7B5CsCeYxoQtfIzzfr/ARfgalcYJ9mzyQAAAABJRU5ErkJggg==",
+      "setup": {
+        "format": "csv",
+        "source_url": "https://static.openfoodfacts.org/data/en.openfoodfacts.org.products.csv.gz",
+        "publisher": "Open Food Facts contributors",
+        "edition": "Mutable reduced English TSV export",
+        "language": "eng",
+        "provenance": "Official dataset https://world.openfoodfacts.org/data ; reduced English gzip TSV. Verify export headers, effective content date and response validators before downloading. No product images bundled.",
+        "license": "Open Food Facts database ODbL 1.0; individual contents Database Contents License. Attribute Open Food Facts and contributors, preserve share-alike requirements for derivative databases. Product records are community-contributed, not food-safety advice.",
+        "data_columns": "code,product_name,brands,ingredients_text,categories",
+        "data_title_field": "product_name",
+        "data_index": "{\"compression\":\"gzip\",\"delimiter\":\"\\t\"}",
+        "update_policy": "disabled"
+      }
+    },
+    {
+      "source_id": "usda-fooddata-central",
+      "title": "USDA FoodData Central",
+      "description": "USDA nutritional composition data. Not food-safety, preservation or clinical guidance.",
+      "kind": "planned",
+      "issue": 42,
+      "availability": "planned",
+      "introduced_in": 8,
+      "icon_png": "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAiElEQVR4nNWTSw6AIAxEuYbX8ibef6FxYWKw05l+FtikCZShr1AY236cyB/Lrt8+KpsVnQlQkyv6D2AWsytiEBOQ7QEFRKpXC4IAS8xiJcBs7YD2E1g9QAC5B2yDMi/9g8gaBHjiaBwCPKiXbF0AshbAOxkarwuYk7B5CsCeYxoQtfIzzfr/ARfgalcYJ9mzyQAAAABJRU5ErkJggg==",
+      "setup": {
+        "format": "csv",
+        "source_url": "https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_csv_2026-10-29.zip",
+        "publisher": "USDA Agricultural Research Service / FoodData Central",
+        "edition": "October 29, 2026, Version 16.0",
+        "language": "eng",
+        "provenance": "USDA https://fdc.nal.usda.gov/download-datasets/ ; publisher lists 463 MB compressed and 3.1 GB expanded. Exact bytes, digest and selected ZIP member paths must be verified on acquisition. No data bundled.",
+        "license": "USDA FoodData Central U.S. federal government data, generally public domain; acknowledge USDA. Branded submissions and third-party materials may have separate conditions. Nutrition values are not validated food-safety guidance.",
+        "data_columns": "fdc_id,description,data_type,publication_date",
+        "data_title_field": "description",
+        "data_index": "{\"compression\":\"zip\",\"member\":\"food.csv\",\"relations\":[{\"name\":\"Nutrients\",\"member\":\"food_nutrient.csv\",\"parent\":\"fdc_id\",\"foreign\":\"fdc_id\",\"columns\":[\"fdc_id\",\"nutrient_id\",\"amount\"],\"reference\":{\"member\":\"nutrient.csv\",\"foreign\":\"nutrient_id\",\"key\":\"id\",\"columns\":[\"id\",\"name\",\"unit_name\"]}}]}",
+        "update_policy": "disabled"
       }
     },
     {
