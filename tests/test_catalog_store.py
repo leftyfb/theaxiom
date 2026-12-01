@@ -445,7 +445,7 @@ def test_hearham_seed_upgrade_preserves_existing_catalog(tmp_path):
     assert [row["source_id"] for row in upgraded["sources"][-2:]] == ["hearham", "mdwiki"]
     removed = store.mutate("remove", "hearham", {}, upgraded["revision"])
     assert store.get() == removed
-    assert json.loads(store.path.read_bytes())["seed_version"] == 7
+    assert json.loads(store.path.read_bytes())["seed_version"] == 8
 
 
 def test_mdwiki_seed_upgrade_is_opt_in_and_preserves_operator_changes(tmp_path):
@@ -479,7 +479,7 @@ def test_mdwiki_seed_upgrade_is_opt_in_and_preserves_operator_changes(tmp_path):
     assert store.get() == edited
     removed = store.mutate("remove", "mdwiki", {}, edited["revision"])
     assert store.get() == removed
-    assert json.loads(store.path.read_bytes())["seed_version"] == 7
+    assert json.loads(store.path.read_bytes())["seed_version"] == 8
 
 
 # Exact placeholder shipped in seed catalog v6 (not a replacement logo).
@@ -507,7 +507,7 @@ def test_versioned_icon_replacement_preserves_operator_settings(tmp_path):
     assert upgraded["groups"] == saved["groups"]
     assert upgraded["revision"] == saved["revision"] + 1
     assert store.get() == upgraded
-    assert json.loads(store.path.read_bytes())["seed_version"] == 7
+    assert json.loads(store.path.read_bytes())["seed_version"] == 8
 
 
 def test_versioned_icon_replacement_preserves_custom_blank_and_deleted_sources(tmp_path):
