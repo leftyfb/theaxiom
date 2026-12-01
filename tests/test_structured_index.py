@@ -109,3 +109,54 @@ def test_fts_query_is_literal(tmp_path):
         assert index.page(db, "water OR flour") == ([], False)
         with pytest.raises(ValueError):
             index.page(db, limit=101)
+
+
+def related_archive():
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
+        bundle.writestr("edition/items.csv", "item_id,description\n001,First item\n002,Second item\n")
+        bundle.writestr("edition/measurements.csv",
+                        "item_id,measure_id,amount\n001,9,12.5\n001,10,7\n002,9,99\n")
+        bundle.writestr("edition/dictionary.csv", "id,label,unit\n9,Weight,g\n10,Length,cm\n")
+    return data
+
+
+RELATIONS = [{
+    "name": "Measurements", "member": "edition/measurements.csv",
+    "parent": "item_id", "foreign": "item_id",
+    "columns": ["item_id", "measure_id", "amount"],
+    "reference": {
+        "member": "edition/dictionary.csv", "foreign": "measure_id",
+        "key": "id", "columns": ["id", "label", "unit"],
+    },
+}]
+
+
+def test_generic_related_table_and_dictionary(tmp_path):
+    dest = tmp_path / "related.sqlite"
+    assert index.build_index(
+        related_archive(), dest, columns=("item_id", "description"), title="description",
+        compression="zip", member="edition/items.csv", relations=RELATIONS) == 2
+    with index.open_index(dest) as db:
+        assert index.page(db, "first")[0][0][0] == 1
+        assert index.related(db, 1, 0, limit=1) == ([
+            (("001", "9", "12.5"), ("9", "Weight", "g"))
+        ], True)
+        assert index.related(db, 1, 0, offset=1) == ([
+            (("001", "10", "7"), ("10", "Length", "cm"))
+        ], False)
+        assert index.related(db, 2, 0) == ([
+            (("002", "9", "99"), ("9", "Weight", "g"))
+        ], False)
+        assert index.related(db, 3, 0) == ([], False)
+        with pytest.raises(ValueError, match="Unknown relationship"):
+            index.related(db, 1, 1)
+
+
+def test_relation_archive_budget_and_failure_cleanup(tmp_path):
+    dest = tmp_path / "related.sqlite"
+    with pytest.raises(ValueError, match="Expanded relationships"):
+        index.build_index(
+            related_archive(), dest, columns=("item_id", "description"), title="description",
+            compression="zip", member="edition/items.csv", relations=RELATIONS, expanded_limit=100)
+    assert not dest.exists()
