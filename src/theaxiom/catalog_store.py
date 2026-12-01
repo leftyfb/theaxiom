@@ -36,7 +36,9 @@ MAX_CATALOG_BYTES = 256 * 1024 + 2 * 100 * MAX_ICON_FIELD
 MAX_ENTRIES = 100
 MAX_FIELD = 512
 GROUP_KINDS = frozenset({'categories', 'collections', 'tags'})
-LIBRARY_GROUP_MODES = ("none", "categories", "collections")
+LIBRARY_GROUP_MODES = ("none", "categories", "collections", "tags")
+HOMEPAGE_MODES = ("sources", "categories", "collections", "tags")
+HOMEPAGE_SORTS = ("alphabetical", "date-added", "custom")
 MAX_GROUPS = 100
 MAX_GROUP_NAME = 100
 DEFAULT_CATEGORIES = (
@@ -322,7 +324,7 @@ class CatalogStore:
     @staticmethod
     def _validate_collection(state):
         required = HEADER_FIELDS | {"sources"}
-        if (not required <= state.keys() or state.keys() - (required | {"groups", "starter_groups_initialized", "library_layout", "seed_version"})
+        if (not required <= state.keys() or state.keys() - (required | {"groups", "starter_groups_initialized", "library_layout", "seed_version", "added_at"})
                 or not isinstance(state["sources"], list)
                 or ("seed_version" in state and (type(state["seed_version"]) is not int or state["seed_version"] < 0))
                 or ("starter_groups_initialized" in state and state["starter_groups_initialized"] is not True)):
@@ -352,11 +354,13 @@ class CatalogStore:
         if "groups" in state:
             self._validate_groups(state["groups"], ids)
         if "library_layout" in state:
-            self._validate_library_layout(state["library_layout"], ids)
+            self._validate_library_layout(state["library_layout"], ids, state.get("groups", []))
+        if "added_at" in state:
+            self._validate_added_at(state["added_at"], ids, state.get("groups", []))
 
-    def _validate_library_layout(self, layout, known):
+    def _validate_library_layout(self, layout, known, groups=()):
         if (not isinstance(layout, dict)
-                or layout.keys() - {"preserve_source_order"} != {"source_order", "group_by"}
+                or layout.keys() - {"preserve_source_order", "homepage"} != {"source_order", "group_by"}
                 or type(layout.get("preserve_source_order", False)) is not bool):
             raise CatalogError("invalid library layout")
         order = layout["source_order"]
@@ -366,6 +370,62 @@ class CatalogStore:
             self._validate_id(sid)
         if len(set(order)) != len(order) or not set(order) <= known:
             raise CatalogError("library layout contains duplicate or unknown source IDs")
+        if "homepage" in layout:
+            self._validate_homepage(layout["homepage"], known, groups)
+
+    def _validate_homepage(self, homepage, known, groups):
+        if (not isinstance(homepage, dict) or set(homepage) != {"mode", "modes"}
+                or homepage["mode"] not in HOMEPAGE_MODES
+                or not isinstance(homepage["modes"], dict)
+                or not set(homepage["modes"]) <= set(HOMEPAGE_MODES)):
+            raise CatalogError("invalid homepage configuration")
+        for mode, config in homepage["modes"].items():
+            required = {"sort"} if mode == "sources" else {"sort", "standalone", "order"}
+            if not isinstance(config, dict) or set(config) != required or config["sort"] not in HOMEPAGE_SORTS:
+                raise CatalogError("invalid homepage mode configuration")
+            if mode == "sources":
+                continue
+            standalone, order = config["standalone"], config["order"]
+            if not isinstance(standalone, list) or len(standalone) > MAX_ENTRIES:
+                raise CatalogError("invalid standalone source selection")
+            for sid in standalone:
+                self._validate_id(sid)
+            if len(set(standalone)) != len(standalone) or not set(standalone) <= known:
+                raise CatalogError("duplicate or unknown standalone source")
+            valid = {"source:" + sid for sid in standalone}
+            valid.update("group:" + group["group_id"] for group in groups if group["kind"] == mode)
+            if (not isinstance(order, list) or len(order) > MAX_ENTRIES + MAX_GROUPS
+                    or any(not isinstance(key, str) or key not in valid for key in order)
+                    or len(set(order)) != len(order)):
+                raise CatalogError("invalid homepage tile order")
+
+    def _validate_added_at(self, dates, known, groups):
+        valid = {"source:" + sid for sid in known}
+        valid.update(group["kind"] + ":" + group["group_id"] for group in groups)
+        if not isinstance(dates, dict) or not set(dates) <= valid:
+            raise CatalogError("invalid library creation dates")
+        for stamp in dates.values():
+            try:
+                if not isinstance(stamp, str) or len(stamp) > 64 or datetime.fromisoformat(stamp).utcoffset() is None:
+                    raise ValueError
+            except ValueError as exc:
+                raise CatalogError("invalid library creation date") from exc
+
+    @staticmethod
+    def _prune_homepage(state, kind, item_id):
+        state.get("added_at", {}).pop(kind + ":" + item_id, None)
+        modes = state.get("library_layout", {}).get("homepage", {}).get("modes", {})
+        for mode, config in modes.items():
+            if mode == "sources":
+                continue
+            if kind == "source":
+                config["standalone"] = [sid for sid in config["standalone"] if sid != item_id]
+                key = "source:" + item_id
+            elif kind == mode:
+                key = "group:" + item_id
+            else:
+                continue
+            config["order"] = [entry for entry in config["order"] if entry != key]
 
     def _validated_payload(self, state):
         self._validate_v2(state)
@@ -437,7 +497,7 @@ class CatalogStore:
 
     @staticmethod
     def _snapshot(state):
-        return {key: state[key] for key in ("revision", "updated_at", "sources", "groups", "library_layout") if key in state}
+        return {key: state[key] for key in ("revision", "updated_at", "sources", "groups", "library_layout", "added_at") if key in state}
 
     @staticmethod
     def _apply_fields(record, fields):
@@ -533,6 +593,7 @@ class CatalogStore:
                     if source_id in records:
                         raise CatalogError("source ID already exists")
                     state["sources"].append(self._record(source_id, fields))
+                    state.setdefault("added_at", {})["source:" + source_id] = datetime.now(timezone.utc).isoformat()
                 else:
                     if source_id not in records:
                         raise CatalogError("source not found")
@@ -540,6 +601,7 @@ class CatalogStore:
                         self._apply_fields(records[source_id], fields)
                     else:
                         state["sources"].remove(records[source_id])
+                        self._prune_homepage(state, "source", source_id)
                         for group in state.get("groups", []):
                             group["source_ids"] = [sid for sid in group["source_ids"] if sid != source_id]
                         if layout := state.get("library_layout"):
@@ -589,7 +651,7 @@ class CatalogStore:
                 if layout is None:
                     state.pop("library_layout", None)
                 else:
-                    self._validate_library_layout(layout, {record["source_id"] for record in state["sources"]})
+                    self._validate_library_layout(layout, {record["source_id"] for record in state["sources"]}, state.get("groups", []))
                     state["library_layout"] = layout
                 state["revision"] += 1
                 state["updated_at"] = datetime.now(timezone.utc).isoformat()
@@ -691,6 +753,7 @@ class CatalogStore:
                     if group is not None:
                         raise CatalogError("group ID already exists")
                     groups.append(dict(kind=kind, group_id=group_id, name=name, source_ids=[]))
+                    state.setdefault("added_at", {})[kind + ":" + group_id] = datetime.now(timezone.utc).isoformat()
                 else:
                     if group is None:
                         raise CatalogError("group not found")
@@ -698,6 +761,7 @@ class CatalogStore:
                         group["name"] = name
                     elif operation == "delete":
                         groups.remove(group)
+                        self._prune_homepage(state, kind, group_id)
                     else:
                         if not set(source_ids) <= known:
                             raise CatalogError("unknown source ID")
