@@ -203,6 +203,9 @@ def test_source_editor_group_membership_controls():
     page = render([profile()], catalog=dict(sources=[profile()], revision=1, groups=groups))
     for kind in ("categories", "tags", "collections"):
         assert f'data-editor-group="{kind}"' in page
+    assert 'data-source-organization' in page
+    assert 'data-membership-remove="winter"' in page
+    assert 'data-membership-create' in page
     assert 'id="editor-new-tag"' in page
     assert 'value="winter" data-editor-member>Winter' in page
     assert "wasMember === option.checked" in page

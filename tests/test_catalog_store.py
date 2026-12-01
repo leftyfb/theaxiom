@@ -308,6 +308,19 @@ class CatalogStoreTests(unittest.TestCase):
             self.assertEqual(group["source_ids"], ["wikipedia-en", "guide"])
         self.assertEqual(catalog_store.CatalogStore(self.path).get(), state)
 
+    def test_create_and_assign_is_atomic(self):
+        state = self.store.get()
+        before = self.path.read_bytes()
+        with self.assertRaises(catalog_store.CatalogError):
+            self.store.mutate_group("create-and-assign", "collections", "new", state["revision"],
+                                    name="New collection", source_ids=["unknown"])
+        self.assertEqual(self.path.read_bytes(), before)
+        state = self.store.mutate_group("create-and-assign", "collections", "new", state["revision"],
+                                        name="New collection", source_ids=["wikipedia-en"])
+        group = next(g for g in state["groups"] if g["kind"] == "collections" and g["group_id"] == "new")
+        self.assertEqual(group["source_ids"], ["wikipedia-en"])
+        self.assertIn("collections:new", state["added_at"])
+
     def test_default_groups_seed_fresh_and_never_automatically_reseed_deleted_group(self):
         initial = self.store.get()
         state = initial

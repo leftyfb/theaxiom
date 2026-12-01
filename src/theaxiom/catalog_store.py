@@ -702,20 +702,20 @@ class CatalogStore:
                 raise CatalogError("invalid bulk grouping IDs")
         elif group_ids is not None:
             raise CatalogError("unexpected grouping IDs")
-        if operation not in ("bulk-add", "bulk-remove", "bulk-replace", "create", "rename", "delete", "add-members", "remove-members", "reorder-members", "initialize-categories", "merge-defaults"):
+        if operation not in ("bulk-add", "bulk-remove", "bulk-replace", "create", "create-and-assign", "rename", "delete", "add-members", "remove-members", "reorder-members", "initialize-categories", "merge-defaults"):
             raise CatalogError("unknown group operation")
-        if operation in ("create", "rename"):
+        if operation in ("create", "create-and-assign", "rename"):
             self._validate_field("title", name)
-            if len(name) > MAX_GROUP_NAME or name != name.strip() or source_ids is not None:
+            if len(name) > MAX_GROUP_NAME or name != name.strip() or (operation != "create-and-assign" and source_ids is not None):
                 raise CatalogError("invalid group name or fields")
-        elif bulk or operation in ("add-members", "remove-members", "reorder-members"):
-            if name is not None or not isinstance(source_ids, list) or not 0 < len(source_ids) <= MAX_ENTRIES:
+        if bulk or operation in ("add-members", "remove-members", "reorder-members", "create-and-assign"):
+            if (name is not None and operation != "create-and-assign") or not isinstance(source_ids, list) or not 0 < len(source_ids) <= MAX_ENTRIES:
                 raise CatalogError("invalid membership request")
             for sid in source_ids:
                 self._validate_id(sid)
             if len(set(source_ids)) != len(source_ids):
                 raise CatalogError("duplicate source IDs")
-        elif name is not None or source_ids is not None:
+        elif operation not in ("create", "rename") and (name is not None or source_ids is not None):
             raise CatalogError("operation does not accept group fields")
         if operation in ("initialize-categories", "merge-defaults") and (kind != "categories" or group_id != "defaults"):
             raise CatalogError("invalid default category request")
@@ -750,10 +750,12 @@ class CatalogStore:
                         raise CatalogError("categories already exist; manage them individually")
                     groups.extend(dict(kind="categories", group_id=gid, name=label, source_ids=[])
                                   for gid, label in DEFAULT_CATEGORIES)
-                elif operation == "create":
+                elif operation in ("create", "create-and-assign"):
                     if group is not None:
                         raise CatalogError("group ID already exists")
-                    groups.append(dict(kind=kind, group_id=group_id, name=name, source_ids=[]))
+                    if source_ids is not None and not set(source_ids) <= known:
+                        raise CatalogError("unknown source ID")
+                    groups.append(dict(kind=kind, group_id=group_id, name=name, source_ids=list(source_ids or [])))
                     state.setdefault("added_at", {})[kind + ":" + group_id] = datetime.now(timezone.utc).isoformat()
                 else:
                     if group is None:

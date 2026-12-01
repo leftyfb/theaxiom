@@ -263,6 +263,16 @@
     .group-panel { background:var(--paper); border:1px solid var(--line); border-radius:.8rem; padding:1rem; margin:1rem 0; }
     .group-panel summary { cursor:pointer; font-weight:700; color:var(--green); }
     .group-membership { font-size:.8rem; color:var(--muted); overflow-wrap:anywhere; }
+    .source-organization {border-top:1px solid var(--line);padding:.6rem 0}
+    .source-membership-kind {margin:.4rem 0}
+    .source-membership-chips {display:flex;align-items:start;gap:.3rem;flex-wrap:wrap}
+    .source-membership-chips .membership-chip {border-radius:1rem;font-size:.82rem;padding:.25rem .6rem}
+    .membership-picker {min-width:0;max-width:100%}
+    .membership-picker>summary {display:list-item;cursor:pointer}
+    .membership-picker-content {padding:.5rem;border:1px solid var(--line);border-radius:.5rem}
+    .membership-picker-content input {max-width:100%;min-width:0;box-sizing:border-box}
+    [data-membership-options] {display:grid;gap:.2rem;max-height:12rem;overflow:auto;margin:.3rem 0}
+    [data-membership-options] button {text-align:left;white-space:normal;overflow-wrap:anywhere}
     .group-select { display:flex; align-items:center; gap:.35rem; font-size:.8rem; color:var(--muted); }
     .group-select[hidden], [hidden] { display:none !important; }
     .group-select input { width:1.2rem; height:1.2rem; accent-color:var(--green); }
@@ -1442,6 +1452,29 @@
           <div{% if not value %} hidden{% endif %}><dt>{{ 'Installed edition' if installed_edition else name|capitalize }}:</dt><dd data-source-profile="{{ name }}">{{ value }}</dd></div>
           {% endfor %}
         </dl>
+        <section class="source-organization" data-source-organization aria-label="Organization">
+          <div class="source-actions"><strong>Organization</strong><a href="/admin/organization">Manage organization</a></div>
+          {% for kind,label in [('categories','Categories'),('collections','Collections'),('tags','Tags')] %}
+          <div class="source-membership-kind" data-source-membership="{{ kind }}">
+            <span class="source-note">{{ label }}</span>
+            <div class="source-membership-chips">
+              {% for group in groups if group.kind == kind and source.source_id in group.source_ids %}
+              <button class="button membership-chip" type="button" data-membership-remove="{{ group.group_id }}" aria-label="Remove {{ group.name }} from {{ source.profile.title }}">{{ group.name }} ×</button>
+              {% endfor %}
+              <details class="membership-picker">
+                <summary class="button">+ Add {{ 'category' if kind == 'categories' else 'collection' if kind == 'collections' else 'tag' }}</summary>
+                <div class="membership-picker-content">
+                  <input type="search" data-membership-search placeholder="Search {{ label|lower }}" aria-label="Search {{ label|lower }}">
+                  <div data-membership-options></div>
+                  <div class="source-actions"><input data-membership-name maxlength="100" placeholder="New name" aria-label="New {{ label|lower }} name">
+                  <button class="button" type="button" data-membership-create>Create and add</button></div>
+                </div>
+              </details>
+            </div>
+          </div>
+          {% endfor %}
+          <p class="source-note" data-membership-feedback role="status"></p>
+        </section>
         <details class="source-technical">
           <summary>Technical details</summary>
           {% if discovery %}
@@ -2554,6 +2587,69 @@
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || 'Group change failed');
         return result;
+      }
+      for (const panel of document.querySelectorAll('[data-source-organization]')) {
+        const card = panel.closest('.source-card'), sid = card.dataset.sourceId;
+        const feedback = panel.querySelector('[data-membership-feedback]');
+        let posting = false;
+        async function mutate(payload) {
+          if (posting) return;
+          posting = true;
+          panel.querySelectorAll('button,input').forEach(el => el.disabled = true);
+          try {
+            await serializeMutation(async () => {
+              const snapshot = await freshSnapshot(sid);
+              const result = await groupPost(payload, snapshot.revision);
+              mutationEpoch++;
+              window.axiomSetSourceRevision(result.revision);
+              reloadSources();
+            });
+          } catch (error) {
+            feedback.textContent = error.message;
+            posting = false;
+            panel.querySelectorAll('button,input').forEach(el => el.disabled = false);
+          }
+        }
+        for (const section of panel.querySelectorAll('[data-source-membership]')) {
+          const kind = section.dataset.sourceMembership;
+          const options = section.querySelector('[data-membership-options]');
+          const search = section.querySelector('[data-membership-search]');
+          const picker = section.querySelector('.membership-picker');
+          const name = section.querySelector('[data-membership-name]');
+          function renderOptions() {
+            options.replaceChildren();
+            const query = search.value.trim().toLowerCase();
+            const matches = (rendered.groups || []).filter(g => g.kind === kind && !g.source_ids.includes(sid) &&
+              g.name.toLowerCase().includes(query)).sort((a,b) => a.name.localeCompare(b.name));
+            for (const group of matches) {
+              const button = document.createElement('button');
+              button.type = 'button'; button.className = 'button'; button.textContent = group.name;
+              button.onclick = () => mutate({operation:'add-members',kind,group_id:group.group_id,source_ids:[sid]});
+              options.append(button);
+            }
+            if (!matches.length) options.textContent = 'No matching memberships.';
+          }
+          section.querySelectorAll('[data-membership-remove]').forEach(button => {
+            button.onclick = () => mutate({operation:'remove-members',kind,group_id:button.dataset.membershipRemove,source_ids:[sid]});
+          });
+          picker.addEventListener('toggle', () => { if (picker.open) renderOptions(); });
+          search.addEventListener('input',renderOptions);
+          section.querySelector('[data-membership-create]').onclick = () => {
+            const value = name.value.trim();
+            if (!value) { feedback.textContent = 'Enter a name.'; return; }
+            const existing = (rendered.groups || []).find(g => g.kind === kind && g.name.toLowerCase() === value.toLowerCase());
+            if (existing) {
+              if (existing.source_ids.includes(sid)) { feedback.textContent = 'Already assigned.'; return; }
+              mutate({operation:'add-members',kind,group_id:existing.group_id,source_ids:[sid]});
+              return;
+            }
+            const base = value.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,50).replace(/-$/,'') || 'group';
+            const used = new Set((rendered.groups || []).filter(g => g.kind === kind).map(g => g.group_id));
+            let group_id = base;
+            for (let n=2;used.has(group_id);n++) group_id = base+'-'+n;
+            mutate({operation:'create-and-assign',kind,group_id,name:value,source_ids:[sid]});
+          };
+        }
       }
       async function groupChange(operation) {
         if (bulkBusy) return;
