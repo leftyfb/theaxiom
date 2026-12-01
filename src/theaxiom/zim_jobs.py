@@ -758,6 +758,20 @@ def discard_candidate(sid, config):
             return {"accepted": True, "source_id": sid, "state": "discarded"}
 
 
+def remove_structured_index_for(job, library):
+    """Retire only the index matching the removed verified archive edition."""
+    from . import structured_index_store, structured_source
+    configuration = job["configuration"]
+    if configuration["format"] not in structured_source.FORMATS:
+        return False
+    projection = structured_source.indexed_projection(configuration)
+    if projection is None:
+        return False
+    return structured_index_store.remove(
+        library, pdf_source._mount_id(library), job["source_id"],
+        job["artifact"]["sha256"], projection)
+
+
 def delete_verified_candidate(sid, config, digest, *, restore_profile):
     """Delete only the verified replacement that the operator reviewed."""
     with LOCK, worker_lock(source_id=sid):
@@ -785,6 +799,9 @@ def delete_verified_candidate(sid, config, digest, *, restore_profile):
             except FileNotFoundError:
                 # A previous attempt may have unlinked the bytes before its ledger write.
                 pass
+            remove_structured_index_for(
+                dict(source_id=sid, configuration=candidate["configuration"], artifact=artifact),
+                directory)
             os.fsync(directory)
         restore_profile(live)
         target.unlink()
@@ -836,6 +853,7 @@ def delete_installed(sid):
             (name, stream, _), = files
             activity_key = source_activity.prepare_delete(directory, [name], sid=sid)
             pdf_source.unlink_managed_file(directory, stream, name)
+            remove_structured_index_for(read(sid), directory)
             forget_deleted_installation(sid)
             os.fsync(directory)
     source_activity.finish_delete(activity_key)

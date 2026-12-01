@@ -73,3 +73,20 @@ def test_index_reserve_exhaustion_cleans_staged_file(tmp_path):
     with pytest.raises(ValueError, match="storage reserve"):
         prepare(tmp_path, available=lambda: next(values))
     assert not list((tmp_path / store.DIRECTORY).iterdir())
+
+
+
+def test_remove_exact_index_and_repeated_cleanup_is_safe(tmp_path):
+    assert prepare(tmp_path) == 2
+    fd = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        mount = pdf_source._mount_id(fd)
+        assert not store.remove(fd, mount, "dataset", "b" * 64, PROJECTION)
+        assert not store.remove(fd, mount, "dataset", DIGEST, dict(PROJECTION, title="id"))
+        with store.open_installed(fd, mount, "dataset", DIGEST, PROJECTION) as db:
+            assert structured_index.metadata(db)["count"] == 2
+        assert store.remove(fd, mount, "dataset", DIGEST, PROJECTION)
+        assert not store.remove(fd, mount, "dataset", DIGEST, PROJECTION)
+    finally:
+        os.close(fd)
+    assert list((tmp_path / store.DIRECTORY).iterdir()) == []

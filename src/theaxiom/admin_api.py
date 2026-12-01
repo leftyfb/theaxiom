@@ -3625,12 +3625,13 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 if not record:
                     raise ValueError("Source has no managed installation")
                 kind = record["configuration"]["format"]
-                if kind not in zim_source.ARCHIVE_FORMATS | {"pdf", "epub"}:
+                if kind not in zim_source.ARCHIVE_FORMATS | structured_source.FORMATS | {"pdf", "epub"}:
                     raise ValueError("Source has no supported downloaded files")
                 if any(job["source_id"] == sid and job["state"] in acquisition_queue.PENDING
                        for job in acquisition_queue.status()):
                     raise ValueError("Finish or cancel this source’s batch download first")
-                files = zim_jobs.downloaded_zim(sid) if kind in zim_source.ARCHIVE_FORMATS else pdf_source.downloaded_documents(sid, kind)
+                files = (zim_jobs.downloaded_zim(sid) if kind in zim_source.ARCHIVE_FORMATS | structured_source.FORMATS
+                         else pdf_source.downloaded_documents(sid, kind))
                 with files as (directory, opened):
                     enabled = publication.load().get(sid, False)
                     listed = [dict(filename=name, bytes=size) for name, _, size in opened]
@@ -3651,7 +3652,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                             for name, stream, _ in opened:
                                 pdf_source.unlink_managed_file(directory, stream, name)
                                 removed += 1
-                            if kind in zim_source.ARCHIVE_FORMATS:
+                            if kind in zim_source.ARCHIVE_FORMATS | structured_source.FORMATS:
+                                zim_jobs.remove_structured_index_for(zim_jobs.read(sid), directory)
                                 zim_jobs.forget_deleted_installation(sid)
                             else:
                                 document_replacement.forget(sid)

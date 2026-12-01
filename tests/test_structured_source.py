@@ -206,3 +206,34 @@ def test_hearham_default_schema_and_opt_in(app):
     assert dataset.title(1, dataset.rows[0]) == "TEST1"
     for query in ("TEST1", "Example City", "145270000", "FM", "2m"):
         assert [n for n, _ in dataset.matching(query)] == [1]
+
+
+
+def test_indexed_csv_delete_action_unpublishes_and_cleans_derived_index(app, disk):
+    from theaxiom import publication, structured_index, structured_index_store
+    import gzip
+
+    request, _ = app
+    sid = "indexed-delete-fixture"
+    raw = gzip.compress(b"id,name\n1,Apple\n2,Bread\n")
+    fields = config(raw, "csv", title="Indexed food fixture", publisher="Fixture",
+                    data_columns="id,name", data_title_field="name",
+                    data_index='{"compression":"gzip"}', update_policy="disabled")
+    catalog = mutate(request, request("/api/sources"), "add", fields, sid=sid)
+    artifact = zim_source.install_stream(sid, fields, io.BytesIO(raw))
+    zim_jobs.save(dict(source_id=sid, state="completed", active=False, verified=True,
+                       configuration=zim_jobs.identity(fields), artifact=artifact))
+    archive = disk / "library/csv" / artifact["filename"]
+    projection = data.indexed_projection(fields)
+    index = archive.parent / structured_index_store.DIRECTORY / structured_index.index_filename(
+        sid, artifact["sha256"], structured_index.import_digest(**projection))
+    assert archive.exists() and index.exists()
+    publication.save(sid, True)
+    plan = request("/api/action", dict(action="delete-downloaded-files", source_id=sid,
+                                       revision=catalog["revision"]))
+    assert plan["published"] and plan["files"][0]["filename"] == artifact["filename"]
+    done = request("/api/action", dict(action="delete-downloaded-files", source_id=sid,
+                                       revision=catalog["revision"], confirmation=plan["confirmation"]))
+    assert done["deleted"] == 1
+    assert not archive.exists() and not index.exists()
+    assert not publication.load().get(sid) and zim_jobs.read(sid) is None

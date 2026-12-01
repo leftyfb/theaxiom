@@ -127,3 +127,21 @@ def prepare(archive, library_fd, mount_id, source_id, digest, projection, *,
                 os.unlink(temp, dir_fd=root)
             except FileNotFoundError:
                 pass
+
+
+
+def remove(library_fd, mount_id, source_id, digest, projection):
+    """Retire only an exact verified derived index after archive deletion.
+
+    The caller must hold the source acquisition lock. Inactive rollback
+    editions retain indexes until their archive bytes are explicitly removed.
+    """
+    name, binding = _identity(source_id, digest, projection)
+    try:
+        with directory(library_fd, mount_id) as root:
+            with _open(root, mount_id, name, binding):
+                os.unlink(name, dir_fd=root)
+                os.fsync(root)
+        return True
+    except FileNotFoundError:
+        return False
