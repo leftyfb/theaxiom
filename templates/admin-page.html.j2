@@ -735,92 +735,227 @@
     </script>
     {% elif page == "appearance" %}
     <h1>Library appearance</h1>
+    <p>Configure the public homepage without changing source memberships.</p>
     <section class="group-panel" aria-labelledby="library-layout-title">
-      <h2 id="library-layout-title">Public library layout</h2>
-      <p>Move sources to set their order when published. New sources follow the saved order.</p>
+      <h2 id="library-layout-title">Homepage layout</h2>
       <form id="library-layout">
-        <label for="layout-group-by">Group the homepage by</label>
-        <select id="layout-group-by">
-          <option value="none">No grouping</option>
-          <option value="categories">Category</option>
-          <option value="collections">Collection</option>
-        </select>
-        <p>For sources in several groups, the first group alphabetically is used. Other memberships stay available in filters.</p>
-        <ol id="layout-sources">
-          {% for source in catalog.sources %}
-          <li data-layout-source="{{ source.source_id }}">
-            <span>{{ source.profile.title }}</span>
-            <div class="source-actions">
-              <button class="button" type="button" data-layout-move="-1" aria-label="Move {{ source.profile.title }} up">Move up</button>
-              <button class="button" type="button" data-layout-move="1" aria-label="Move {{ source.profile.title }} down">Move down</button>
-            </div>
-          </li>
-          {% endfor %}
-        </ol>
-        <div class="source-actions">
-          <button class="button" type="submit">Save library layout</button>
-          <button class="button" id="layout-reset" type="button">Reset to default</button>
+        <div class="editor-grid">
+          <div><label for="layout-group-by">Display homepage as</label>
+          <select id="layout-group-by"><option value="sources">All sources</option><option value="collections">All collections</option><option value="categories">All categories</option><option value="tags">All tags</option></select></div>
+          <div><label for="layout-sort">Sort by</label>
+          <select id="layout-sort"><option value="alphabetical">Alphabetical</option><option value="date-added">Date added (newest first)</option><option value="custom">Custom order</option></select></div>
+        </div>
+        <details id="layout-standalone" hidden><summary>Include individual sources <span id="layout-standalone-count"></span></summary>
+          <p class="source-note">Select individual sources to display alongside groups, even when they already belong to a group.</p>
+          <label for="layout-standalone-search">Search sources</label><input id="layout-standalone-search" type="search">
+          <div id="layout-standalone-list"></div>
+        </details>
+        <section id="layout-order-panel" aria-labelledby="layout-order-title">
+          <h3 id="layout-order-title">Custom order</h3>
+          <p id="layout-order-note" class="source-note"></p>
+          <ol id="layout-sources" class="layout-rows"></ol>
+        </section>
+        <section aria-labelledby="layout-preview-title">
+          <h3 id="layout-preview-title">Homepage preview</h3>
+          <p class="source-note">Only currently published sources and groups with published members appear here.</p>
+          <div class="layout-preview" id="layout-preview"></div>
+        </section>
+        <div class="source-actions" style="margin-top:1rem">
+          <button class="button primary-action" type="submit">Save library layout</button>
+          <button class="button" id="layout-reset" type="button">Reset appearance to default</button>
         </div>
         <p id="layout-feedback" role="status"></p>
       </form>
     </section>
+    <style>
+      #layout-standalone {margin:.75rem 0}
+      #layout-standalone-list {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:.35rem;max-height:16rem;overflow:auto;margin:.5rem 0}
+      #layout-standalone-list label {overflow-wrap:anywhere}
+      .layout-rows {list-style:none;padding:0;display:grid;gap:.4rem}
+      .layout-rows li {display:flex;align-items:center;gap:.5rem;padding:.5rem;border:1px solid #cbdad2;border-radius:.5rem}
+      .layout-rows li>span:first-child {flex:1;overflow-wrap:anywhere;min-width:0}
+      .layout-rows li .button {padding:.35rem .6rem}
+      .layout-rows li .layout-grip {cursor:grab;font-size:1.3rem;touch-action:none}
+      .layout-rows li.layout-target {outline:2px solid currentColor}
+      .layout-preview {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:.6rem}
+      .layout-tile {padding:.8rem;border:1px solid #cbdad2;border-radius:.7rem;min-width:0;overflow-wrap:anywhere}
+      .layout-tile span {display:block}
+    </style>
     <script>
     (() => {
       const form = document.getElementById('library-layout');
       const list = document.getElementById('layout-sources');
-      const groupBy = document.getElementById('layout-group-by');
+      const modeSelect = document.getElementById('layout-group-by');
+      const sortSelect = document.getElementById('layout-sort');
+      const standalonePanel = document.getElementById('layout-standalone');
+      const standaloneList = document.getElementById('layout-standalone-list');
+      const standaloneSearch = document.getElementById('layout-standalone-search');
+      const preview = document.getElementById('layout-preview');
       const feedback = document.getElementById('layout-feedback');
       const layout = {{ catalog.library_layout|default({})|tojson }};
       const revision = {{ catalog.revision|tojson }};
+      const records = {{ catalog.sources|default([])|tojson }};
+      const groups = {{ catalog.groups|default([])|tojson }};
+      const dates = {{ catalog.added_at|default({})|tojson }};
+      const initialOrder = {{ catalog.library_order|default([])|tojson }};
+      const sourceIds = new Set(records.map(r => r.source_id));
+      const published = new Set(records.filter(r => r.publication_filter === 'published').map(r => r.source_id));
+      let sourceOrder = [...new Set([...(layout.source_order || []), ...initialOrder, ...sourceIds])].filter(id => sourceIds.has(id));
+      const homepage = layout.homepage || {mode:layout.group_by && layout.group_by !== 'none' ? layout.group_by : 'sources', modes:{}};
       let saving = false;
-      const items = new Map(Array.from(list.children, row => [row.dataset.layoutSource, row]));
-      for (const id of new Set([...(layout.source_order || []), ...items.keys()])) {
-        if (items.has(id)) list.append(items.get(id));
+      let dragging = null;
+      function config() {
+        const mode = homepage.mode;
+        if (!homepage.modes[mode]) {
+          const assigned = new Set(groups.filter(g => g.kind === mode).flatMap(g => g.source_ids));
+          homepage.modes[mode] = mode === 'sources' ? {sort:'custom'} :
+            {sort:'custom',standalone:records.filter(r => !assigned.has(r.source_id)).map(r => r.source_id),order:[]};
+        }
+        return homepage.modes[mode];
       }
-      groupBy.value = layout.group_by || 'none';
-      function setBoundaries() {
-        Array.from(list.children).forEach((row, index) => {
-          row.querySelector('[data-layout-move="-1"]').disabled = index === 0;
-          row.querySelector('[data-layout-move="1"]').disabled = index === list.children.length - 1;
+      function alpha(a,b) {
+        const x = a.name.toLowerCase(), y = b.name.toLowerCase();
+        return x < y ? -1 : x > y ? 1 : a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+      }
+      function entries() {
+        const mode = homepage.mode, cfg = config();
+        let items = records.flatMap((r,i) => mode === 'sources' || cfg.standalone.includes(r.source_id) ?
+          [{key:'source:'+r.source_id, id:r.source_id, name:r.profile.title, type:'source', insertion:i,
+            stamp:dates['source:'+r.source_id], visible:published.has(r.source_id)}] : []);
+        if (mode !== 'sources') groups.forEach((g,i) => {
+          if (g.kind !== mode) return;
+          const count = g.source_ids.filter(id => published.has(id)).length;
+          items.push({key:'group:'+g.group_id,id:g.group_id,name:g.name,type:'group',insertion:i,
+            stamp:dates[mode+':'+g.group_id],visible:count > 0,count});
         });
+        if (mode !== 'sources') {
+          const keys = new Set(items.map(i => i.key));
+          cfg.order = [...new Set([...cfg.order.filter(key => keys.has(key)), ...items.slice().sort(alpha).map(i => i.key)])];
+        }
+        if (cfg.sort === 'alphabetical') return items.sort(alpha);
+        if (cfg.sort === 'date-added') return items.sort((a,b) =>
+          (Date.parse(b.stamp || '') || -Infinity) - (Date.parse(a.stamp || '') || -Infinity) ||
+          b.insertion-a.insertion || alpha(a,b));
+        const order = mode === 'sources' ? sourceOrder.map(id => 'source:'+id) : cfg.order;
+        const ranks = new Map(order.map((key,i) => [key,i]));
+        return items.sort((a,b) => (ranks.get(a.key) ?? order.length)-(ranks.get(b.key) ?? order.length) || alpha(a,b));
       }
-      list.addEventListener('click', event => {
-        const button = event.target.closest('[data-layout-move]');
-        if (!button || saving) return;
-        const row = button.closest('li');
-        const up = button.dataset.layoutMove === '-1';
-        const sibling = up ? row.previousElementSibling : row.nextElementSibling;
-        if (!sibling) return;
-        if (up) list.insertBefore(row, sibling);
-        else list.insertBefore(sibling, row);
-        setBoundaries();
-        (button.disabled ? row.querySelector('[data-layout-move]:not(:disabled)') : button)?.focus();
-        feedback.textContent = row.firstElementChild.textContent + ' moved to position ' +
-          (Array.from(list.children).indexOf(row) + 1) + '. Save to apply.';
-      });
+      function renderStandalone() {
+        standalonePanel.hidden = homepage.mode === 'sources';
+        standaloneList.replaceChildren();
+        if (standalonePanel.hidden) return;
+        const cfg = config();
+        document.getElementById('layout-standalone-count').textContent = '(' + cfg.standalone.length + ')';
+        const query = standaloneSearch.value.trim().toLowerCase();
+        for (const record of records.filter(r => r.profile.title.toLowerCase().includes(query)).sort((a,b) => a.profile.title.localeCompare(b.profile.title))) {
+          const label = document.createElement('label');
+          const box = document.createElement('input');
+          box.type = 'checkbox'; box.checked = cfg.standalone.includes(record.source_id);
+          box.addEventListener('change', () => {
+            if (box.checked) cfg.standalone.push(record.source_id);
+            else cfg.standalone = cfg.standalone.filter(id => id !== record.source_id);
+            renderStandalone(); renderOrder();
+          });
+          label.append(box,document.createTextNode(' ' + record.profile.title));
+          standaloneList.append(label);
+        }
+      }
+      function move(key,target,direction) {
+        const cfg = config();
+        if (saving || cfg.sort !== 'custom' || !target || key === target) return;
+        const order = homepage.mode === 'sources' ? sourceOrder : cfg.order;
+        if (homepage.mode === 'sources') { key = key.slice(7); target = target.slice(7); }
+        const from = order.indexOf(key), to = order.indexOf(target);
+        if (from < 0 || to < 0) return;
+        order.splice(from,1); order.splice(to,0,key);
+        renderOrder();
+        if (direction) {
+          const actual = homepage.mode === 'sources' ? 'source:'+key : key;
+          const row = [...list.children].find(r => r.dataset.layoutKey === actual);
+          const button = row?.querySelector('[data-layout-move="' + direction + '"]');
+          (button?.disabled ? row.querySelector('[data-layout-move]:not(:disabled)') : button)?.focus();
+        }
+        feedback.textContent = 'Order changed. Save to apply.';
+      }
+      function renderOrder() {
+        const cfg = config(), items = entries();
+        document.getElementById('layout-order-panel').hidden = cfg.sort !== 'custom';
+        document.getElementById('layout-order-note').textContent = homepage.mode === 'sources' ?
+          'This is the same custom order used on the Sources page.' : 'Arrange groups and individual sources together. Each mode keeps its own order.';
+        list.replaceChildren();
+        items.forEach((item,index) => {
+          const row = document.createElement('li'); row.dataset.layoutKey = item.key;
+          if (item.type === 'source') row.dataset.layoutSource = item.id;
+          const title = document.createElement('span'); title.textContent = item.name;
+          if (!item.visible) { const note = document.createElement('small'); note.className='source-note'; note.textContent=' · not currently visible'; title.append(note); }
+          const grip = document.createElement('span'); grip.className='layout-grip'; grip.textContent='⠿'; grip.setAttribute('aria-hidden','true');
+          row.append(title,grip);
+          for (const direction of [-1,1]) {
+            const button = document.createElement('button'); button.type='button'; button.className='button';
+            button.dataset.layoutMove=String(direction); button.textContent=direction < 0 ? '↑' : '↓';
+            button.setAttribute('aria-label','Move ' + item.name + (direction < 0 ? ' up' : ' down'));
+            button.disabled = !items[index+direction];
+            button.onclick = () => move(item.key,items[index+direction]?.key,direction);
+            row.append(button);
+          }
+          grip.addEventListener('pointerdown',event => {
+            if (saving || !event.isPrimary || event.button !== 0) return;
+            grip.setPointerCapture(event.pointerId); dragging={pointer:event.pointerId,key:item.key,target:null};
+          });
+          grip.addEventListener('pointermove',event => {
+            if (dragging?.pointer !== event.pointerId) return;
+            dragging.target?.classList.remove('layout-target');
+            const target = document.elementFromPoint(event.clientX,event.clientY)?.closest('[data-layout-key]');
+            dragging.target = target && list.contains(target) ? target : null;
+            dragging.target?.classList.add('layout-target');
+          });
+          grip.addEventListener('pointerup',event => {
+            if (dragging?.pointer !== event.pointerId) return;
+            const target = dragging.target?.dataset.layoutKey;
+            dragging.target?.classList.remove('layout-target'); dragging=null;
+            move(item.key,target);
+          });
+          grip.addEventListener('lostpointercapture',() => { dragging?.target?.classList.remove('layout-target'); dragging=null; });
+          list.append(row);
+        });
+        preview.replaceChildren();
+        for (const item of items.filter(i => i.visible)) {
+          const tile = document.createElement('div'); tile.className='layout-tile'; tile.dataset.previewKey=item.key;
+          const title = document.createElement('strong'); title.textContent=item.name;
+          const note = document.createElement('span'); note.className='source-note';
+          note.textContent=item.type === 'group' ? item.count+' published '+(item.count===1?'source':'sources') : 'Individual source';
+          tile.append(title,note); preview.append(tile);
+        }
+        if (!preview.children.length) preview.textContent='No published entries in this layout.';
+      }
       async function save(next) {
         if (saving) return;
         saving = true;
         try {
           const response = await fetch('/api/library-layout', {
-            method: 'POST',
-            headers: {...(window.axiomCsrfHeaders?.() || {}), 'Content-Type': 'application/json'},
-            body: JSON.stringify({revision, layout: next})
+            method:'POST', headers:{...(window.axiomCsrfHeaders?.() || {}),'Content-Type':'application/json'},
+            body:JSON.stringify({revision,layout:next})
           });
           const result = await response.json();
           if (!response.ok) throw new Error(result.error || 'Library layout could not be saved.');
           location.reload();
-        } catch (error) {
-          feedback.textContent = error.message;
-          saving = false;
-        }
+        } catch (error) { feedback.textContent=error.message; saving=false; }
       }
-      form.addEventListener('submit', event => {
+      function render() {
+        modeSelect.value = homepage.mode; sortSelect.value = config().sort;
+        renderStandalone(); renderOrder();
+      }
+      modeSelect.addEventListener('change',() => { homepage.mode=modeSelect.value; standaloneSearch.value=''; render(); });
+      sortSelect.addEventListener('change',() => { config().sort=sortSelect.value; renderOrder(); });
+      standaloneSearch.addEventListener('input',renderStandalone);
+      form.addEventListener('submit',event => {
         event.preventDefault();
-        save({group_by: groupBy.value, source_order: Array.from(list.children, row => row.dataset.layoutSource)});
+        save({group_by:'none',source_order:sourceOrder,preserve_source_order:true,homepage});
       });
-      document.getElementById('layout-reset').addEventListener('click', () => save(null));
-      setBoundaries();
+      document.getElementById('layout-reset').addEventListener('click',() => save({
+        group_by:'none',source_order:sourceOrder,preserve_source_order:true,homepage:{mode:'sources',modes:{sources:{sort:'custom'}}}
+      }));
+      render();
     })();
     </script>
     {% elif page == "activity" %}
@@ -3250,7 +3385,7 @@
       let applied;
       const effectiveValues = () => applied ? {...applied, search: nodes.search.value} : values();
       const defaults = {};
-      const layout = {{ ((catalog|default({})).library_layout|default({}))|tojson }};
+      let layout = {{ ((catalog|default({})).library_layout|default({}))|tojson }};
       let order = {{ ((catalog|default({})).library_order|default([]))|tojson }};
       let saving = false;
       let drag = null;
@@ -3395,6 +3530,7 @@
           const result = await response.json();
           if (!response.ok) throw new Error(result.error || 'Could not save source order.');
           window.axiomSetSourceRevision(result.revision);
+          layout = result.layout;
           order = result.layout.source_order;
           feedback.textContent = 'Source order saved.';
         } catch (error) {
@@ -3443,7 +3579,7 @@
         move(card, target);
       });
       root.addEventListener('lostpointercapture', clearDrag);
-      window.axiomSourceFilters = {values: effectiveValues, apply, setOrder(next) { order = next; }};
+      window.axiomSourceFilters = {values: effectiveValues, apply, setOrder(next, nextLayout) { order = next; if (nextLayout !== undefined) layout = nextLayout || {}; }};
       apply(true);
       function openLinkedSource() {
         const target = document.getElementById(location.hash.slice(1));
@@ -3961,7 +4097,7 @@
             card.dataset.filterDownload = download;
           });
           window.axiomMarkSourcesRendered?.(data);
-          window.axiomSourceFilters?.setOrder(data.library_order || []);
+          window.axiomSourceFilters?.setOrder(data.library_order || [], data.library_layout);
           window.axiomSourceFilters?.apply(true);
           if (focusedCard && !focusedCard.hidden && document.activeElement === document.body) {
             const control = focused.disabled || focused.hidden ? focusedCard.querySelector('.source-header') : focused;

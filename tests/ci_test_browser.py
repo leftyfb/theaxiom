@@ -645,12 +645,13 @@ def exercise(browser, base, name, viewport, artifacts):
         page.locator("#layout-group-by").select_option("collections")
         with page.expect_navigation(wait_until="domcontentloaded"):
             page.get_by_role("button", name="Save library layout").click()
-        expect(layout_rows.first).to_have_attribute("data-layout-source", old_order[1])
         expect(page.locator("#layout-group-by")).to_have_value("collections")
+        page.locator("#layout-group-by").select_option("sources")
+        expect(layout_rows.first).to_have_attribute("data-layout-source", old_order[1])
         with page.expect_navigation(wait_until="domcontentloaded"):
-            page.get_by_role("button", name="Reset to default").click()
-        expect(layout_rows.first).to_have_attribute("data-layout-source", old_order[0])
-        expect(page.locator("#layout-group-by")).to_have_value("none")
+            page.get_by_role("button", name="Reset appearance to default").click()
+        expect(layout_rows.first).to_have_attribute("data-layout-source", old_order[1])
+        expect(page.locator("#layout-group-by")).to_have_value("sources")
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), name
         page.goto(base + "/admin/organization")
         group_name = "Browser Group " + name
