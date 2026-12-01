@@ -247,8 +247,8 @@ def test_indexed_csv_replacement_and_rollback_retains_both_searchable_indexes(di
     from theaxiom import pdf_source, structured_index, structured_index_store
 
     sid = "indexed-rollbacks"
-    before = gzip.compress(b"id,name\\n1,Apples\\n2,Bread\\n")
-    after = gzip.compress(b"id,name\\n1,Carrots\\n2,Beans\\n")
+    before = gzip.compress(b"id,name\n1,Apples\n2,Bread\n")
+    after = gzip.compress(b"id,name\n1,Carrots\n2,Beans\n")
     fields = dict(data_columns="id,name", data_title_field="name",
                   data_index='{"compression":"gzip"}', license="CC0",
                   update_policy="disabled")
