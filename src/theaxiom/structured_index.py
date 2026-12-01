@@ -102,8 +102,161 @@ def _options(columns, title, delimiter, compression, member):
     return columns
 
 
+
+def _relation_specs(specs, primary_columns):
+    """Declarative ZIP relationships: parent field, child FK, optional dictionary."""
+    if not isinstance(specs, (list, tuple)) or len(specs) > 8:
+        raise ValueError("Too many indexed relationships")
+    names = set()
+    for spec in specs:
+        if not isinstance(spec, dict) or not {
+            "name", "member", "parent", "foreign", "columns"
+        } <= spec.keys() or spec.keys() - {
+            "name", "member", "parent", "foreign", "columns", "reference"
+        }:
+            raise ValueError("Invalid indexed relationship")
+        name, member, parent, foreign = (spec[k] for k in ("name", "member", "parent", "foreign"))
+        if (not isinstance(name, str) or not name.strip() or not _valid_text(name, 64)
+                or name in names or parent not in primary_columns
+                or not isinstance(foreign, str) or not foreign.strip()):
+            raise ValueError("Invalid indexed relationship")
+        names.add(name)
+        columns = _options(spec["columns"], foreign, ",", "zip", member)
+        reference = spec.get("reference")
+        if reference is not None:
+            if (not isinstance(reference, dict) or set(reference) != {"member", "foreign", "key", "columns"}
+                    or reference["foreign"] not in columns):
+                raise ValueError("Invalid indexed reference")
+            _options(reference["columns"], reference["key"], ",", "zip", reference["member"])
+    return list(specs)
+
+
+def _zip_budget(archive, members, expanded_limit):
+    # The ZIP directory is parsed without extracting any files. Each selected
+    # member is read once per declared role and contributes to the total budget.
+    archive.seek(0)
+    with zipfile.ZipFile(archive) as bundle:
+        entries = bundle.infolist()
+        if len(entries) > MAX_ZIP_ENTRIES:
+            raise ValueError("Too many archive members")
+        total = 0
+        for member in members:
+            matches = [item for item in entries if item.filename == member]
+            if len(matches) != 1 or matches[0].is_dir() or matches[0].flag_bits & 1:
+                raise ValueError("Expected one unencrypted data member")
+            total += matches[0].file_size
+            if total > expanded_limit:
+                raise ValueError("Expanded relationships exceed configured limit")
+    archive.seek(0)
+
+
+def _member_rows(archive, member, columns, expanded_limit, stop):
+    with _text_stream(archive, compression="zip", member=member,
+                      expanded_limit=expanded_limit, stop=stop) as stream:
+        reader = csv.reader(stream, strict=True)
+        header = next(reader, [])
+        if (not header or len(header) > MAX_HEADER_COLUMNS or len(header) != len(set(header))
+                or any(not h.strip() or not _valid_text(h, 128) for h in header)
+                or any(c not in header for c in columns)):
+            raise ValueError("Missing or invalid relationship columns")
+        indexes = [header.index(c) for c in columns]
+        for row in reader:
+            if stop():
+                raise Cancelled("Index preparation cancelled")
+            if not row:
+                continue
+            if len(row) != len(header):
+                raise ValueError("Invalid relationship row width")
+            cells = [row[i] for i in indexes]
+            if sum(map(len, cells)) > MAX_ROW_CHARS or any(
+                    not _valid_text(c, MAX_CELL_CHARS) for c in cells):
+                raise ValueError("Indexed relationship cell exceeds text limits")
+            yield cells
+
+
+def _import_relations(db, archive, specs, expanded_limit, row_limit, stop, progress):
+    if not specs:
+        return
+    db.executescript("""
+        CREATE TABLE related_rows(
+            relation INTEGER NOT NULL, parent TEXT NOT NULL, ordinal INTEGER NOT NULL,
+            ref TEXT, cells TEXT NOT NULL, PRIMARY KEY(relation, parent, ordinal)
+        ) WITHOUT ROWID;
+        CREATE TABLE reference_rows(
+            relation INTEGER NOT NULL, key TEXT NOT NULL, cells TEXT NOT NULL,
+            PRIMARY KEY(relation, key)
+        ) WITHOUT ROWID;
+    """)
+    count = 0
+    size = 0
+    for relation, spec in enumerate(specs):
+        ref = spec.get("reference")
+        if ref:
+            columns = ref["columns"]
+            key_index = columns.index(ref["key"])
+            batch = []
+            for cells in _member_rows(archive, ref["member"], columns, expanded_limit, stop):
+                key = cells[key_index]
+                if not key or count >= row_limit:
+                    raise ValueError("Invalid reference key or relationship row limit exceeded")
+                count += 1
+                size += sum(len(c.encode("utf-8")) for c in cells)
+                batch.append((relation, key, json.dumps(cells, ensure_ascii=False)))
+                if len(batch) >= BATCH_ROWS:
+                    db.executemany("INSERT INTO reference_rows VALUES (?, ?, ?)", batch)
+                    batch.clear()
+                    progress(count, size)
+            db.executemany("INSERT INTO reference_rows VALUES (?, ?, ?)", batch)
+        columns = spec["columns"]
+        foreign = columns.index(spec["foreign"])
+        reference_index = columns.index(ref["foreign"]) if ref else None
+        batch = []
+        for ordinal, cells in enumerate(
+                _member_rows(archive, spec["member"], columns, expanded_limit, stop), 1):
+            parent = cells[foreign]
+            if not parent or count >= row_limit:
+                raise ValueError("Invalid relationship key or relationship row limit exceeded")
+            count += 1
+            size += sum(len(c.encode("utf-8")) for c in cells)
+            reference = cells[reference_index] if reference_index is not None else None
+            batch.append((relation, parent, ordinal, reference, json.dumps(cells, ensure_ascii=False)))
+            if len(batch) >= BATCH_ROWS:
+                db.executemany("INSERT INTO related_rows VALUES (?, ?, ?, ?, ?)", batch)
+                batch.clear()
+                progress(count, size)
+        db.executemany("INSERT INTO related_rows VALUES (?, ?, ?, ?, ?)", batch)
+    progress(count, size)
+
+
+def related(db, number, relation, *, offset=0, limit=100):
+    """One bounded related-record page, with optional referenced dictionary fields."""
+    if (type(relation) is not int or type(offset) is not int or not 0 <= offset <= MAX_ROWS
+            or type(limit) is not int or not 1 <= limit <= 100):
+        raise ValueError("Invalid relationship query")
+    values = dict(db.execute("SELECT key, value FROM metadata"))
+    specs = json.loads(values.get("relations", "[]"))
+    if not 0 <= relation < len(specs):
+        raise ValueError("Unknown relationship")
+    primary = record(db, number)
+    if primary is None:
+        return [], False
+    spec = specs[relation]
+    parent = primary[json.loads(values["columns"]).index(spec["parent"])]
+    if not parent:
+        return [], False
+    result = db.execute(
+        "SELECT related_rows.cells, reference_rows.cells FROM related_rows "
+        "LEFT JOIN reference_rows ON reference_rows.relation=related_rows.relation "
+        "AND reference_rows.key=related_rows.ref "
+        "WHERE related_rows.relation=? AND related_rows.parent=? ORDER BY related_rows.ordinal LIMIT ? OFFSET ?",
+        (relation, parent, limit + 1, offset))
+    rows = [(tuple(json.loads(cells)), tuple(json.loads(reference)) if reference else ())
+            for cells, reference in result]
+    return rows[:limit], len(rows) > limit
+
+
 def build_index(archive, destination, *, columns, title, delimiter=",",
-                compression="none", member="", stop=lambda: False,
+                compression="none", member="", relations=(), stop=lambda: False,
                 progress=lambda rows, expanded: None,
                 expanded_limit=MAX_EXPANDED_BYTES, index_limit=MAX_INDEX_BYTES,
                 row_limit=MAX_ROWS):
@@ -122,6 +275,16 @@ def build_index(archive, destination, *, columns, title, delimiter=",",
     if not 0 < archive.tell() <= MAX_ARCHIVE_BYTES:
         raise ValueError("Archive exceeds indexed data size limit")
     archive.seek(0)
+    specs = _relation_specs(relations, columns)
+    if specs and compression != "zip":
+        raise ValueError("Indexed relationships require a ZIP archive")
+    if specs:
+        members = [member]
+        for spec in specs:
+            members.append(spec["member"])
+            if spec.get("reference"):
+                members.append(spec["reference"]["member"])
+        _zip_budget(archive, members, expanded_limit)
     destination = Path(destination)
     fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     os.close(fd)
@@ -176,15 +339,21 @@ def build_index(archive, destination, *, columns, title, delimiter=",",
             raise ValueError("No indexed data records")
         if stop():
             raise Cancelled("Index preparation cancelled")
+        _import_relations(db, archive, specs, expanded_limit, row_limit, stop,
+                          lambda n, size: progress(count + n, expanded + size))
+        if stop():
+            raise Cancelled("Index preparation cancelled")
         db.executemany("INSERT INTO metadata VALUES (?, ?)", [
             ("columns", json.dumps(columns)), ("title", title), ("count", str(count)),
+            ("relations", json.dumps(specs)),
         ])
         db.commit()
         db.close()
         db = None
         with destination.open("rb") as handle:
             os.fsync(handle.fileno())
-        progress(count, expanded)
+        if not specs:
+            progress(count, expanded)
         return count
     except BaseException:
         if db is not None:
