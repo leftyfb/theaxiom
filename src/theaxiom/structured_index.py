@@ -111,7 +111,7 @@ def build_index(archive, destination, *, columns, title, delimiter=",",
 
     No SQL identifiers are derived from publisher field names. Input and
     output limits are independent; failures remove only our new staging file.
-    Progress counts imported rows and expanded UTF-8 bytes (not wire bytes).
+    Progress counts imported rows and selected UTF-8 field bytes (not wire bytes).
     """
     columns = _options(columns, title, delimiter, compression, member)
     if not (type(expanded_limit) is int and 0 < expanded_limit <= MAX_EXPANDED_BYTES
