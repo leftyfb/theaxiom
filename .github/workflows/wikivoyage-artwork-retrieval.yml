@@ -1,0 +1,35 @@
+name: Wikivoyage artwork retrieval
+on:
+  push:
+    branches: [asset-wikivoyage-194]
+    paths: ['.github/workflows/wikivoyage-artwork-retrieval.yml']
+permissions:
+  contents: read
+jobs:
+  artwork:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify original vector and render at native icon resolution
+        run: |
+          curl --fail --silent --show-error --location --proto '=https' --max-time 30 --max-filesize 500000 --user-agent 'TheAxiomArtwork/1.0 (https://github.com/leftyfb/theaxiom)' 'https://upload.wikimedia.org/wikipedia/commons/8/8a/Wikivoyage-logo.svg' -o /tmp/wikivoyage-original.svg
+          python3 -m pip install --quiet cairosvg pillow
+          python3 - <<'PY'
+          import base64, hashlib, io
+          from pathlib import Path
+          import cairosvg
+          from PIL import Image
+          raw = Path('/tmp/wikivoyage-original.svg').read_bytes()
+          assert hashlib.sha1(raw).hexdigest() == '6f5c795cfd05838fce755887b9293ee228c86b4c'
+          print('ORIGINAL_SHA256=' + hashlib.sha256(raw).hexdigest())
+          png = cairosvg.svg2png(bytestring=raw, output_width=96, output_height=96)
+          with Image.open(io.BytesIO(png)) as im:
+              assert im.size == (96, 96) and 'A' in im.mode
+              assert im.getchannel('A').getextrema() == (0, 255)
+              buf = io.BytesIO()
+              im.save(buf, format='PNG', optimize=True)
+              encoded = base64.b64encode(buf.getvalue()).decode('ascii')
+              assert len(encoded) <= 12 * 1024
+              print('ARTWORK_BASE64=' + encoded)
+              print('ARTWORK_SHA256=' + hashlib.sha256(encoded.encode('ascii')).hexdigest())
+          PY
