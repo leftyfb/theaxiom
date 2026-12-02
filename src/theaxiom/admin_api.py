@@ -1554,9 +1554,16 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             return
         if self.path == "/api/update-status":
             try:
-                self._send_json(200, _header_update_status(SOURCE_CATALOG.get()))
+                payload = _header_update_status(SOURCE_CATALOG.get())
             except (OSError, sqlite3.Error, catalog_store.CatalogError, ValueError):
-                self._send_json(503, {"error": "Update status unavailable"})
+                payload = {"error": "Update status unavailable"}
+                status = 503
+            else:
+                status = 200
+            try:
+                self._send_json(status, payload)
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # Navigation may abort an in-flight status request.
             return
         if self.path.split("?", 1)[0] == "/api/source-activity":
             try:

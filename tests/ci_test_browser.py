@@ -2068,7 +2068,7 @@ def exercise_batch_update_journey(browser, viewport):
         expect(toolbar.locator("[data-header-updates]")).to_be_focused()
         toolbar.locator("[data-header-updates]").click()
         expect(modal.get_by_role("checkbox", name="Second archive")).not_to_be_checked()
-        modal.get_by_role("button", name="Select all").click()
+        modal.get_by_role("button", name="Select all", exact=True).click()
         expect(modal.get_by_role("checkbox", name="Second archive")).to_be_checked()
         modal.get_by_role("button", name="Close updates").click()
         toolbar.get_by_text("Sources ▾", exact=False).click()
