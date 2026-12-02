@@ -57,6 +57,7 @@ main{padding:8px 16px}
 <section class="collection" id="collection-title" aria-label="Library sources">
 
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% for notice in artwork_notices|default([]) %}<p class="artwork-notice"><small>{{ notice }}</small></p>{% endfor %}
 {% macro source_card(source) %}<a class="card" href="{{ source.entry_path }}"><span class="art">{% from 'source-icon.html.j2' import source_icon %}{{ source_icon(source.name, source.icon_png|default(''), source.source_id|default('')) }}</span><div class="body"><span class="eyebrow">{{ source.category }} · {{ source.language }}</span><h3>{{ source.name }}</h3><p>{{ source.description }}</p>{% if source.memberships %}<p class="memberships">{{ source.memberships|join(" · ") }}</p>{% endif %}<span class="action">{{ "Open PDF" if source.category == "PDF" else "Open EPUB" if source.category == "EPUB" else "Explore collection" }} →</span></div></a>{% endmacro %}
 {% if homepage_tiles is defined and homepage_tiles is not none %}
 {% if homepage_tiles %}<div class="grid">

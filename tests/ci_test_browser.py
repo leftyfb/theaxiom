@@ -176,9 +176,13 @@ def exercise_artwork_rendering(browser, base, viewport):
     sid = "wikipedia-en"
     icon = source_catalog.WIKIPEDIA_SOURCE["icon_png"]
     group_id = "artwork-fixture"
-    sources = [dict(source_id=sid, name="Wikipedia", entry_path="/fixture",
-                    category="ZIM", language="English", description="Offline encyclopedia",
-                    icon_png=icon)]
+    defaults = source_catalog.source_defaults()
+    sources = [
+        dict(source_id=source_id, name=defaults[source_id]["title"], entry_path="/fixture/" + source_id,
+             category="ZIM", language="English", description="Offline reference",
+             icon_png=defaults[source_id]["icon_png"])
+        for source_id in (sid, "ifixit", "openstreetmap", "openstreetmap-world", "standard-ebooks")
+    ]
     groups = [
         dict(kind="collections", group_id="wiki-library", name="Starter group", source_ids=[sid]),
         dict(kind="collections", group_id=group_id, name="Custom group", source_ids=[sid], icon_png=icon),
@@ -186,10 +190,10 @@ def exercise_artwork_rendering(browser, base, viewport):
     catalog["library_layout"] = {
         "group_by": "collections",
         "homepage": {"mode": "collections", "modes": {
-            "collections": {"sort": "alphabetical", "standalone": [sid], "order": []}}},
+            "collections": {"sort": "alphabetical", "standalone": [source["source_id"] for source in sources], "order": []}}},
     }
     expected = {
-        'a[href="/fixture"] img': icon,
+        **{f'a[href="{source["entry_path"]}"] img': source["icon_png"] for source in sources},
         '[data-library-group="group:wiki-library"] img': source_catalog.default_group_artwork("collections", "wiki-library"),
         '[data-library-group="group:artwork-fixture"] img': icon,
     }
@@ -202,6 +206,7 @@ def exercise_artwork_rendering(browser, base, viewport):
             with (patch.object(admin_api.AdminAPIHandler, "_public_library", return_value=(sources, groups)),
                   patch.object(admin_api.SOURCE_CATALOG, "get", return_value=catalog)):
                 page.goto(base + "/")
+            expect(page.locator(".artwork-notice")).to_have_count(1)
             for selector, png in expected.items():
                 image = page.locator(selector)
                 expect(image).to_be_visible()

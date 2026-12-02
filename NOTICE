@@ -18,6 +18,26 @@ Licensed CC BY-SA 3.0, https://creativecommons.org/licenses/by-sa/3.0/ .
 Rasterized and resized to 22 x 24 PNG, embedded in src/theaxiom/config.json.
 This asset retains its upstream license; no endorsement is implied.
 
+Bundled publisher artwork in src/theaxiom/config.json:
+
+- Wikipedia puzzle globe by the Wikimedia Foundation, rasterized to PNG.
+  https://commons.wikimedia.org/wiki/File:Wikipedia-logo-v2.svg
+  CC BY-SA 3.0, https://creativecommons.org/licenses/by-sa/3.0/
+  Wikimedia Foundation trademark policy:
+  https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_Trademark_Policy
+- iFixit 96 x 96 favicon by iFixit, bundled in its original PNG format.
+  https://assets.cdn.ifixit.com/static/icons/ifixit/favicon-96x96.png
+  iFixit trademark terms: https://www.ifixit.com/Info/Media
+- OpenStreetMap logo by Ken Vermette, based on the 2006 OpenStreetMap logo.
+  https://commons.wikimedia.org/wiki/File:Openstreetmap_logo.svg
+  Rasterized to PNG under CC BY-SA 2.0, https://creativecommons.org/licenses/by-sa/2.0/
+  The OpenStreetMap name and logo are trademarks of the OpenStreetMap
+  Foundation. The Axiom is independent of the OpenStreetMap Foundation.
+  https://osmfoundation.org/wiki/Trademark_Policy
+- Standard Ebooks logo by Standard Ebooks, rasterized to PNG under CC0 1.0.
+  https://commons.wikimedia.org/wiki/File:The_Standard_Ebooks_logo.svg
+  https://creativecommons.org/publicdomain/zero/1.0/
+
 Bundled source and group artwork: Lucide Static 0.468.0,
 https://www.npmjs.com/package/lucide-static/v/0.468.0.
 The artwork was colored and rasterized as local PNGs.

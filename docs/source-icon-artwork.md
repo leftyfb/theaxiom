@@ -1,29 +1,67 @@
 # Bundled artwork
 
-The Axiom uses local artwork to identify the topic or format of each source. These are neutral illustrations. Publisher names appear as text to identify the archives and datasets.
+The Axiom bundles publisher marks and Lucide illustrations as PNGs. The
+application makes no external artwork requests. Lucide illustrations use
+[Lucide Static 0.468.0](https://www.npmjs.com/package/lucide-static/v/0.468.0).
+See [NOTICE](../NOTICE) for the upstream licenses and artwork attribution.
 
-All bundled glyphs below come from [Lucide Static 0.468.0](https://www.npmjs.com/package/lucide-static/v/0.468.0). They were colored and rasterized as transparent 96 × 96 PNGs. The release's ISC and Feather MIT notices are in [NOTICE](../NOTICE). The app makes no external artwork requests.
+## Publisher marks
 
-## Publisher artwork review
+| Source | Bundled artwork |
+| --- | --- |
+| Wikipedia | [Wikimedia Foundation puzzle globe vector](https://commons.wikimedia.org/wiki/File:Wikipedia-logo-v2.svg), rasterized to a transparent 96 × 96 PNG under CC BY-SA 3.0 |
+| iFixit | [Publisher's original 96 × 96 transparent favicon](https://assets.cdn.ifixit.com/static/icons/ifixit/favicon-96x96.png) |
+| OpenStreetMap and OpenStreetMap — World | [Ken Vermette's OpenStreetMap vector logo](https://commons.wikimedia.org/wiki/File:Openstreetmap_logo.svg), rasterized to a transparent 96 × 96 PNG under CC BY-SA 2.0 |
+| Standard Ebooks | [Standard Ebooks' CC0 vector logo](https://commons.wikimedia.org/wiki/File:The_Standard_Ebooks_logo.svg), rasterized to a 96 × 96 PNG with its alpha channel preserved |
 
-- CDC and USDA publish separate permission rules for their logos. The American Red Cross likewise restricts use of its emblem. The corresponding cards use generic health, first-aid, and agriculture glyphs. [CDC](https://wwwn.cdc.gov/phil/FAQ.aspx) · [USDA](https://www.usda.gov/about-usda/general-information/staff-offices/office-communications/forms-and-guidelines) · [American Red Cross](https://www.redcross.org/content/dam/redcross/enterprise-assets/pdfs/American-Red-Cross-Trademarks-Flyer.pdf)
-- Wikimedia and OpenStreetMap publish trademark policies separately from the copyright licenses on individual image files. Their logo reuse sections for links concern links to their sites. The cards in this catalog open offline copies and derived map packages. Neutral glyphs distinguish those packages from the publishers' websites. [Wikimedia](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_Trademark_Policy/en) · [OpenStreetMap](https://osmfoundation.org/wiki/Trademark_Policy)
-- EPA, NOAA and iFixit publish requirements for use of their marks. The source names appear alongside neutral water, weather and repair glyphs. [EPA](https://www.epa.gov/aboutepa/using-epa-seal-and-logo) · [NOAA](https://www.noaa.gov/office-of-communication/about-noaa-emblem-and-logo) · [iFixit](https://www.ifixit.com/Info/Media)
-- Stack Exchange's identification provision applies to branding returned by its API. The bundled Stack Exchange source uses an offline archive. Project Gutenberg's trademark terms and Standard Ebooks' public domain dedication likewise concern the uses described in their respective policies. The cards use generic discussion and book glyphs. [Stack Exchange](https://stackoverflow.com/legal/api-terms-of-use) · [Project Gutenberg](https://www.gutenberg.org/policy/terms_of_use) · [Standard Ebooks](https://standardebooks.org/about/standard-ebooks-and-the-public-domain)
-- For the remaining publisher marks, applicable permission for offline redistribution remains unverified. The table records the neutral glyph distributed for each source.
+Wikipedia and iFixit were restored at the repository owner's direction. Wikimedia
+limits use of its marks on links to third-party mirrors. iFixit calls for
+explicit permission for use outside its stated media context. The artwork
+identifies the source of each offline archive.
+[Wikimedia trademark policy](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_Trademark_Policy/en) · [iFixit media terms](https://www.ifixit.com/Info/Media)
 
-## Source artwork
+The two OpenStreetMap cards identify offline packages built from OpenStreetMap
+data. The [OSMF trademark policy](https://osmfoundation.org/wiki/Trademark_Policy)
+addresses this use in section 3.3.6. Its attribution appears above the cards
+when the logo is present.
+
+## Publisher marks pending review
+
+The catalog at `87957e4b8f86d69db1a91283df1c63561a8defb7` used publisher
+marks for the following sources. Their deployed glyphs are retained pending
+review of the original artwork and permission to bundle it with offline cards.
+
+- Wikivoyage, Wikibooks, Wiktionary, Wikisource, Wikiquote, Wikiversity and
+  Wikimedia Commons fall under the Wikimedia policy linked above.
+- CDC, American Red Cross, USDA Extension and OpenStax have specific
+  requirements for reproduction of their marks.
+  [CDC](https://wwwn.cdc.gov/phil/FAQ.aspx) · [American Red Cross](https://www.redcross.org/content/dam/redcross/enterprise-assets/pdfs/American-Red-Cross-Trademarks-Flyer.pdf) · [USDA](https://www.usda.gov/about-usda/general-information/staff-offices/office-communications/forms-and-guidelines) · [OpenStax](https://d3bxy9euw4e147.cloudfront.net/oscms-prodcms/media/documents/instructor_quick_start_guide_1.pdf#page=2)
+- Ready.gov has an [archived original](https://commons.wikimedia.org/wiki/File:Ready.gov_logo.png).
+  The scope of the agency's permission for the standalone campaign mark remains open.
+- Hesperian, Practical Action, Internet Archive, the National Center for Home
+  Food Preservation (used across the USDA canning and NCHFP freezing and drying
+  cards), USDA FoodData Central, HearHam and Kolibri/Khan Academy require
+  confirmation of artwork provenance or reuse terms.
+- Open Food Facts publishes [official vectors and a graphic charter](https://openfoodfacts.github.io/openfoodfacts-design/).
+  Redistribution terms for the mark remain unverified. The earlier catalog
+  used Open Food Facts artwork for the combined food reference and the dedicated dataset.
+- The [Wiki Project Med Foundation vector](https://www.mdwiki.org/wiki/File:Wiki_Project_Med_Foundation_logo.svg)
+  documents copyright licensing. Trademark permission for this use remains open.
+
+For sources that lacked a previous publisher mark, the EPA, NOAA, Project
+Gutenberg, Stack Exchange and Arch Linux publish mark-specific terms whose
+scope still needs confirmation for offline cards.
+[EPA](https://www.epa.gov/aboutepa/using-epa-seal-and-logo) · [NOAA](https://www.noaa.gov/office-of-communication/about-noaa-emblem-and-logo) · [Project Gutenberg](https://www.gutenberg.org/policy/terms_of_use) · [Stack Exchange](https://stackoverflow.com/legal/api-terms-of-use) · [Arch Linux](https://terms.archlinux.org/docs/trademark-policy/)
+
+## Source illustrations
 
 | Source ID | Lucide glyph |
 | --- | --- |
-| `wikipedia-en` | `globe` |
 | `fema-ready` | `backpack` |
 | `wikivoyage` | `luggage` |
 | `wikibooks` | `library-big` |
 | `epa-water` | `droplet` |
 | `cdc` | `shield-check` |
-| `openstreetmap` | `map` |
-| `openstreetmap-world` | `earth` |
 | `hesperian` | `stethoscope` |
 | `red-cross` | `heart-pulse` |
 | `usda-preservation` | `cooking-pot` |
@@ -45,12 +83,10 @@ All bundled glyphs below come from [Lucide Static 0.468.0](https://www.npmjs.com
 | `wikiversity` | `graduation-cap` |
 | `wikimedia-commons` | `images` |
 | `gutenberg` | `book-open` |
-| `standard-ebooks` | `book` |
 | `kolibri` | `school` |
 | `openstax` | `notebook` |
 | `stack-exchange` | `messages-square` |
 | `linux-docs` | `terminal` |
-| `ifixit` | `wrench` |
 | `practical-action` | `settings` |
 | `noaa` | `cloud-sun` |
 | `amateur-radio` | `radio` |

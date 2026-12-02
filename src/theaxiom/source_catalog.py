@@ -36,3 +36,10 @@ def default_group_artwork(kind, group_id):
     """Return packaged artwork for a starter group or its kind."""
     artwork = _CATALOG["group_artwork"].get(kind, {})
     return artwork.get(group_id) or artwork.get("fallback", "")
+
+
+def source_artwork_notices(cards):
+    """Return credits for bundled images displayed in the current card list."""
+    icons = {card.get("icon_png") for card in cards if card.get("tile_kind") != "group"}
+    return [notice for sid, notice in _CATALOG["artwork_notices"].items()
+            if _BY_ID[sid]["icon_png"] in icons]

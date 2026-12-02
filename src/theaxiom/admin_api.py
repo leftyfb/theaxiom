@@ -35,6 +35,7 @@ acquisition_queue = importlib.import_module(
 )
 storage = importlib.import_module(f"{__package__}.storage" if __package__ else "theaxiom.storage")
 catalog_store = importlib.import_module(f"{__package__}.catalog_store" if __package__ else "theaxiom.catalog_store")
+source_catalog = importlib.import_module(f"{__package__}.source_catalog" if __package__ else "theaxiom.source_catalog")
 
 security = importlib.import_module(f"{__package__}.admin_security" if __package__ else "theaxiom.admin_security")
 admin_sessions = importlib.import_module(f"{__package__}.admin_sessions" if __package__ else "theaxiom.admin_sessions")
@@ -1780,6 +1781,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             body = environment.get_template("search.html.j2" if search_page else "library.html.j2").render(
                 sources=sources, groups=results, filter_groups=groups, selected=selected,
                 query=query, error=error, sections=sections, homepage_tiles=homepage_tiles, search_source=search_source,
+                artwork_notices=() if search_page else source_catalog.source_artwork_notices(
+                    sources if homepage_tiles is None else homepage_tiles),
                 progressive=search_mode == "progressive").encode("utf-8")
             self.send_response(code)
             self.send_header("Content-Type", "text/html; charset=utf-8")
