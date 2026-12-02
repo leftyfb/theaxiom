@@ -181,7 +181,7 @@ def exercise_artwork_rendering(browser, base, viewport):
         dict(source_id=source_id, name=defaults[source_id]["title"], entry_path="/fixture/" + source_id,
              category="ZIM", language="English", description="Offline reference",
              icon_png=defaults[source_id]["icon_png"])
-        for source_id in (sid, "ifixit", "openstreetmap", "openstreetmap-world", "standard-ebooks", "fema-ready")
+        for source_id in (sid, "ifixit", "openstreetmap", "openstreetmap-world", "standard-ebooks", "fema-ready", "wikivoyage")
     ]
     groups = [
         dict(kind="collections", group_id="wiki-library", name="Starter group", source_ids=[sid]),

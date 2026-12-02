@@ -811,3 +811,33 @@ def test_ready_artwork_upgrade_preserves_import_identity_and_custom_icons(tmp_pa
         assert upgraded["sources"] == saved["sources"]
         assert upgraded["groups"] == saved["groups"]
         assert store.get() == upgraded
+
+
+
+def test_wikivoyage_artwork_upgrade_preserves_import_identity_and_custom_icons(tmp_path):
+    from hashlib import sha256
+
+    store = catalog_store.CatalogStore(tmp_path / "sources.json")
+    current = store.get()
+    default = next(r for r in current["sources"] if r["source_id"] == "wikivoyage")["profile"]["icon_png"]
+    assert sha256(default.encode("ascii")).hexdigest() == "f7b0549ae7a8328f8363dea33fd7e0f401e2ac23e4870f074be5d70b4f166042"
+    previous = "iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAsTAAALEwEAmpwYAAAERElEQVR4nO1dy25TMRD1D1AeEhLQxlO1kfgRVGJfUVpQVDtZILGjBfEt7FoQCxASgjWPP4GWr4C2u1KCnGyiQOPc2L7jk3uP5F2SOWfG1xnPKBMhGjRo0KBBgwywvrPRklY9lVZ9lUYfktGnZPUgaBl96j5r9Jlqz9ng1pkdVrrFMhl1QFafBTvcGxB1TkZ9XO1p4tadBciqLbL6JLnjJ5Y06rhlik1RZ7Ssej7ckRU7f/xpkEY/E7Xd+YbR+WNBqN2TsNzvrHAcO3ThcaR/tczmLVEXSKtfczud/l0vRR3g0kCy6ncGDh9MrDOXjYlFh8vz/UeC+u6+I24/3rwUaq/d7yyRKbaH9wp/EHbFosNdiLzOf3T/SnS7veKqtPpoegDUJ7HomMEJW6lsU08/8AVfLDrcBWiaE9r9zlIq28PjaHoAjsWiw3cOiwW3zw5uB1ATgCYArODegbTIT0CSer5lXgj9hErr+ZY7IJn1E7jq+cS8sugnsNfzLf/TwNZPyKaeb/mDUPmTkFs9n+rWT8i0nj+oRT8h43r+oBb9hNB6vu+9IjHK2s+unxBaz0cLQHb9hNB6PmoAsuknhNbzkQPQzqGfEOpA5ADkwB9eAIHzhxdA4PzhBRA4f3gBBM4fXgCB84cXQOD84QUQOH94AQTOH14AgfOHF0Dg/OEFEDh/eAEEzh9eAIHzhxdA4PzhBRA4f3gBBM4fXgCB84cXQOD84QUQOH94AQTOH14AgfOHF0Dg/OEFEDh/eAEEzh9eAIHzhxdA4PzhBRA4f3gBBM4fXgCB84cXQOD84QUQOH94AQTOH14AgfOHF0Dg/OEFEDj/IAKjH3lPf/96wnk8MexDBqDUPCETfx5PTPtwAZh3npCMNI8ntn2oAATPEzJh83hS2GcPwKw/1I42T8jMN48nhf217p3LvqdGsI8qMMV27HlCsuQ8nlT2pVUPPa87rCIAX3wkyOh3scTTHPN4kswzMvqNNOoH/7AOo/YSOHcQax5PwnlGf/yv6TxJHoDR4x0mcHyeULvcPJ4oK5H96v4Agox+FST+P/OE5EzzeCI5P4V9ow5EVXCR9mVD88wTIs88njgrvn1p9U/Zv3tTVAmXms2T5k2bJ9T2zOOJsaLbH90VCsEBd0kpG4RpDljz5NmpA1Da/tD5ak9womU790odR6bYvuizpCfPjrIi2R8eO1w7fxLukuLy9FmKXcNJ5L3i6uRnrHQ3rvnz7PAVwf6ZNGqfuvqGyA3DquOO+jDD7jlyX3jtfmfJLbfzqnB+qP3Vnnqf/X+Nxbgn0AU7bxbx3PazQMg9gS48OtQ+in12hN0TdHCezW0/C9COUlGOAqPOXaaFZj8LzHNPoIh5Nrf9LFD6nmDj5tnc9rNAu9u5Tla9mLkpbtXbmGcut/287glW70qjP49Kwtp1rU6kVd9cM8PV01Ometz2GzRo0KBBAzGGv74d2xxX7RLSAAAAAElFTkSuQmCC"
+    legacy = "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAADe0lEQVR42q2VTWhcVRTHf+feNzP5aIwpNuLCjaDiREIhCiJoCFRpEXVR36jYlW2SBqS66UaqLyO4KnWZNJOpdCGI89CFKH5kUbIouhEkkFlUigs3VYuloWln3nv3HheTNEPzYWJydu/cc87///7n3HOFPbIa2BC8gAJMw2sWDsoeF5ZZOGTgHQOHU3jrfxeOwCiY1e9ZOFyF7yrga6AV+BZgoz9o82mL1+Rky1cu+3uDZ+EFA+8qvBQADchy4DN4eRx+bCWqCiK6TfICaBVetHDGw7MGbLNFJ+mCfBPm5uAIQNBKaSsehpauYg63zyIdHQS2l+5CD0ljPzcO/ExcatCSZ9nAn65VXAG1EGSgGZyLwYVghdGpowQdb4Dm8K4TTB/q7wPtBbpRNeQK3STNKW7uP0VxUdul+hReByop7CuASeGHUTgSgZTBByT+MpbHEYnovD9Pc2lFBQveQZAH765iJCIuOVCBMjWwACX44kKL/eeupf05QAdWBmCtoScqj5ELzmLMK2QJqEtRETq6LMmdj5kZ/4AoCiiXs/aGXIJgBLIL8CXwUA88twhaBg9gQIXhKKA6doXpt18lzSaQ4Bq5rhxgSBIF/xOoUB9YNwhToAri4ZMUPiqBaz83IMp8OSOsWVChcuI8jebzuOwrCl0G7wTN/gBRiovrAGJwAjoKl0/C9wCr7FcAViNLDkSJooCLE79x/vhRsuYoYv+G/AOb37jIEEVm/R3axHE3iUkoi+f47BOIGqpji22FCAfq8teBosyPtHoyePZY98Lpz5Z3tg/Cmv2vkMGpY/1D1fGpoZmxkTVyaxZsmR2XHFFkqNeFOHZPTZ180pnkQU30uukuPGwcz6jRN421j9CgwtZ7ZwtbWSUHp8eLNtBLIqYPrznbkUedI2umt7JEBxdOVX+/d+2Y7W0f0SiKzK8TM3VU3jf5IOedd+ntZuYz5xHRgjSXNuJsttuOcrnsh6Ph4Je5fy66Rvp10JW3qEfEGBG51ezVxkaamJ30vL/er8SxS3GnfeKum8AaBRRd6rtq3UY5OwKI49iFtdAujFWvZN5/KLnACKrGmJvz9dvprgFagxU7wtA+2neo4pvpN0FPp6D+BnHs1l6pXQAARMWixqWSA97L7qTLGNNgry2shRZgqDJ25unqRHx3nHcrUZtUHlVxNp3xiatt9uz+C9TrfAik8LMHAAAAAElFTkSuQmCC"
+    for index, icon in enumerate((previous, legacy, source_catalog.WIKIPEDIA_SOURCE["icon_png"], "")):
+        store = catalog_store.CatalogStore(tmp_path / str(index) / "sources.json")
+        store.get()
+        saved = json.loads(store.path.read_bytes())
+        saved["seed_version"] = 15
+        row = next(r for r in saved["sources"] if r["source_id"] == "wikivoyage")
+        sid = "wikivoyage-imported-edition"
+        row["source_id"] = sid
+        row["profile"]["icon_png"] = icon
+        for group in saved["groups"]:
+            group["source_ids"] = [sid if member == "wikivoyage" else member for member in group["source_ids"]]
+        store.path.write_text(json.dumps(saved))
+        upgraded = store.get()
+        if icon in (previous, legacy):
+            row["profile"]["icon_png"] = default
+        assert upgraded["sources"] == saved["sources"]
+        assert upgraded["groups"] == saved["groups"]
+        assert store.get() == upgraded
