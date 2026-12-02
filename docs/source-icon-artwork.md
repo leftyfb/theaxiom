@@ -10,6 +10,7 @@ See [NOTICE](../NOTICE) for the upstream licenses and artwork attribution.
 | Source | Bundled artwork |
 | --- | --- |
 | Wikipedia | [Wikimedia Foundation puzzle globe vector](https://commons.wikimedia.org/wiki/File:Wikipedia-logo-v2.svg), rasterized to a transparent 96 × 96 PNG under CC BY-SA 3.0 |
+| FEMA / Ready.gov | [Original agency green campaign wordmark](https://commons.wikimedia.org/wiki/File:Ready.gov_logo.png), 300 × 171 PNG proportionally downsampled and centered on a transparent 96 × 96 canvas (U.S. public domain per Commons; standalone mark permission unconfirmed) |
 | iFixit | [Publisher's original 96 × 96 transparent favicon](https://assets.cdn.ifixit.com/static/icons/ifixit/favicon-96x96.png) |
 | OpenStreetMap and OpenStreetMap — World | [Ken Vermette's OpenStreetMap vector logo](https://commons.wikimedia.org/wiki/File:Openstreetmap_logo.svg), rasterized to a transparent 96 × 96 PNG under CC BY-SA 2.0 |
 | Standard Ebooks | [Standard Ebooks' CC0 vector logo](https://commons.wikimedia.org/wiki/File:The_Standard_Ebooks_logo.svg), rasterized to a 96 × 96 PNG with its alpha channel preserved |
@@ -25,6 +26,8 @@ data. The [OSMF trademark policy](https://osmfoundation.org/wiki/Trademark_Polic
 addresses this use in section 3.3.6. Its attribution appears above the cards
 when the logo is present.
 
+Ready.gov's original was obtained from the archived publisher file; SHA-256 `191e42d1fccd773ae6f3c049fb7c6495e2e22bc7889bba5c9e2d197c86b564dd`. The original proportions, colors and alpha channel are retained, with no enlargement or redrawing. The standalone campaign-mark permission remains unconfirmed; the artwork identifies the offline source, not an endorsement.
+
 ## Publisher marks pending review
 
 The catalog at `87957e4b8f86d69db1a91283df1c63561a8defb7` used publisher
@@ -36,8 +39,6 @@ review of the original artwork and permission to bundle it with offline cards.
 - CDC, American Red Cross, USDA Extension and OpenStax have specific
   requirements for reproduction of their marks.
   [CDC](https://wwwn.cdc.gov/phil/FAQ.aspx) · [American Red Cross](https://www.redcross.org/content/dam/redcross/enterprise-assets/pdfs/American-Red-Cross-Trademarks-Flyer.pdf) · [USDA](https://www.usda.gov/about-usda/general-information/staff-offices/office-communications/forms-and-guidelines) · [OpenStax](https://d3bxy9euw4e147.cloudfront.net/oscms-prodcms/media/documents/instructor_quick_start_guide_1.pdf#page=2)
-- Ready.gov has an [archived original](https://commons.wikimedia.org/wiki/File:Ready.gov_logo.png).
-  The scope of the agency's permission for the standalone campaign mark remains open.
 - Hesperian, Practical Action, Internet Archive, the National Center for Home
   Food Preservation (used across the USDA canning and NCHFP freezing and drying
   cards), USDA FoodData Central, HearHam and Kolibri/Khan Academy require
@@ -57,7 +58,6 @@ scope still needs confirmation for offline cards.
 
 | Source ID | Lucide glyph |
 | --- | --- |
-| `fema-ready` | `backpack` |
 | `wikivoyage` | `luggage` |
 | `wikibooks` | `library-big` |
 | `epa-water` | `droplet` |

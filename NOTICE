@@ -25,6 +25,13 @@ Bundled publisher artwork in src/theaxiom/config.json:
   CC BY-SA 3.0, https://creativecommons.org/licenses/by-sa/3.0/
   Wikimedia Foundation trademark policy:
   https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_Trademark_Policy
+- Ready.gov green campaign wordmark, Ready.gov / U.S. Department of Homeland Security.
+  https://commons.wikimedia.org/wiki/File:Ready.gov_logo.png
+  Original agency PNG (300 x 171); proportionally downsampled and padded to
+  96 x 96 transparent PNG. Commons identifies it as U.S. public domain.
+  Original SHA-256: 191e42d1fccd773ae6f3c049fb7c6495e2e22bc7889bba5c9e2d197c86b564dd
+  Used to identify the offline source; no government endorsement is implied.
+  Standalone campaign-mark permission has not been independently confirmed.
 - iFixit 96 x 96 favicon by iFixit, bundled in its original PNG format.
   https://assets.cdn.ifixit.com/static/icons/ifixit/favicon-96x96.png
   iFixit trademark terms: https://www.ifixit.com/Info/Media

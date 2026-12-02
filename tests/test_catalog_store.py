@@ -783,3 +783,31 @@ def test_existing_generated_wikipedia_id_upgrades_without_changing_other_state(t
     assert store.get() == edited
     cleared = store.mutate("edit", sid, {"icon_png": ""}, edited["revision"])
     assert store.get() == cleared
+
+
+
+def test_ready_artwork_upgrade_preserves_import_identity_and_custom_icons(tmp_path):
+    from hashlib import sha256
+
+    default = source_catalog.READY_GOV_SOURCE
+    assert sha256(default["icon_png"].encode("ascii")).hexdigest() == "976fc3db040cffa1e9f0851525168626053205d4f8a7b6458efd3999006cca90"
+    previous = "iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAsTAAALEwEAmpwYAAAFUklEQVR4nO1dSW9cRRBuAgGxJBBEQCaeLie2EomrJZaTL7EzVWNMCHpM10wkpEiJRBLEFeXAnAjLjRuLuHBkE0hA/gdEEDgAYhEHIMJODlkgg3pmDsbg1zOe16+63/Qn1c3vub76uqvXV6NUQkJCQkJCgJhtLtU042nNeE4bugCGLgNTN9cMXbZ/238GT9l3SPOIDtNZYw8YfBOYrjsD7hQE/waD7820CKR5RQFgPAxMl8YO/AbTBtdqprEizS9o1Bif77XYgoO/vjdoQ89J8wy35RuPwV8nQuoJG7CnXZ/2kXY2T0e0WjMrD8o0tQChmd4pK/jr7C1p3kFgtrlUA8a/BAS4bmdbatKhGU+7UwZ+bceIA8dWdrjeN9eu7wTTeLK3bnCLcFJNOjTjOWfwn3ninpHf22rs0kzf5AuAn6pJh3YH6fBW3w0tOuISV006tMG1vCDZlLLVd/fSUb4Aa2rSAY48Hfr7owckAZIAEw1IPaAEdDrbgJcfA8Yz2uCHwPglGLyoDV0TWIBtGIjpmvUFmM4PfDszY+gR67OqxCrX4CvA+LN0oGFUM/ST9d3uU6nYMMXL99kDFc14VTyQPGYPYbyqDb5hOakYAE1sAdMf0oGDwnsE/m4XdipUzJ+Y3253GMUDxV7thjbUUUrdpELC1PLyHZrp8wAC1C3J3p/OsttVKC1/woLftWZnTEH0hAlIO91NRWB6MYQBd3inDX6nmc7WDC7aI8H5E/PbQ+jB9mDG+qQNvqyZvh+B0w179iDi+FxW3z3sbMeSqhl6OorFTaezbaaJTW3wh+G44a+7s4W7SvdzcHFqiFaC7z5wdPFOFRkOHFvZoQ1+HGQqGlwZdC+yDL4WxEA11hYKvu4UwODavqOL96uy0N9ecLf8qIP/bxE+GaIXnFWlIMtudu3t2JwfY9rJS0fA+IuD84+ljHHQrj/qag29Abdi0AaPu3jv5cbD3h2x27WuqWYUs51RsbBwyxAzoxeUb2jGj/IHJHrJ9Y69TdxvV5LacSBfhlkfrC/WJ5ffwPRqfuOjDwoLdI4T53MJtRoH8563RAcHIN2gzOBFlwgz3DjkEOAL5RuuxZfr0mv/1CmAgPOm+zuuS8R5Iv5WeMD/E0DH/P+hLLs193lDq+EKQKt5vs/V67flPs90RfmGi4Tr+ZgFKIJ/AALEm4IqIUDMg3AlBIh5GloZAWIGSPMXd0AY4vzFHRCGOH9xB4Qhzl/cAWGI8xd3QBji/MUdEIY4f3EHhCHO36cDs1upD1Ry/aBKCjBdZH0gz/WDKicAeKoP5Kt+UKUEqPmuD+ShflBlBCitPhC7RRilJ1RCgLLrA0GB9YMqIYBQfaBuEfWDohdAsD5Qt4j6QdELUHR9oLLrB1VBAC/1gcqqH1QBAfzVByqjflD8AnisD1RG/aDoBZAmAJH7Hz0BiNz/6AlA5P5HTwAi9987ARA23/zHRhKAkgCQekBKQZBSEKUxIA3ClAZhSLOgNA2FKk1DVfI/CRByA0o9gJMAE51Cxz5QkSYAY/z/fdnBu8V/EMJ5pOgoYhezAJrxqXwB6EIZAuTWCO3dRG41dlVNgOls6V5t8FvxHwWyV7xdJHq9pEVH/i8dxSbAXLu+07Z8d/Ct1Z/17f/gWmGQF6u6wlbeD8OBobcDINwNyWyJe1UWrNIhlBmAQEwz/anbh6ZUmYAmYkpF1L/ezvXHlQTsxw1B3PFnyQ888JSShFV/EtORtmnHUEOFgH4h716JX/8f2bF8q7dVgUvP+UN/7ch0Uhv6rH/FPJyvYGDrdkkzfmUXWXaen36DOCEhISFBFYR/ADbfbnzqhYljAAAAAElFTkSuQmCC"
+    assert sha256(previous.encode("ascii")).hexdigest() == default["icon_update"]["previous_sha256"]
+    for index, icon in enumerate((previous, source_catalog.WIKIPEDIA_SOURCE["icon_png"], "")):
+        store = catalog_store.CatalogStore(tmp_path / str(index) / "sources.json")
+        store.get()
+        saved = json.loads(store.path.read_bytes())
+        saved["seed_version"] = 14
+        row = next(r for r in saved["sources"] if r["source_id"] == "fema-ready")
+        sid = "ready-gov-imported-edition"
+        row["source_id"] = sid
+        row["profile"]["icon_png"] = icon
+        for group in saved["groups"]:
+            group["source_ids"] = [sid if member == "fema-ready" else member for member in group["source_ids"]]
+        store.path.write_text(json.dumps(saved))
+        upgraded = store.get()
+        if icon == previous:
+            row["profile"]["icon_png"] = default["icon_png"]
+        assert upgraded["sources"] == saved["sources"]
+        assert upgraded["groups"] == saved["groups"]
+        assert store.get() == upgraded
