@@ -1723,8 +1723,11 @@ def exercise_toolbar_bounds(browser):
         primary = toolbar.locator("#mobile-admin-navigation > summary, #mobile-search-toggle, "
                                   "#source-filter-toggle, #source-add, #mobile-admin-menu > summary")
         update = toolbar.locator("[data-header-updates]")
-        for width in (320, 375, 390, 414, 430, 560):
-            for w, h in ((width, 780), (780, width)):
+        # Exercise genuine orientation changes, including landscape phones on
+        # both sides of the compact/desktop breakpoint.
+        for width, height in ((320, 640), (375, 667), (390, 844),
+                              (414, 896), (430, 932), (560, 780)):
+            for w, h in ((width, height), (height, width)):
                 page.set_viewport_size({"width": w, "height": h})
                 set_update(True)
                 page.goto("http://fixture.local/admin/sources")
@@ -1733,8 +1736,9 @@ def exercise_toolbar_bounds(browser):
                 bounds = primary.evaluate_all("(nodes) => nodes.map(n => n.getBoundingClientRect().toJSON())")
                 assert max(b["top"] for b in bounds) - min(b["top"] for b in bounds) <= 2, (w, h, bounds)
                 assert all(b["left"] >= 0 and b["right"] <= w + 1 for b in bounds), (w, h, bounds)
-                if w <= 640:
+                if w <= 1000:
                     assert all(b["width"] >= 43 and b["height"] >= 43 for b in bounds), (w, h, bounds)
+                assert bounds[-1]["right"] >= max(b["right"] for b in bounds) - 1, (w, h, bounds)
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
                 for menu, other in ((nav, more), (more, nav)):
                     menu.locator("summary").click()
