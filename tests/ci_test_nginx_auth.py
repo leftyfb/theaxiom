@@ -41,6 +41,13 @@ class Archive(BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.requests.append(self.path)
+        if (self.headers.get("X-Forwarded-Proto") == "https"
+                and self.path in ("/admin", "/api/sources")
+                and self.headers.get("Authorization") != "Basic fixture"):
+            self.send_response(401)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         body = ((SITE.parent.parent.parent / "templates" / self.path.lstrip("/")).read_bytes()
                 if self.path in ("/favicon.png","/favicon.ico") else b"archive reached")
         self.send_response(200)
@@ -61,11 +68,14 @@ def start_server(port, handler):
     return server
 
 
-def request(port, path, *, host=None, method="GET", tls=None, details=False):
+def request(port, path, *, host=None, method="GET", tls=None, details=False, headers=None):
     connection = (http.client.HTTPSConnection("127.0.0.1", port, timeout=3, context=tls)
                   if tls else http.client.HTTPConnection("127.0.0.1", port, timeout=3))
     try:
-        connection.request(method, path, headers={"Host": host} if host else {})
+        request_headers = dict(headers or {})
+        if host:
+            request_headers["Host"] = host
+        connection.request(method, path, headers=request_headers)
         response = connection.getresponse()
         body = response.read()
         if details:
@@ -136,8 +146,13 @@ def check_tls(nginx, base, site, front_port, conf):
             status, location, _ = request(front_port, "/admin", host=host, details=True)
             assert status == 400 and location is None, (host, status, location)
         assert request(front_port, "/theaxiom-local-ca.crt?download=1") == (200, cert.read_bytes())
-        for path in ("/", "/admin", "/api/sources"):
-            assert request(tls_port, path, tls=context) == (200, b"archive reached")
+        assert request(tls_port, "/", tls=context) == (200, b"archive reached")
+        for path in ("/admin", "/api/sources"):
+            assert request(tls_port, path, tls=context)[0] == 401
+            assert request(tls_port, path, tls=context, headers={"Authorization": "Basic fixture"}) == (200, b"archive reached")
+        status, location, _ = request(front_port, "/admin", host="library.local", details=True,
+                                      headers={"X-Forwarded-Host": "other.example", "X-Forwarded-Proto": "https"})
+        assert (status, location) == (307, "https://library.local/admin")
         assert request(tls_port, "/zim/content/" + NAME + "/index.html", tls=context) == (200, b"archive reached")
         assert request(tls_port, "/zim/content/other." + "b" * 64 + "/index.html", tls=context)[0] == 403
         print("PASS real Nginx HTTP-only and TLS redirect, CA bootstrap, trusted HTTPS and publication gate")
@@ -165,7 +180,9 @@ def main():
                             str(SITE.parent.parent / "www"))
         site = site.replace("/opt/theaxiom/app/templates/kiwix-navigation.js",
                             str(SITE.parents[2] / "templates/kiwix-navigation.js"))
-        site = site.replace("include /opt/theaxiom/app/templates/theaxiom-backend.conf;", f"proxy_pass http://127.0.0.1:{content_port};")
+        backend = (SITE.parents[2] / "templates/theaxiom-backend.conf").read_text()
+        backend = backend.replace("127.0.0.1:8080", f"127.0.0.1:{content_port}")
+        site = site.replace("include /opt/theaxiom/app/templates/theaxiom-backend.conf;", backend)
         site = site.replace("proxy_pass http://127.0.0.1:8080/internal/publication/zim;",
                             f"proxy_pass http://127.0.0.1:{gate_port}/internal/publication/zim;")
         site = site.replace("proxy_pass http://127.0.0.1:8081;",

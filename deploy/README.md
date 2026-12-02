@@ -139,11 +139,12 @@ Location on HTTP (no following arbitrary redirects), then require the original
 expected status on HTTPS with the local CA and hostname verification enabled.
 Use `scripts/nginx_public_smoke.py --mode redirect --ca /path/to/ca.pem URL`
 for these probes; it prints the actual HTTPS status or fails nonzero. Pass
-`--method POST --data-file FILE` for the existing upload authentication probe.
+`--method POST --data-file FILE --content-type application/pdf` for the
+existing upload authentication probe.
 On older or HTTP-only revisions use `--mode http` to preserve direct checks.
 Select the mode from the expected rendered revision and TLS configuration,
-never from the response received. Verify the CA download separately over HTTP
-and compare its certificate to the trusted CA. Keep loopback backend and Kiwix
+never from the response received. Verify the CA download separately over HTTP with
+`--mode ca-download --ca /path/to/ca.pem http://HOST/theaxiom-local-ca.crt`. Keep loopback backend and Kiwix
 probes on their original HTTP ports and keep all exact revision, storage,
 publication, authentication, syntax and rollback checks. Do not deploy this
 change through an older controller that still expects public HTTP 200/401/403.
