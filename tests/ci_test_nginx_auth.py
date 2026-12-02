@@ -8,6 +8,7 @@ import http.client
 from pathlib import Path
 import shutil
 import socket
+import ssl
 import subprocess
 import tempfile
 import threading
@@ -60,14 +61,93 @@ def start_server(port, handler):
     return server
 
 
-def request(port, path):
-    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+def request(port, path, *, host=None, method="GET", tls=None, details=False):
+    connection = (http.client.HTTPSConnection("127.0.0.1", port, timeout=3, context=tls)
+                  if tls else http.client.HTTPConnection("127.0.0.1", port, timeout=3))
     try:
-        connection.request("GET", path)
+        connection.request(method, path, headers={"Host": host} if host else {})
         response = connection.getresponse()
-        return response.status, response.read()
+        body = response.read()
+        if details:
+            return response.status, response.getheader("Location"), body
+        return response.status, body
     finally:
         connection.close()
+
+
+
+def check_tls(nginx, base, site, front_port, conf):
+    """Real TLS listener, temporary CA, no changes to the system service."""
+    tls_port = free_port()
+    cert, key = base / "ca.pem", base / "key.pem"
+    subprocess.run([
+        "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+        "-days", "1", "-subj", "/CN=127.0.0.1",
+        "-addext", "subjectAltName=IP:127.0.0.1",
+        "-keyout", str(key), "-out", str(cert),
+    ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+    context = ssl.create_default_context(cafile=str(cert))
+    # Mimic the exact local TLS include without modifying any real host files.
+    snippet = base / "local-tls.conf"
+    snippet.write_text(
+        f"listen 127.0.0.1:{tls_port} ssl;\n"
+        f"ssl_certificate {cert};\nssl_certificate_key {key};\n"
+        f"location = /theaxiom-local-ca.crt {{ alias {cert}; }}\n")
+    marker = "    set $axiom_tls_redirect 0;"
+    assert site.count(marker) == 1
+    tls_site = site.replace(marker, "    set $axiom_tls_redirect 1;\n"
+                            f"    include {snippet};")
+    conf.write_text(f"pid {base / 'nginx.pid'};\nevents {{ worker_connections 64; }}\n"
+                    f"http {{ access_log off; error_log {base / 'logs' / 'error.log'} warn;\n"
+                    + tls_site + "\n}\n")
+    subprocess.run([nginx, "-t", "-p", str(base) + "/", "-c", str(conf)],
+                   check=True, timeout=15)
+    process = subprocess.Popen(
+        [nginx, "-p", str(base) + "/", "-c", str(conf), "-g", "daemon off;"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    try:
+        for _ in range(50):
+            if process.poll() is not None:
+                raise RuntimeError("TLS nginx exited: " + process.stderr.read().decode())
+            try:
+                request(tls_port, "/health", tls=context)
+                break
+            except OSError:
+                time.sleep(0.1)
+        else:
+            raise RuntimeError("isolated TLS nginx failed to listen")
+        paths = ["/", "/admin", "/admin/login?next=%2Fadmin%2Fsources",
+                 "/api/sources?x=1&x=%2F", "/favicon.svg", "/health",
+                 "/zim/viewer", "/zim/content/" + NAME + "/index.html",
+                 "/read/zim/example", "/kolibri/", "/_publication_zim"]
+        calls = len(Archive.requests)
+        for host, expected in [("library.local:80", "library.local"),
+                               ("library.tailnet.ts.net", "library.tailnet.ts.net"),
+                               ("100.64.0.5", "100.64.0.5"),
+                               ("[fd7a:115c:a1e0::1]:80", "[fd7a:115c:a1e0::1]")]:
+            for path in paths:
+                status, location, _ = request(front_port, path, host=host, details=True)
+                assert (status, location) == (307, "https://" + expected + path), (host, path, status, location)
+        status, location, _ = request(front_port, "/api/pdf-upload?x=1",
+                                      host="library.local", method="POST", details=True)
+        assert (status, location) == (307, "https://library.local/api/pdf-upload?x=1")
+        assert len(Archive.requests) == calls, "cleartext requests reached backend"
+        for host in ("bad@evil.test", "_", "bad%40evil.test"):
+            status, location, _ = request(front_port, "/admin", host=host, details=True)
+            assert status == 400 and location is None, (host, status, location)
+        assert request(front_port, "/theaxiom-local-ca.crt?download=1") == (200, cert.read_bytes())
+        for path in ("/", "/admin", "/api/sources"):
+            assert request(tls_port, path, tls=context) == (200, b"archive reached")
+        assert request(tls_port, "/zim/content/" + NAME + "/index.html", tls=context) == (200, b"archive reached")
+        assert request(tls_port, "/zim/content/other." + "b" * 64 + "/index.html", tls=context)[0] == 403
+        print("PASS real Nginx HTTP-only and TLS redirect, CA bootstrap, trusted HTTPS and publication gate")
+    finally:
+        process.terminate()
+        try:
+            process.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.communicate(timeout=5)
 
 
 def main():
@@ -151,6 +231,7 @@ def main():
                 except subprocess.TimeoutExpired:
                     process.kill()
                     process.communicate(timeout=5)
+            check_tls(nginx, base, site, front_port, conf)
     finally:
         gate.shutdown()
         archive.shutdown()

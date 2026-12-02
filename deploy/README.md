@@ -85,8 +85,12 @@ and renewal remain tracked in [#140](https://github.com/leftyfb/theaxiom/issues/
 - Configure an operator-managed Nginx snippet at
   `/etc/nginx/snippets/theaxiom-local-tls.conf` for IPv4/IPv6 HTTPS on port
   443, TLS 1.2/1.3 and the server certificate/key paths. Include it inside
-  the existing site server block. Retain port 80 for initial onboarding;
-  do not force redirects during this pilot. Preserve all existing proxy,
+  the existing site server block. On TLS-enabled installations change the
+  exact directive `set $axiom_tls_redirect 0;` to `set $axiom_tls_redirect 1;`
+  in the rendered vhost, not in the repository template. Port 80 then returns
+  a method-preserving 307 to the same hostname, path and query on HTTPS,
+  except for the public CA download. The temporary redirect avoids caching
+  a permanent upgrade across a rollback. Preserve all existing proxy,
   authorization and reader routes, including forwarding the actual scheme.
 - Expose only the public CA certificate (pilot path
   `/etc/theaxiom/tls/public/theaxiom-local-ca.crt`) at the exact URL
@@ -121,13 +125,28 @@ hosts:
 include /etc/nginx/snippets/theaxiom-local-tls.conf;
 ```
 
-Do not add an unconditional include on HTTP-only hosts. Keep the snippet
-and TLS directory outside the checkout and untouched by application updates.
+Do not add an unconditional include on HTTP-only hosts, or enable the redirect
+without that active TLS include. Keep the snippet and TLS directory outside
+the checkout and untouched by application updates. The renderer must preserve
+the exact local include and enable the redirect marker together, for the
+target and baseline independently (older revisions have no marker). Keep
+the existing exact-rendered-vhost comparison and backup/rollback checks.
 Back up the live configuration, validate with `nginx -t` before reload, and
-restore the previous vhost if validation fails. Verify HTTPS after deployment
-as well as existing HTTP smoke checks. Until the deployment controller
-implements preservation, the operator must ensure this step is performed;
-the pilot does not establish automated deployment support.
+restore the previous vhost if validation fails.
+
+For public smoke checks on a redirect-enabled revision, require the exact 307
+Location on HTTP (no following arbitrary redirects), then require the original
+expected status on HTTPS with the local CA and hostname verification enabled.
+Use `scripts/nginx_public_smoke.py --mode redirect --ca /path/to/ca.pem URL`
+for these probes; it prints the actual HTTPS status or fails nonzero. Pass
+`--method POST --data-file FILE` for the existing upload authentication probe.
+On older or HTTP-only revisions use `--mode http` to preserve direct checks.
+Select the mode from the expected rendered revision and TLS configuration,
+never from the response received. Verify the CA download separately over HTTP
+and compare its certificate to the trusted CA. Keep loopback backend and Kiwix
+probes on their original HTTP ports and keep all exact revision, storage,
+publication, authentication, syntax and rollback checks. Do not deploy this
+change through an older controller that still expects public HTTP 200/401/403.
 
 Before the server certificate expires, refresh the SANs for current addresses
 and renew the leaf using the existing CA, then validate and reload Nginx.
