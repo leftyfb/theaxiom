@@ -354,13 +354,34 @@ class CatalogStoreTests(unittest.TestCase):
     def test_default_groups_seed_fresh_and_never_automatically_reseed_deleted_group(self):
         initial = self.store.get()
         state = initial
-        self.assertEqual(len(state["groups"]), len(catalog_store.DEFAULT_CATEGORIES) + len(catalog_store.DEFAULT_TAGS))
-        self.assertTrue(all(not g["source_ids"] for g in state["groups"]))
+        self.assertEqual(len(state["groups"]), 14 + 63 + 10)
+        groups = {(g["kind"], g["group_id"]): g["source_ids"] for g in state["groups"]}
+        self.assertEqual(groups["collections", "food-preservation-safety"],
+                         ["usda-canning-introduction","usda-preservation","usda-canning-fruit","usda-canning-tomatoes","usda-canning-vegetables","usda-canning-meat","usda-canning-pickles","usda-canning-jams","nchfp-freezing","nchfp-drying","food-safety-cold-storage","food-safety-power-outage","usda-fooddata-central"])
+        self.assertEqual(groups["collections", "maps"], ["openstreetmap-world", "openstreetmap"])
+        self.assertEqual(groups["collections", "wiki-library"], ["wikibooks","wikisource","wiktionary","wikivoyage","wikiquote","wikiversity","wikimedia-commons","linux-docs","mdwiki"])
+        self.assertEqual(groups["categories", "communications"], ["amateur-radio", "hearham"])
+        self.assertNotIn(("categories", "arts-crafts"), groups)
+        self.assertNotIn(("tags", "crochet"), groups)
+        self.assertTrue(all("wikipedia-en" not in ids and "gutenberg" not in ids
+                            for (kind, _), ids in groups.items() if kind == "collections"))
+        known = {record["source_id"] for record in state["sources"]}
+        self.assertTrue(all(set(ids) <= known for ids in groups.values()))
         self.assertEqual(state["sources"], initial["sources"])
         state = self.store.mutate_group("delete", "categories", "communications", state["revision"])
         with self.assertRaises(catalog_store.CatalogError):
             self.store.mutate_group("initialize-categories", "categories", "defaults", state["revision"])
         self.assertEqual(self.store.get(), state)
+
+    def test_existing_initialized_catalog_is_not_reorganized(self):
+        self.store.get()
+        saved = json.loads(self.path.read_bytes())
+        saved["groups"] = [{"kind": "collections", "group_id": "custom", "name": "Custom",
+                            "source_ids": ["wikipedia-en"]}]
+        self.path.write_text(json.dumps(saved))
+        before = self.path.read_bytes()
+        self.assertEqual(self.store.get()["groups"], saved["groups"])
+        self.assertEqual(self.path.read_bytes(), before)
 
     def test_merge_defaults_preserves_custom_groups_and_assignments(self):
         state = self.store.get()
@@ -368,7 +389,9 @@ class CatalogStoreTests(unittest.TestCase):
         state = self.store.mutate_group("rename", "tags", "winter", state["revision"], name="Cold season")
         state = self.store.mutate_group("add-members", "tags", "winter", state["revision"], source_ids=["wikipedia-en"])
         state = self.store.mutate_group("merge-defaults", "categories", "defaults", state["revision"])
-        self.assertIn("communications", [g["group_id"] for g in state["groups"]])
+        self.assertEqual(next(g["source_ids"] for g in state["groups"]
+                              if g["kind"] == "categories" and g["group_id"] == "communications"),
+                         ["amateur-radio", "hearham"])
         winter = next(g for g in state["groups"] if g["kind"] == "tags" and g["group_id"] == "winter")
         self.assertEqual(winter["name"], "Cold season")
         self.assertEqual(winter["source_ids"], ["wikipedia-en"])
@@ -384,7 +407,8 @@ class CatalogStoreTests(unittest.TestCase):
         self.path.write_text(json.dumps(saved))
         initialized = self.store.get()
         self.assertEqual(initialized["sources"], original["sources"])
-        self.assertEqual(len(initialized["groups"]), len(catalog_store.DEFAULT_CATEGORIES) + len(catalog_store.DEFAULT_TAGS))
+        self.assertEqual(len(initialized["groups"]), 14 + 63 + 10)
+        self.assertTrue(all(not g["source_ids"] for g in initialized["groups"] if g["group_id"] != "winter"))
         winter = next(g for g in initialized["groups"] if g["group_id"] == "winter")
         self.assertEqual(winter["name"], "Cold season")
         self.assertEqual(winter["source_ids"], ["wikipedia-en"])

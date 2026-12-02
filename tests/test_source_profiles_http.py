@@ -309,9 +309,9 @@ def test_bulk_group_assignment_preserves_unrelated_memberships(app):
     state = apply("bulk-remove", "categories", ["communications"], [SID])
     state = apply("bulk-replace", "categories", ["general-reference"], [SID])
     groups = {(g["kind"], g["group_id"]): g["source_ids"] for g in state["groups"]}
-    assert groups["categories", "communications"] == ["second"]
-    assert groups["categories", "energy-power"] == ["second"]
-    assert groups["categories", "general-reference"] == [SID]
+    assert groups["categories", "communications"] == ["amateur-radio", "hearham", "second"]
+    assert groups["categories", "energy-power"] == ["food-safety-power-outage", "second"]
+    assert groups["categories", "general-reference"] == [SID, "wiktionary", "wikiquote", "wikimedia-commons", "wikibooks"]
     assert groups["tags", "winter"] == [SID]
     apply("bulk-replace", "categories", ["missing"], [SID], status=400)
     assert request("/api/sources")["revision"] == state["revision"]

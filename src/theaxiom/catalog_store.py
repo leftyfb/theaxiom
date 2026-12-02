@@ -16,7 +16,10 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from . import source_catalog, source_activity
+from . import source_catalog, source_activity, starter_groups
+from .starter_groups import DEFAULT_CATEGORIES
+from .starter_groups import DEFAULT_TAGS as DEFAULT_TAGS
+from .starter_groups import DEFAULT_COLLECTIONS as DEFAULT_COLLECTIONS
 
 SCHEMA_VERSION = 2
 PROFILE_FIELDS = {"title", "description", "publisher", "edition", "language", "author", "icon_png"}
@@ -41,58 +44,6 @@ HOMEPAGE_MODES = ("sources", "categories", "collections", "tags")
 HOMEPAGE_SORTS = ("alphabetical", "date-added", "custom")
 MAX_GROUPS = 100
 MAX_GROUP_NAME = 100
-DEFAULT_CATEGORIES = (
-    ("emergency-preparedness", "Emergency Preparedness"),
-    ("survival-bushcraft", "Survival & Bushcraft"),
-    ("health-medicine", "Health & Medicine"),
-    ("food-agriculture", "Food & Agriculture"),
-    ("water-sanitation", "Water & Sanitation"),
-    ("science-education", "Science & Education"),
-    ("technology-computing", "Technology & Computing"),
-    ("engineering-repair", "Engineering & Repair"),
-    ("energy-power", "Energy & Power"),
-    ("communications", "Communications"),
-    ("maps-navigation", "Maps & Navigation"),
-    ("history-culture", "History & Culture"),
-    ("general-reference", "General Reference"),
-)
-DEFAULT_TAGS = (
-    ("first-aid", "First aid"),
-    ("cpr", "CPR"),
-    ("water-purification", "Water purification"),
-    ("drinking-water", "Drinking water"),
-    ("power-outages", "Power outages"),
-    ("solar-power", "Solar power"),
-    ("batteries", "Batteries"),
-    ("generators", "Generators"),
-    ("food-preservation", "Food preservation"),
-    ("canning", "Canning"),
-    ("gardening", "Gardening"),
-    ("foraging", "Foraging"),
-    ("cooking", "Cooking"),
-    ("fire-starting", "Fire starting"),
-    ("shelter", "Shelter"),
-    ("knots", "Knots"),
-    ("woodworking", "Woodworking"),
-    ("electronics", "Electronics"),
-    ("linux", "Linux"),
-    ("networking", "Networking"),
-    ("amateur-radio", "Amateur radio"),
-    ("navigation", "Navigation"),
-    ("weather", "Weather"),
-    ("winter", "Winter"),
-    ("floods", "Floods"),
-    ("hurricanes", "Hurricanes"),
-    ("earthquakes", "Earthquakes"),
-    ("evacuation", "Evacuation"),
-    ("bug-in", "Bug-in"),
-    ("bug-out", "Bug-out"),
-    ("beginner", "Beginner"),
-    ("advanced", "Advanced"),
-    ("field-manual", "Field manual"),
-    ("quick-reference", "Quick reference"),
-    ("step-by-step", "Step-by-step"),
-)
 LOCK = threading.RLock()
 
 
@@ -129,9 +80,11 @@ class CatalogStore:
         except FileNotFoundError:
             if self.path.is_symlink():
                 raise CatalogError("catalog cannot be read safely")
+            sources = [self._seed_record(entry) for entry in source_catalog.builtin_sources()]
             state = {"schema_version": SCHEMA_VERSION, "revision": 0, "updated_at": None,
-                     "sources": [self._seed_record(entry) for entry in source_catalog.builtin_sources()],
-                     "groups": self._default_groups(), "starter_groups_initialized": True,
+                     "sources": sources,
+                     "groups": self._default_groups(record["source_id"] for record in sources),
+                     "starter_groups_initialized": True,
                      "seed_version": source_catalog.SEED_CATALOG_VERSION}
         except OSError as exc:
             raise CatalogError("catalog cannot be read safely") from exc
@@ -256,17 +209,16 @@ class CatalogStore:
         return False
 
     @staticmethod
-    def _default_groups():
-        return [dict(kind=kind, group_id=gid, name=name, source_ids=[])
-                for kind, defaults in (("categories", DEFAULT_CATEGORIES), ("tags", DEFAULT_TAGS))
-                for gid, name in defaults]
+    def _default_groups(source_ids=()):
+        return starter_groups.default_groups(source_ids)
 
     @classmethod
-    def _merge_starter_groups(cls, state):
+    def _merge_starter_groups(cls, state, *, populate=False):
         groups = state.setdefault("groups", [])
         keys = {(g["kind"], g["group_id"]) for g in groups}
         names = {(g["kind"], g["name"].casefold()) for g in groups}
-        for default in cls._default_groups():
+        known = (record["source_id"] for record in state["sources"]) if populate else ()
+        for default in cls._default_groups(known):
             if len(groups) >= MAX_GROUPS:
                 break
             if ((default["kind"], default["group_id"]) not in keys
@@ -744,7 +696,7 @@ class CatalogStore:
                             members.difference_update(selected)
                         item["source_ids"] = [sid for sid in item["source_ids"] if sid in members] + sorted(members - set(item["source_ids"]))
                 elif operation == "merge-defaults":
-                    self._merge_starter_groups(state)
+                    self._merge_starter_groups(state, populate=True)
                 elif operation == "initialize-categories":
                     if any(g["kind"] == "categories" for g in groups):
                         raise CatalogError("categories already exist; manage them individually")
