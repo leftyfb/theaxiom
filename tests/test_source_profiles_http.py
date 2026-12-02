@@ -623,6 +623,35 @@ def test_readding_wikipedia_uses_the_generic_zim_lifecycle(app, monkeypatch):
     assert 'href="/read/wikipedia-en"' not in request("/")
 
 
+def test_wikipedia_seed_title_is_independent_of_edition_and_search(app, monkeypatch):
+    from theaxiom import search
+
+    request, _ = app
+    publication.save(SID, True)
+    catalog = request("/api/sources")
+    before = source(catalog)
+    assert before["profile"]["title"] == "Wikipedia"
+    assert before["profile"]["edition"] == "2026-08"
+    assert before["profile"]["language"] == "eng"
+    assert before["publication"]["published"]
+    assert "Wikipedia" in card(request("/admin/sources"))
+    assert "Wikipedia" in request("/")
+    assert "Wikipedia English All Maxi (2026-08)" not in request("/")
+    monkeypatch.setattr(search, "KIWIX_ADAPTER", search.Adapter(
+        search.KIWIX_CAPABILITY, lambda route, query: [
+            search.Result(route["name"] + " article", route["path"] + "water")]))
+    assert "Wikipedia article" in request("/search?q=water")
+    saved = mutate(request, catalog, "edit", {"title": "My encyclopedia"})
+    after = source(saved)
+    assert after["profile"] == dict(before["profile"], title="My encyclopedia")
+    assert after["configuration"] == before["configuration"]
+    assert after["artifact"] == before["artifact"]
+    assert after["publication"] == before["publication"]
+    assert saved["groups"] == catalog["groups"]
+    assert "My encyclopedia article" in request("/search?q=water")
+    assert request("/read/zim/wikipedia-en", status=302) == "/zim/viewer#fixture/"
+
+
 def test_wikipedia_update_check_dispatches_to_managed_zim_checker(app, monkeypatch):
     request, _ = app
     catalog = request("/api/sources")
@@ -1461,6 +1490,9 @@ def test_batch_updates_keep_old_archives_and_isolate_download_and_activation_fai
         assert jobs.read(sid) == installed[sid]
     for sid in ("ready-public", "ready-private"):
         assert jobs.read(sid)["artifact"]["sha256"] == new_digest
+        updated = source(request("/api/sources"), sid)
+        assert updated["profile"]["title"] == sid
+        assert updated["profile"]["edition"] == "2026-11"
     assert publication.load() == {"bad-reader": True, "ready-public": True}
     for old in installed.values():
         assert (disk / "library/zim" / old["artifact"]["filename"]).read_bytes() == old_data

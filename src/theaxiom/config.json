@@ -3,7 +3,8 @@
   "sources": [
     {
       "source_id": "wikipedia-en",
-      "title": "Wikipedia English All Maxi (2026-08)",
+      "title": "Wikipedia",
+      "edition": "2026-08",
       "kind": "zim",
       "filename": "wikipedia_en_all_maxi_2026-08.zim",
       "source_url": "https://download.kiwix.org/zim/wikipedia/wikipedia_en_all_maxi_2026-08.zim",

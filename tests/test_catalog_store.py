@@ -59,6 +59,29 @@ class CatalogStoreTests(unittest.TestCase):
         removed = restarted.mutate("remove", "my-reference", {}, edited["revision"])
         self.assertNotIn("my-reference", [x["source_id"] for x in removed["sources"]])
 
+    def test_title_only_custom_zim_edit_preserves_identity_and_organization(self):
+        sid = "wikipedia-english-all-maxi-2026-08"
+        initial = self.store.get()
+        state = self.store.mutate("add", sid, {
+            "title": "Wikipedia English All Maxi (2026-08)",
+            "format": "zim", "edition": "2026-08", "language": "eng",
+            "source_url": "https://example.org/wiki_2026-08.zim",
+            "sha256": "a" * 64, "expected_size_bytes": "1234",
+        }, initial["revision"])
+        state = self.store.mutate_group("create", "collections", "local-wiki",
+                                        state["revision"], name="Local wiki", source_ids=[sid])
+        before = next(s for s in state["sources"] if s["source_id"] == sid)
+        edited = self.store.mutate("edit", sid, {"title": "Wikipedia"}, state["revision"])
+        after = next(s for s in edited["sources"] if s["source_id"] == sid)
+        self.assertEqual(after, dict(before, profile=dict(before["profile"], title="Wikipedia")))
+        self.assertEqual(edited["groups"], state["groups"])
+        self.assertEqual([s["source_id"] for s in edited["sources"]],
+                         [s["source_id"] for s in state["sources"]])
+        self.assertEqual(catalog_store.CatalogStore(self.path).get(), edited)
+        newer = self.store.mutate("edit", sid, {"edition": "2026-11"}, edited["revision"])
+        self.assertEqual(next(s for s in newer["sources"] if s["source_id"] == sid)["profile"]["title"],
+                         "Wikipedia")
+
     def test_builtin_metadata_override_is_persistent_and_keeps_stable_id(self):
         initial = self.store.get()
         edited = self.store.mutate("edit", "wikipedia-en", {"title": "Reviewed title", "source_url": "https://example.org/candidate.zim", "sha256": "a" * 64, "license": "Candidate license"}, initial["revision"])
