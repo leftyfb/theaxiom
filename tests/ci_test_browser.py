@@ -4,6 +4,7 @@ Runs on isolated loopback with temporary catalog, credentials and configuration.
 Never connects to Vancouver or opens a production archive.
 """
 import json
+from base64 import b64decode
 import os
 import re
 from pathlib import Path
@@ -15,7 +16,7 @@ from unittest.mock import patch
 from playwright.sync_api import sync_playwright, expect
 
 from browser_timing import timed_case
-from theaxiom import admin_api, admin_sessions, catalog_store
+from theaxiom import admin_api, admin_sessions, catalog_store, source_catalog
 from theaxiom.admin_security import PasswordStore, ServerConfig
 
 
@@ -168,6 +169,58 @@ def exercise_public_filters(browser, base, viewport):
         expect(form).to_be_hidden()
     finally:
         page.close()
+
+
+def exercise_artwork_rendering(browser, base, viewport):
+    catalog = admin_api.SOURCE_CATALOG.get()
+    sid = "wikipedia-en"
+    icon = source_catalog.WIKIPEDIA_SOURCE["icon_png"]
+    group_id = "artwork-fixture"
+    sources = [dict(source_id=sid, name="Wikipedia", entry_path="/fixture",
+                    category="ZIM", language="English", description="Offline encyclopedia",
+                    icon_png=icon)]
+    groups = [
+        dict(kind="collections", group_id="wiki-library", name="Starter group", source_ids=[sid]),
+        dict(kind="collections", group_id=group_id, name="Custom group", source_ids=[sid], icon_png=icon),
+    ]
+    catalog["library_layout"] = {
+        "group_by": "collections",
+        "homepage": {"mode": "collections", "modes": {
+            "collections": {"sort": "alphabetical", "standalone": [sid], "order": []}}},
+    }
+    expected = {
+        'a[href="/fixture"] img': icon,
+        '[data-library-group="group:wiki-library"] img': source_catalog.default_group_artwork("collections", "wiki-library"),
+        '[data-library-group="group:artwork-fixture"] img': icon,
+    }
+    for scale in (1, 2):
+        page = browser.new_page(viewport=viewport, device_scale_factor=scale)
+        foreign = []
+        page.on("request", lambda request: foreign.append(request.url)
+                if not request.url.startswith((base + "/", "data:")) else None)
+        try:
+            with (patch.object(admin_api.AdminAPIHandler, "_public_library", return_value=(sources, groups)),
+                  patch.object(admin_api.SOURCE_CATALOG, "get", return_value=catalog)):
+                page.goto(base + "/")
+            for selector, png in expected.items():
+                image = page.locator(selector)
+                expect(image).to_be_visible()
+                expect(image).to_have_attribute("src", "data:image/png;base64," + png)
+                expect(image).to_have_attribute("alt", "")
+                assert image.evaluate("""img => {
+                    const tile = img.parentElement.getBoundingClientRect();
+                    const rect = img.getBoundingClientRect();
+                    const style = getComputedStyle(img);
+                    const scale = devicePixelRatio;
+                    return img.naturalWidth >= (rect.width - 2 * parseFloat(style.paddingLeft)) * scale
+                        && img.naturalHeight >= (rect.height - 2 * parseFloat(style.paddingTop)) * scale
+                        && rect.width <= tile.width && rect.height <= tile.height
+                        && style.objectFit === "contain";
+                }""")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert not foreign
+        finally:
+            page.close()
 
 
 def exercise(browser, base, name, viewport, artifacts):
@@ -768,6 +821,19 @@ def exercise(browser, base, name, viewport, artifacts):
         with page.expect_navigation(wait_until="domcontentloaded"):
             page.keyboard.press("Enter")
         page.get_by_role("tab", name="Collections").click()
+        artwork_button = page.get_by_role("button", name="Change artwork for " + renamed)
+        artwork_row = page.locator(".organization-row").filter(has=artwork_button)
+        with page.expect_navigation(wait_until="domcontentloaded"):
+            artwork_row.locator('input[type="file"]').set_input_files({
+                "name": "artwork.png", "mimeType": "image/png",
+                "buffer": b64decode(source_catalog.WIKIPEDIA_SOURCE["icon_png"]),
+            })
+        artwork = artwork_row.locator("img")
+        expect(artwork).to_be_visible()
+        assert artwork.evaluate("img => img.naturalWidth === 96 && img.naturalHeight === 96")
+        with page.expect_navigation(wait_until="domcontentloaded"):
+            page.get_by_role("button", name="Reset artwork for " + renamed).click()
+        expect(artwork).to_have_count(0)
         expect(page.get_by_role("button", name="Manage members of " + renamed)).to_be_visible()
         page.get_by_role("button", name="Manage members of " + renamed).click()
         available = page.locator("#available-members .membership-row")
@@ -2284,6 +2350,8 @@ def main():
                                     ("narrow", {"width": 320, "height": 640}),
                                 ):
                                     timed_case("public-filters", name, exercise_public_filters, browser,
+                                               f"http://{host}:{port}", viewport)
+                                    timed_case("artwork-rendering", name, exercise_artwork_rendering, browser,
                                                f"http://{host}:{port}", viewport)
                                     if name == "desktop":
                                         timed_case("desktop-journey", name, exercise, browser,

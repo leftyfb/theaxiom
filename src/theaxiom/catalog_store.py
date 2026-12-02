@@ -157,7 +157,8 @@ class CatalogStore:
             record = records.get(entry["source_id"])
             if record is not None and previous < icon_update.get("introduced_in", 0) <= version:
                 old_icon = record["profile"].get("icon_png", "")
-                if old_icon and sha256(old_icon.encode("ascii")).hexdigest() == icon_update.get("previous_sha256"):
+                shipped_hashes = {icon_update.get("previous_sha256"), *icon_update.get("additional_previous_sha256s", ())}
+                if old_icon and sha256(old_icon.encode("ascii")).hexdigest() in shipped_hashes:
                     record["profile"]["icon_png"] = entry["icon_png"]
                     changed = True
             introduced = entry.get("introduced_in", 0)

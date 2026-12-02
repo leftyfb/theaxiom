@@ -20,19 +20,3 @@
 {% if icon_png %}<img src="data:image/png;base64,{{ icon_png }}" alt="">
 {% else %}<span aria-hidden="true">{{ symbols.get(source_id) or match.symbol or title.split()[:2]|map('first')|join|upper or '·' }}</span>{% endif %}
 {%- endmacro %}
-
-{% macro group_icon(category, group_id, icon_png) -%}
-{% set artwork = {
-  "emergency-preparedness": "🎒", "survival-bushcraft": "🏕️", "health-medicine": "🩺",
-  "food-agriculture": "🌾", "water-sanitation": "💧", "science-education": "🔬",
-  "technology-computing": "💻", "engineering-repair": "🔧", "energy-power": "🔋",
-  "communications": "📻", "maps-navigation": "🧭", "history-culture": "🏛️",
-  "general-reference": "📚", "literature-language": "📖",
-  "food-preservation-safety": "🫙", "maps": "🗺️", "wiki-library": "🌐",
-  "emergency-reference": "🚨", "health-reference": "🩹", "radio-reference": "📡",
-  "education": "🎓", "technical-repair": "🛠️", "food-growing-nutrition": "🥕",
-  "books-crafts": "🧶"
-} %}
-{% if icon_png %}<img src="data:image/png;base64,{{ icon_png }}" alt="">
-{% else %}<span aria-hidden="true">{{ artwork.get(group_id) if category in ("Category", "Collection") and group_id in artwork else {"Category": "🗂️", "Collection": "📚", "Tag": "🏷️"}.get(category, "·") }}</span>{% endif %}
-{%- endmacro %}

@@ -62,7 +62,7 @@ main{padding:8px 16px}
 {% if homepage_tiles %}<div class="grid">
 {% for tile in homepage_tiles %}
 {% if tile.tile_kind == "group" %}
-<a class="card" href="{{ tile.entry_path }}" data-library-group="{{ tile.tile_key }}"><span class="art" aria-hidden="true">{% from 'source-icon.html.j2' import group_icon %}{{ group_icon(tile.category, tile.group_id, tile.icon_png) }}</span><div class="body"><span class="eyebrow">{{ tile.category }}</span><h3>{{ tile.name }}</h3><p>{{ tile.source_count }} published {{ "source" if tile.source_count == 1 else "sources" }}</p><span class="action">Browse sources →</span></div></a>
+<a class="card" href="{{ tile.entry_path }}" data-library-group="{{ tile.tile_key }}"><span class="art" aria-hidden="true">{% if tile.icon_png %}<img src="data:image/png;base64,{{ tile.icon_png }}" alt="">{% endif %}</span><div class="body"><span class="eyebrow">{{ tile.category }}</span><h3>{{ tile.name }}</h3><p>{{ tile.source_count }} published {{ "source" if tile.source_count == 1 else "sources" }}</p><span class="action">Browse sources →</span></div></a>
 {% else %}{{ source_card(tile) }}{% endif %}
 {% endfor %}</div>
 {% else %}<div class="empty">No published sources or groups are selected for this homepage. Use the filters to browse published content.</div>{% endif %}
