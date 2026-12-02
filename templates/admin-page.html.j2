@@ -433,6 +433,30 @@
       .mobile-sheet .source-filters, .mobile-sheet .group-panel { margin:.5rem 0; padding:.5rem; }
       .mobile-sheet #bulk-more-actions > div { position:static; }
     }
+    /* Landscape phones can cross the desktop breakpoint. Reserve room for
+       all primary controls before allocating a separate update/search row. */
+    @media (min-width:641px) and (max-width:1000px) {
+      .mobile-admin-toolbar { gap:.35rem; }
+      .mobile-admin-toolbar > .desktop-library-link { margin:0 .35rem 0 0; }
+      .mobile-admin-toolbar > details:first-of-type { margin-right:auto; }
+      .mobile-admin-toolbar > details > summary,
+      .mobile-admin-toolbar > button, .mobile-admin-toolbar > span > button {
+        min-height:44px; min-width:44px;
+      }
+      .mobile-admin-toolbar > #mobile-admin-menu { order:1; }
+      .mobile-admin-toolbar > [data-header-updates] {
+        order:2; flex:0 0 100%; min-width:0;
+      }
+      .mobile-admin-toolbar > #mobile-source-search { order:3; min-width:0; }
+      #mobile-filter-control .source-filter-label { display:none; }
+      #mobile-filter-control #source-filter-toggle { position:relative; gap:0; }
+      #mobile-filter-control #source-filter-active:not([hidden]) {
+        position:absolute; right:2px; top:2px; border-radius:.5rem;
+        padding:0 .2rem; font-size:.65rem; line-height:1rem;
+        color:white; background:var(--green);
+      }
+      #mobile-filter-control #source-filter-active[hidden] { display:none; }
+    }
     /* Menus share the sticky toolbar as their containing block. They never
        inherit an off-screen trigger position or sit behind other controls. */
     .mobile-admin-toolbar:has(> details[open]) { z-index:12; }
