@@ -1693,6 +1693,84 @@ def exercise_compact_sources(browser, viewport):
 
 
 
+def exercise_toolbar_bounds(browser):
+    """Test compact controls, long update labels and both dropdowns across viewports."""
+    from test_admin_page_template import profile, render
+
+    sources = [profile("fixture", title="Fixture")]
+    state = {"rows": [], "revision": 0, "available_updates": 0,
+             "header": admin_api._update_header_summary([])}
+
+    def set_update(active):
+        rows = ([{"source_id": "fixture", "state": "downloading", "operation": None,
+                  "label": "Downloading update"},
+                 {"source_id": "other", "state": "available", "operation": "download-update",
+                  "label": "Update available"}] if active else [])
+        header = admin_api._update_header_summary(rows)
+        state.update(rows=rows, header=header, available_updates=header["ready"])
+
+    page = browser.new_page(viewport={"width": 320, "height": 640}, has_touch=True, is_mobile=True)
+    try:
+        page.route("http://fixture.local/admin/sources", lambda route: route.fulfill(
+            content_type="text/html", body=render(sources, session_csrf_token="fixture", header_updates=state)))
+        page.route("http://fixture.local/api/**", lambda route: route.fulfill(
+            json={"sources": sources, "revision": 0, "jobs": []}))
+        page.route("http://fixture.local/api/update-status", lambda route: route.fulfill(json=state))
+        mock_idle_update_notifications(page)
+        toolbar = page.get_by_role("navigation", name="Administration tools")
+        nav = toolbar.locator("#mobile-admin-navigation")
+        more = toolbar.locator("#mobile-admin-menu")
+        primary = toolbar.locator("#mobile-admin-navigation > summary, #mobile-search-toggle, "
+                                  "#source-filter-toggle, #source-add, #mobile-admin-menu > summary")
+        update = toolbar.locator("[data-header-updates]")
+        for width in (320, 375, 390, 414, 430, 560):
+            for w, h in ((width, 780), (780, width)):
+                page.set_viewport_size({"width": w, "height": h})
+                set_update(True)
+                page.goto("http://fixture.local/admin/sources")
+                expect(update).to_be_visible()
+                expect(primary).to_have_count(5)
+                bounds = primary.evaluate_all("(nodes) => nodes.map(n => n.getBoundingClientRect().toJSON())")
+                assert max(b["top"] for b in bounds) - min(b["top"] for b in bounds) <= 2, (w, h, bounds)
+                assert all(b["left"] >= 0 and b["right"] <= w + 1 for b in bounds), (w, h, bounds)
+                if w <= 640:
+                    assert all(b["width"] >= 43 and b["height"] >= 43 for b in bounds), (w, h, bounds)
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+                for menu, other in ((nav, more), (more, nav)):
+                    menu.locator("summary").click()
+                    expect(menu).to_have_attribute("open", "")
+                    expect(other).not_to_have_attribute("open", "")
+                    panel = menu.locator(":scope > div")
+                    expect(panel).to_be_visible()
+                    box = panel.bounding_box()
+                    bar = toolbar.bounding_box()
+                    assert box["x"] >= 0 and box["x"] + box["width"] <= w + 1, (w, h, box)
+                    assert box["y"] >= bar["y"] + bar["height"] - 1, (w, h, box, bar)
+                    assert box["y"] + box["height"] <= h + 1, (w, h, box)
+                    first = panel.locator(".button:visible").first
+                    assert first.evaluate("""node => {
+                        const r = node.getBoundingClientRect();
+                        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+                        return !!hit && node.contains(hit);
+                    }"""), (w, h, menu)
+                page.keyboard.press("Escape")
+                expect(more).not_to_have_attribute("open", "")
+                expect(more.locator("summary")).to_be_focused()
+                nav.locator("summary").click()
+                page.mouse.click(2, h - 2)
+                expect(nav).not_to_have_attribute("open", "")
+                set_update(False)
+                page.reload()
+                expect(update).to_be_hidden()
+                bounds = primary.evaluate_all("(nodes) => nodes.map(n => n.getBoundingClientRect().toJSON())")
+                assert max(b["top"] for b in bounds) - min(b["top"] for b in bounds) <= 2, (w, h, bounds)
+                toolbar.get_by_role("button", name="Search sources").click()
+                expect(page.get_by_role("searchbox")).to_be_visible()
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    finally:
+        page.close()
+
+
 def exercise_admin_navigation(browser, viewport):
     from test_admin_page_template import render
 
@@ -2195,6 +2273,7 @@ def main():
                         with sync_playwright() as playwright:
                             browser = playwright.chromium.launch(headless=True, executable_path=os.getenv("AXIOM_TEST_CHROMIUM"))
                             try:
+                                timed_case("toolbar-bounds", "chromium", exercise_toolbar_bounds, browser)
                                 for name, viewport in (
                                     ("desktop", {"width": 1366, "height": 900}),
                                     ("mobile", {"width": 390, "height": 844}),
@@ -2236,4 +2315,12 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if os.getenv("AXIOM_TOOLBAR_WEBKIT_ONLY") == "1":
+        with sync_playwright() as playwright:
+            browser = playwright.webkit.launch(headless=True)
+            try:
+                timed_case("toolbar-bounds", "webkit", exercise_toolbar_bounds, browser)
+            finally:
+                browser.close()
+    else:
+        main()

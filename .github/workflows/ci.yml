@@ -85,8 +85,26 @@ jobs:
             ${{ runner.temp }}/axiom-junit.xml
           if-no-files-found: ignore
 
+  # WebKit needs newer system libraries than the persistent tux runner may
+  # provide. Keep this focused mobile regression on a clean hosted runner.
+  webkit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e '.[dev]' 'playwright>=1.50,<2'
+      - run: python -m playwright install --with-deps webkit
+      - name: Run WebKit mobile toolbar regression
+        env:
+          AXIOM_TOOLBAR_WEBKIT_ONLY: '1'
+          AXIOM_PROFILE_BROWSER: '1'
+        run: python tests/ci_test_browser.py
+
   report:
-    needs: tests
+    needs: [tests, webkit]
     if: ${{ always() && github.repository == 'leftyfb/theaxiom' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     runs-on: [self-hosted, Linux, X64, axiom-ci]
     timeout-minutes: 5
@@ -100,7 +118,7 @@ jobs:
       - name: Report CI result to coordination mailbox
         env:
           GH_TOKEN: ${{ secrets.AC_REPORT_TOKEN }}
-          TEST_RESULT: ${{ needs.tests.result }}
+          TEST_RESULT: ${{ needs.tests.result == 'success' && needs.webkit.result == 'success' && 'success' || 'failure' }}
         shell: bash
         run: |
           set -euo pipefail

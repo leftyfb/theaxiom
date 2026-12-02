@@ -333,11 +333,7 @@
       .mobile-admin-toolbar > details:first-of-type { margin-right:auto; }
       .mobile-admin-toolbar svg { width:1.2rem; height:1.2rem; }
       .mobile-admin-toolbar .button { padding:.35rem .65rem; min-height:40px; }
-      .mobile-admin-toolbar details { position:relative; }
-      .mobile-admin-toolbar details > div { position:absolute; top:100%; left:0; display:grid;
-        min-width:12rem; padding:.35rem; gap:.25rem; background:var(--paper); border:1px solid var(--line);
-        border-radius:.5rem; box-shadow:0 4px 15px #123c3226; }
-      #mobile-admin-menu > div { left:auto; right:0; }
+
       .sources-admin #mobile-source-search { flex-basis:100%; }
       .sources-admin #mobile-source-search input { width:100%; min-height:40px; font:inherit; padding:.5rem;
         border:1px solid #aac5b7; border-radius:.5rem; }
@@ -368,21 +364,49 @@
       .compact-admin main { width:calc(100% - 1rem); padding:0 0 3rem; }
       .compact-admin main > h1 { margin:.7rem 0; font-size:1.4rem; }
       .compact-admin .settings-panel { margin:.6rem 0 1rem; padding:.85rem; }
-      .compact-admin .mobile-admin-toolbar { position:sticky; top:0; z-index:10; display:flex;
-        flex-wrap:wrap; align-items:center; gap:.25rem; margin:0 -.5rem; padding:.35rem .5rem;
+      .compact-admin .mobile-admin-toolbar { position:sticky; top:0; z-index:10; display:grid;
+        grid-template-columns:minmax(0,1fr) 44px; align-items:center; gap:.25rem;
+        margin:0 -.5rem; padding:.35rem .5rem;
         border-bottom:1px solid var(--line); background:var(--paper); }
-      .mobile-admin-toolbar > details:first-child { margin-right:auto; }
+      .compact-admin .sources-admin .mobile-admin-toolbar {
+        grid-template-columns:minmax(0,1fr) repeat(4,44px);
+      }
       .mobile-admin-toolbar .button, .mobile-selection .button { padding:.35rem .45rem; }
-      .mobile-admin-toolbar button, #mobile-admin-menu > summary { min-width:44px; }
+      .mobile-admin-toolbar > details > summary,
+      .mobile-admin-toolbar > button, .mobile-admin-toolbar > span > button {
+        min-width:44px; min-height:44px; width:100%;
+      }
+      #mobile-admin-navigation { grid-column:1; grid-row:1; min-width:0; }
+      #mobile-admin-navigation > summary { width:auto; max-width:100%; white-space:nowrap; }
+      #mobile-search-toggle { grid-column:2; grid-row:1; }
+      #mobile-filter-control { grid-column:3; grid-row:1; min-width:0; }
+      #mobile-add-control { grid-column:4; grid-row:1; }
+      #mobile-admin-menu { grid-column:-2; grid-row:1; }
       #mobile-admin-menu > summary { font-size:1.25rem; }
+      .mobile-admin-toolbar > [data-header-updates] { grid-column:1 / -1; grid-row:2; min-width:0; }
+      .mobile-admin-toolbar > [data-header-updates] span { overflow-wrap:anywhere; }
+      #mobile-source-search { grid-column:1 / -1; grid-row:3; min-width:0; }
+      #mobile-filter-control .source-filter-label { display:none; }
+      #mobile-filter-control #source-filter-toggle { position:relative; gap:0; }
+      #mobile-filter-control #source-filter-active:not([hidden]) {
+        position:absolute; right:2px; top:2px; border-radius:.5rem;
+        padding:0 .2rem; font-size:.65rem; line-height:1rem;
+        color:white; background:var(--green);
+      }
+      #mobile-filter-control #source-filter-active[hidden] { display:none; }
+      @media (min-width: 520px) {
+        .compact-admin .mobile-admin-toolbar:has(> [data-header-updates]:not([hidden])) {
+          grid-template-columns:max-content minmax(0,1fr) 44px;
+        }
+        .compact-admin .sources-admin .mobile-admin-toolbar:has(> [data-header-updates]:not([hidden])) {
+          grid-template-columns:max-content repeat(3,44px) minmax(0,1fr) 44px;
+        }
+        .mobile-admin-toolbar > [data-header-updates] { grid-column:-3; grid-row:1; }
+      }
       #mobile-filter-control #source-filter-toggle[aria-expanded="false"] { background:var(--accent); }
       .compact-admin:has(.mobile-selection:not([hidden])) main { padding-bottom:8rem; }
       .mobile-admin-toolbar svg { width:1.15rem; height:1.15rem; }
-      .mobile-admin-toolbar details { position:relative; }
-      .mobile-admin-toolbar details > div { position:absolute; top:100%; left:0; display:grid;
-        min-width:10rem; padding:.35rem; gap:.25rem; border:1px solid var(--line);
-        border-radius:.5rem; background:var(--paper); box-shadow:0 4px 15px #123c3226; }
-      .mobile-admin-toolbar details:last-of-type > div { left:auto; right:0; }
+
       #mobile-source-search { flex-basis:100%; }
       #mobile-source-search input { width:100%; min-height:44px; font:inherit; padding:.5rem;
         border:1px solid #aac5b7; border-radius:.5rem; }
@@ -409,6 +433,26 @@
       .mobile-sheet .source-filters, .mobile-sheet .group-panel { margin:.5rem 0; padding:.5rem; }
       .mobile-sheet #bulk-more-actions > div { position:static; }
     }
+    /* Menus share the sticky toolbar as their containing block. They never
+       inherit an off-screen trigger position or sit behind other controls. */
+    .mobile-admin-toolbar:has(> details[open]) { z-index:12; }
+    .mobile-admin-toolbar > details { position:static; }
+    .mobile-admin-toolbar > details > summary { list-style:none; }
+    .mobile-admin-toolbar > details > summary::-webkit-details-marker { display:none; }
+    .mobile-admin-toolbar > details:not([open]) > div { display:none; }
+    .mobile-admin-toolbar > details[open] > div {
+      position:absolute; top:100%; left:.5rem; right:auto; z-index:2;
+      display:grid; width:max-content; min-width:min(12rem,calc(100% - 1rem));
+      max-width:calc(100% - 1rem); max-height:calc(100vh - var(--admin-toolbar-height, 58px) - .5rem);
+      max-height:calc(100dvh - var(--admin-toolbar-height, 58px) - .5rem);
+      overflow:auto; overscroll-behavior:contain; padding:.35rem; gap:.25rem;
+      background:var(--paper); border:1px solid var(--line);
+      border-radius:.5rem; box-shadow:0 4px 15px #123c3226;
+    }
+    .mobile-admin-toolbar > details[open] > div > .button {
+      min-height:44px; min-width:0; white-space:normal; overflow-wrap:anywhere;
+    }
+    #mobile-admin-menu[open] > div { left:auto; right:.5rem; }
   </style>
 </head>
 <body>
@@ -434,7 +478,7 @@
     <nav class="admin-nav" aria-label="Administration"><a class="button" href="/admin/sources"{% if page == "sources" %} aria-current="page"{% endif %}>Sources</a><a class="button" href="/admin/updates"{% if page == "updates" %} aria-current="page"{% endif %}>Updates</a><a class="button" href="/admin/appearance"{% if page == "appearance" %} aria-current="page"{% endif %}>Appearance</a><a class="button" href="/admin/activity"{% if page == "activity" %} aria-current="page"{% endif %}>Activity</a><a class="button" href="/admin/settings"{% if page == "settings" %} aria-current="page"{% endif %}>Settings</a></nav>
     <nav class="mobile-admin-toolbar" aria-label="Administration tools">
       <a href="/" class="brand desktop-library-link">{{ product_name }}</a>
-      <details><summary class="button">{{ page|capitalize }} ▾</summary><div>
+      <details id="mobile-admin-navigation"><summary class="button">{{ page|capitalize }} ▾</summary><div>
         <a class="button" href="/">Back to library</a>
         {% for section in ['sources', 'updates', 'activity', 'appearance', 'settings'] %}
         <a class="button" href="/admin/{{ section }}"{% if section == page %} aria-current="page"{% endif %}>{{ section|capitalize }}</a>
@@ -1177,7 +1221,7 @@
       <a class="button" id="source-organization" href="/admin/organization">Manage organization</a>
       <div class="source-browse-tools">
         <input id="source-filter-search" type="search" aria-label="Search source names" placeholder="Search sources…" maxlength="512">
-        <button class="button source-filter-toggle" type="button" id="source-filter-toggle" aria-label="Filter sources" title="Filter sources" aria-controls="source-filters-panel" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg> Filters<span id="source-filter-active" hidden></span></button>
+        <button class="button source-filter-toggle" type="button" id="source-filter-toggle" aria-label="Filter sources" title="Filter sources" aria-controls="source-filters-panel" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg> <span class="source-filter-label">Filters</span><span id="source-filter-active" hidden></span></button>
       </div>
     </div>
     <p class="source-note" id="source-refresh-feedback" role="status" hidden>Source status refresh delayed. Showing the last available information.</p>
@@ -1684,18 +1728,36 @@
       const media = matchMedia('(max-width: 640px)');
       const menu = document.getElementById('mobile-admin-menu');
       const logout = document.getElementById('admin-logout');
+      const toolbar = menu.closest('nav');
+      const menus = [...toolbar.querySelectorAll(':scope > details')];
       document.getElementById('mobile-admin-tools').append(logout);
+      function measure() {
+        toolbar.style.setProperty('--admin-toolbar-height', toolbar.getBoundingClientRect().height + 'px');
+      }
+      new ResizeObserver(measure).observe(toolbar);
       function layout() {
         document.body.classList.toggle('compact-admin', media.matches);
-        menu.open = false;
+        for (const item of menus) item.open = false;
+        measure();
       }
       menu.querySelector('div').addEventListener('click', () => {
         menu.open = false;
         if (!document.querySelector('dialog[open]')) menu.querySelector('summary').focus({preventScroll:true});
       });
-      const menus = [...document.querySelectorAll('.mobile-admin-toolbar > details')];
+      for (const item of menus) item.addEventListener('toggle', () => {
+        if (item.open) for (const other of menus) if (other !== item) other.open = false;
+      });
       document.addEventListener('click', event => {
         for (const item of menus) if (!item.contains(event.target)) item.open = false;
+      });
+      document.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+        const open = menus.find(item => item.open);
+        if (open) {
+          event.preventDefault();
+          open.open = false;
+          open.querySelector('summary').focus({preventScroll:true});
+        }
       });
       media.addEventListener('change', layout);
       layout();
