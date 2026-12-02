@@ -457,6 +457,11 @@ class HTTPAuthTests(unittest.TestCase):
             self.assertNotIn(b'id="source-cards"', body)
 
     def test_updates_page_is_authenticated_and_separate(self):
+        self.assertEqual(self.request("/api/update-status")[0], 401)
+        code, headers, body = self.request("/api/update-status", auth=self.auth)
+        self.assertEqual(code, 200)
+        self.assertEqual(headers["Cache-Control"], "no-store")
+        self.assertIn("rows", json.loads(body))
         for path in ("/admin/updates", "/admin/updates/"):
             code, headers, body = self.request(path, auth=self.auth)
             self.assertEqual(code, 200)

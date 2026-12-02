@@ -324,10 +324,7 @@ def _header_update_status(catalog):
     active = {"queued", "running", "downloading", "retrying", "verifying",
               "publishing", "activating", "cancelling", "pausing"}
     failed = {"failed", "interrupted", "cancelled", "paused", "rolled_back", "unavailable"}
-    latest = {}
-    for job in acquisition_queue.status():
-        if job["operation"] in {"download-update", "publish-update", "automatic-update"}:
-            latest.setdefault(job["source_id"], job)
+    latest = {job["source_id"]: job for job in acquisition_queue.latest_update_jobs()}
     rows = []
     for record in catalog["sources"]:
         sid, config = record["source_id"], record["configuration"]
@@ -2725,10 +2722,18 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         timings["catalog"] = time.perf_counter() - started - timings["template_load"]
         rendered_catalog = (self._source_profiles(catalog_snapshot, timings=timings) if page in {"sources", "updates", "appearance"}
                             else catalog_snapshot if page == "organization" else None)
+        # Initial header state is server-rendered on every admin route. An
+        # unavailable update ledger must not prevent access to other settings.
+        try:
+            header_updates = _header_update_status(
+                catalog_snapshot if catalog_snapshot["revision"] is not None else SOURCE_CATALOG.get())
+        except (OSError, sqlite3.Error, catalog_store.CatalogError, ValueError):
+            header_updates = {"revision": None, "available_updates": 0, "rows": []}
         rendering = time.perf_counter()
         body = template.render(
             admin_page=page,
             catalog=rendered_catalog,
+            header_updates=header_updates,
             selection_presets={key: value[0] for key, value in library_selection.PRESETS.items()},
             editable_fields=sorted(catalog_store.EDITABLE - {"update_periodic"}),
             action_labels=ACTION_LABELS,

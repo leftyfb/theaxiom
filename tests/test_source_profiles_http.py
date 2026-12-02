@@ -1498,8 +1498,22 @@ def test_batch_updates_keep_old_archives_and_isolate_download_and_activation_fai
     page = request("/admin/sources")
     assert 'role="status">Updates are available</strong>' in page
     assert 'id="review-updates-link"' not in page
-    assert page.count('data-update-nav-count aria-hidden="true">4</span>') == 3
+    assert page.count('data-header-update-count>(4)</span>') == 2
     assert 'id="update-review"' in request("/admin/updates")
+    for route in ("/admin/settings", "/admin/activity", "/admin/appearance", "/admin/updates"):
+        assert request(route).count('data-header-update-count>(4)</span>') == 2
+    # The status API must not construct full source profiles or discover updates.
+    with monkeypatch.context() as patch:
+        def forbidden(*args, **kwargs):
+            raise AssertionError("Full catalog presentation or discovery is not permitted")
+        patch.setattr(admin_api.AdminAPIHandler, "_source_profiles", forbidden)
+        patch.setattr(admin_api.kiwix_update_discovery, "cached_checked_source", forbidden)
+        status = request("/api/update-status")
+    assert status["revision"] == catalog["revision"]
+    assert status["available_updates"] == 4
+    assert {row["source_id"]: row["digest"] for row in status["rows"]} == {
+        sid: new_digest for sid in updates}
+    assert {row["operation"] for row in status["rows"]} == {"download-update"}
     for sid in ("bad-reader", "ready-public"):
         publication.save(sid, True)
 
@@ -1522,12 +1536,22 @@ def test_batch_updates_keep_old_archives_and_isolate_download_and_activation_fai
     assert set(batch["rejected"]) == rejected.keys()
     assert batch["queued"].keys() == selection.keys()
     assert all(jobs.read_candidate(sid) is None for sid in updates)
+    status = request("/api/update-status")
+    assert status["available_updates"] == 0
+    assert {row["state"] for row in status["rows"]} == {"queued"}
     shutdown = threading.Event()
     for sid in updates:
         assert queue.run_next(admin_api._execute_batch_job, shutdown)
         assert jobs.read(sid) == installed[sid]
     assert {job["source_id"]: job["state"] for job in queue.status()} == {
         "bad-download": "failed", "bad-reader": "completed", "ready-public": "completed", "ready-private": "completed",
+    }
+
+    status = request("/api/update-status")
+    assert status["available_updates"] == 3
+    assert {row["source_id"]: row["operation"] for row in status["rows"]} == {
+        "bad-download": None, "bad-reader": "publish-update",
+        "ready-public": "publish-update", "ready-private": "publish-update",
     }
 
     def reconcile(*args, source_id, configuration):

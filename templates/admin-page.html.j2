@@ -409,10 +409,13 @@
 </head>
 <body>
   <a class="skip" href="#main-content">Skip to administration</a>
+  {% set header_state = header_updates|default({"revision": none, "available_updates": 0, "rows": []}) %}
+  {% set header_count = header_state.available_updates %}
+  {% set header_label = "Updates available (" ~ header_count ~ ")" if header_count else "Update activity" %}
   <header class="site-header">
     <a class="brand" href="/">← {{ product_name }}</a>
     <span class="brand">Admin</span>
-    <button class="button" data-header-updates type="button" hidden aria-haspopup="dialog">Updates available <span data-header-update-count></span></button>
+    <button class="button" data-header-updates type="button"{% if not header_state.rows %} hidden{% endif %} aria-haspopup="dialog" aria-label="{{ header_label }}">Updates available <span data-header-update-count>{{ "(" ~ header_count ~ ")" if header_count else "" }}</span></button>
     <button id="admin-logout" class="button" type="button"{% if not session_csrf_token %} hidden{% endif %}>Sign out</button>
   </header>
   <dialog id="update-dialog" aria-labelledby="update-dialog-title"><div>
@@ -438,7 +441,7 @@
       <span id="mobile-filter-control"></span>
       <span id="mobile-add-control"></span>
       {% endif %}
-      <button class="button" data-header-updates type="button" hidden aria-haspopup="dialog" aria-label="Updates available">Updates <span data-header-update-count></span></button>
+      <button class="button" data-header-updates type="button"{% if not header_state.rows %} hidden{% endif %} aria-haspopup="dialog" aria-label="{{ header_label }}">Updates <span data-header-update-count>{{ "(" ~ header_count ~ ")" if header_count else "" }}</span></button>
       <details id="mobile-admin-menu"{% if page != "sources" and not session_csrf_token %} hidden{% endif %}>
         <summary class="button" aria-label="More admin tools">⋯</summary>
         <div id="mobile-admin-tools">
@@ -5083,7 +5086,7 @@
   const list=document.getElementById('update-dialog-list'), status=document.getElementById('update-dialog-status');
   const feedback=document.getElementById('update-dialog-feedback');
   const download=dialog.querySelector('[data-update-download]'), publish=dialog.querySelector('[data-update-publish]');
-  let snapshot={revision:null,rows:[]}, busy=false, loading=false, timer, opener=null, rendered='';
+  let snapshot={{ header_state|tojson }}, busy=false, loading=false, timer, opener=null, rendered='';
   const choices=new Map();
   const key=r=>[r.source_id,r.operation,r.digest].join(':');
   const eligible=()=>snapshot.rows.filter(r=>r.operation&&r.digest);

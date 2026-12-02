@@ -138,6 +138,19 @@ def status():
             "SELECT id, source_id, title, operation, bytes, state, stop, detail FROM jobs ORDER BY rowid DESC")]
 
 
+def latest_update_jobs():
+    """Latest update outcome per source, for lightweight admin status polling."""
+    with database() as db:
+        return [dict(row) for row in db.execute("""
+            SELECT source_id, operation, state, detail FROM jobs
+            WHERE rowid IN (
+                SELECT MAX(rowid) FROM jobs
+                WHERE operation IN ('download-update', 'publish-update', 'automatic-update')
+                GROUP BY source_id
+            )
+        """)]
+
+
 def automatic_attempts():
     with database() as db:
         return [dict(row) for row in db.execute(
