@@ -93,6 +93,14 @@
     #update-notice { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
     .update-nav-count { margin-left:.35rem; color:#176b4d; background:#e2f2e9; border-radius:.35rem; padding:.1rem .35rem; font-size:.75rem; }
     .update-nav-count[hidden] { display:none; }
+    #header-updates[hidden]{display:none}#header-updates{margin-left:auto}
+    #update-dialog{width:min(46rem,calc(100% - 2rem));max-height:min(80vh,48rem);border:1px solid var(--line);border-radius:.8rem;padding:0;background:#fff;color:var(--dark)}
+    #update-dialog::backdrop{background:#0006}#update-dialog>div{padding:1rem;overflow:auto;max-height:80vh}
+    #update-dialog header{display:flex;gap:.75rem;align-items:center}#update-dialog header h2{margin:0 auto 0 0}
+    #update-dialog-list{list-style:none;padding:0;margin:1rem 0}#update-dialog-list li{border-top:1px solid var(--line);padding:.7rem 0}
+    #update-dialog-list label{font-weight:700}#update-dialog-list p{margin:.2rem 0;color:var(--muted)}
+    #update-dialog .dialog-actions{display:flex;gap:.5rem;flex-wrap:wrap;position:sticky;bottom:0;background:#fff;padding:.5rem 0}
+    @media(max-width:640px){#update-dialog{width:100%;max-width:none;margin:auto 0 0;height:min(78vh,42rem);border-radius:.8rem .8rem 0 0}}
     #update-review-list, #activity-list { list-style:none; padding:0; margin:1rem 0; }
     #update-review-list li, #activity-list li { border-top:1px solid var(--line); padding:.75rem 0; overflow-wrap:anywhere; }
     #update-review-list p, #activity-list p { margin:.25rem 0; }
@@ -404,8 +412,16 @@
   <header class="site-header">
     <a class="brand" href="/">← {{ product_name }}</a>
     <span class="brand">Admin</span>
+    <button id="header-updates" class="button" type="button" hidden aria-haspopup="dialog">Updates available <span data-header-update-count></span></button>
     <button id="admin-logout" class="button" type="button"{% if not session_csrf_token %} hidden{% endif %}>Sign out</button>
   </header>
+  <dialog id="update-dialog" aria-labelledby="update-dialog-title"><div>
+    <header><h2 id="update-dialog-title">Available updates</h2><button class="button" type="button" data-update-dialog-close aria-label="Close updates">×</button></header>
+    <p id="update-dialog-status" role="status">Loading update status…</p>
+    <div class="source-actions"><button class="button" type="button" data-update-select-all>Select all</button><button class="button" type="button" data-update-select-none>Deselect all</button></div>
+    <ul id="update-dialog-list"></ul>
+    <div class="dialog-actions"><button class="button" type="button" data-update-download disabled>Download selected</button><button class="button" type="button" data-update-publish disabled>Publish selected</button><a class="button" href="/admin/updates">Full update review</a></div>
+  </div></dialog>
   <main id="main-content"{% if page == "sources" %} class="sources-admin"{% endif %}>
     {% set available_updates = (catalog|default({})).available_updates|default(0) %}
     <nav class="admin-nav" aria-label="Administration"><a class="button" href="/admin/sources"{% if page == "sources" %} aria-current="page"{% endif %}>Sources</a><a class="button" href="/admin/updates"{% if page == "updates" %} aria-current="page"{% endif %}>Updates{% if page == "sources" %}<span class="update-nav-count" data-update-nav-count aria-hidden="true"{% if not available_updates %} hidden{% endif %}>{{ available_updates }}</span>{% endif %}</a><a class="button" href="/admin/appearance"{% if page == "appearance" %} aria-current="page"{% endif %}>Appearance</a><a class="button" href="/admin/activity"{% if page == "activity" %} aria-current="page"{% endif %}>Activity</a><a class="button" href="/admin/settings"{% if page == "settings" %} aria-current="page"{% endif %}>Settings</a></nav>

@@ -1467,6 +1467,42 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802 - http.server convention
         if not self._guard():
             return
+        if self.path == "/api/update-status":
+            try:
+                catalog = SOURCE_CATALOG.get()
+                profiled = self._source_profiles(catalog)
+                active_states = {"queued", "running", "downloading", "retrying", "verifying",
+                                 "publishing", "activating", "cancelling", "pausing"}
+                rows = []
+                for source in profiled["sources"]:
+                    stage = _update_stage(source)
+                    replacement = source.get("replacement") or {}
+                    job = source.get("acquisition") or {}
+                    active = replacement.get("state") in active_states or job.get("state") in active_states
+                    if not (stage or active):
+                        continue
+                    check = source.get("update_check") or {}
+                    digest = (replacement.get("sha256") if stage == "publish" else
+                              check.get("candidate_sha256") or check.get("candidate_sha1") or
+                              check.get("candidate_md5") or check.get("candidate_token"))
+                    rows.append({
+                        "source_id": source["source_id"], "title": source["profile"]["title"],
+                        "installed_edition": source.get("installed_edition") or check.get("installed_edition"),
+                        "candidate_edition": (source["configuration"].get("edition") if stage == "publish"
+                                              else check.get("candidate_edition")),
+                        "operation": ("publish-update" if stage == "publish" else
+                                      "download-update" if stage == "download" else None),
+                        "digest": digest, "state": replacement.get("state") or job.get("state") or
+                                                   ("available" if stage else "active"),
+                        "downloaded_bytes": replacement.get("downloaded_bytes"),
+                        "expected_bytes": replacement.get("expected_bytes") or check.get("candidate_bytes"),
+                        "error": replacement.get("error") or job.get("detail"),
+                    })
+                self._send_json(200, {"revision": profiled["revision"], "available_updates": profiled["available_updates"],
+                                      "rows": rows})
+            except (OSError, sqlite3.Error, catalog_store.CatalogError, ValueError, KeyError):
+                self._send_json(503, {"error": "Update status unavailable"})
+            return
         if self.path.split("?", 1)[0] == "/api/source-activity":
             try:
                 params = parse_qs(self.path.partition("?")[2], max_num_fields=4)
