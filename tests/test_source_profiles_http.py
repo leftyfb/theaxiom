@@ -95,6 +95,27 @@ def source(catalog, sid=SID):
     return next(item for item in catalog["sources"] if item["source_id"] == sid)
 
 
+def test_group_artwork_and_lightweight_source_poll(app):
+    request, _ = app
+    catalog = request("/api/sources")
+    group = next(group for group in catalog["groups"] if group["kind"] == "collections")
+    artwork = PIN["icon_png"]
+    assert source(catalog)["profile"]["icon_png"] == artwork
+    updated = request("/api/groups", {
+        "operation": "set-icon", "kind": group["kind"], "group_id": group["group_id"],
+        "revision": catalog["revision"], "icon_png": artwork,
+    })
+    saved = next(row for row in updated["groups"] if row["group_id"] == group["group_id"]
+                 and row["kind"] == group["kind"])
+    assert saved["icon_png"] == artwork
+    assert artwork in request("/admin/organization")
+    poll = request("/api/sources", get_headers={"X-Axiom-Omit-Artwork": "1"})
+    assert poll["revision"] == updated["revision"]
+    assert "icon_png" not in source(poll)["profile"]
+    assert all("icon_png" not in row for row in poll["groups"])
+    assert source(request("/api/sources"))["profile"]["icon_png"] == artwork
+
+
 def mutate(request, catalog, operation, fields=None, sid=SID, status=200):
     return request("/api/sources", dict(operation=operation, source_id=sid,
                                         fields=fields or {}, revision=catalog["revision"]), status=status)

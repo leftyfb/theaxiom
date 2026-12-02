@@ -701,6 +701,7 @@
       try { selectedGroup = sessionStorage.getItem('axiom-member-group') || ''; } catch (_) {}
       try { kind.value = sessionStorage.getItem('axiom-group-kind') || 'categories'; } catch (_) {}
       if (!kind.value) kind.value = 'categories';
+      {% include 'artwork-upload.js.j2' %}
       async function mutate(payload) {
         if (busy) return;
         busy = true;
@@ -766,7 +767,36 @@
               if (window.confirm('Delete ' + group.name + ' and its ' + group.source_ids.length + ' source assignments? Sources and files will remain.'))
                 mutate({operation:'delete',kind:group.kind,group_id:group.group_id});
             },'Delete '+group.name);
-            row.append(members,count,rename,remove);
+            row.append(members,count,rename);
+            if (group.kind !== 'tags') {
+              const artwork = document.createElement('input');
+              artwork.type = 'file';
+              artwork.accept = 'image/png,image/jpeg,image/webp';
+              artwork.hidden = true;
+              const setIcon = icon_png => mutate({operation:'set-icon',kind:group.kind,group_id:group.group_id,icon_png});
+              artwork.addEventListener('change', async () => {
+                const file = artwork.files[0];
+                if (!file) return;
+                try {
+                  const encoded = await encodeArtwork(file);
+                  if (artwork.isConnected) await setIcon(encoded);
+                } catch (error) {
+                  feedback.textContent = error.message || 'Could not read the artwork.';
+                } finally {
+                  artwork.value = '';
+                }
+              });
+              row.append(artwork, action('Change artwork', () => artwork.click(), 'Change artwork for '+group.name));
+              if (group.icon_png) {
+                const preview = document.createElement('img');
+                preview.className = 'source-symbol';
+                preview.src = 'data:image/png;base64,' + group.icon_png;
+                preview.alt = '';
+                row.prepend(preview);
+                row.append(action('Reset artwork', () => setIcon(''), 'Reset artwork for '+group.name));
+              }
+            }
+            row.append(remove);
           }
           list.append(row);
         }
@@ -3129,25 +3159,11 @@
           iconPreview.replaceChildren(image);
         }
       }
+      {% include 'artwork-upload.js.j2' %}
       iconFile.addEventListener('change', () => {
         const file = iconFile.files[0];
         if (!file) return;
-        const pending = (async () => {
-          if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 2 * 1024 * 1024) {
-            throw new Error('Choose a PNG, JPEG, or WebP image up to 2 MiB.');
-          }
-          const bitmap = await createImageBitmap(file);
-          try {
-            const canvas = document.createElement('canvas');
-            const scale = 24 / Math.max(bitmap.width, bitmap.height);
-            canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-            canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-            canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-            return canvas.toDataURL('image/png').split(',')[1];
-          } finally {
-            bitmap.close();
-          }
-        })();
+        const pending = encodeArtwork(file);
         iconDecode = pending;
         pending.then(value => {
           if (iconDecode !== pending) return;
@@ -3295,7 +3311,7 @@
               if (!current || !base.source) throw new Error('Source removed or unavailable; unsaved changes retained.');
               const value = (source, key) => source.profile?.[key] ?? source.configuration?.[key] ?? '';
               const conflicts = Object.keys(changed).filter(key =>
-                !same(value(base.source,key), value(current,key)) && !same(changed[key], value(current,key)));
+                !same(key === 'icon_png' ? base.icon : value(base.source,key), value(current,key)) && !same(changed[key], value(current,key)));
               if (conflicts.length) throw new Error('Source changed in: ' + conflicts.join(', ') + '. Review before saving; your edits are retained.');
               if (groupsChanged && !same(base.groups,groupShape(data)))
                 throw new Error('Group memberships changed; review before saving.');
@@ -4228,7 +4244,7 @@
         const timer = window.setTimeout(() => controller.abort(), 5000);
         try {
           const epoch = window.axiomSourceEpoch?.();
-          const response = await fetch('/api/sources', {cache: 'no-store', signal: controller.signal});
+          const response = await fetch('/api/sources', {cache: 'no-store', signal: controller.signal, headers: {'X-Axiom-Omit-Artwork':'1'}});
           if (response.status === 401) {
             redirectExpiredSession();
             return;
@@ -4374,6 +4390,7 @@
               if (policy && selected) policy.textContent = 'Update policy: ' +
                 (selected === 'notify' ? 'Notify only' : selected[0].toUpperCase() + selected.slice(1));
               for (const field of editableFields) {
+                if (field === 'icon_png') continue;
                 const attribute = 'data-catalog-' + field.replaceAll('_', '-');
                 card.setAttribute(attribute, source.profile?.[field] ?? source.configuration?.[field] ?? '');
               }

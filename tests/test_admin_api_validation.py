@@ -133,6 +133,7 @@ class AdminAPIValidationTests(unittest.TestCase):
     def test_client_disconnect_does_not_write_a_second_source_status_response(self):
         handler = AdminAPIHandler.__new__(AdminAPIHandler)
         handler.path = "/api/sources"
+        handler.headers = {}
         handler._guard = mock.Mock(return_value=True)
         handler._require_admin = mock.Mock(return_value=True)
         handler._source_profiles = mock.Mock(return_value={"sources": []})

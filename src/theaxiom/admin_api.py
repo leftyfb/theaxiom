@@ -1911,6 +1911,14 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 catalog = SOURCE_CATALOG.get()
                 timings["catalog"] = time.perf_counter() - started
                 payload = self._source_profiles(catalog, timings=timings)
+                if self.headers.get("X-Axiom-Omit-Artwork") == "1":
+                    for source in payload["sources"]:
+                        source["profile"] = {key: value for key, value in source["profile"].items()
+                                             if key != "icon_png"}
+                    payload["groups"] = [
+                        {key: value for key, value in group.items() if key != "icon_png"}
+                        for group in payload.get("groups", [])
+                    ]
             except (catalog_store.CatalogError, OSError):
                 status = 503
                 payload = {"error": "source catalog unavailable; stored data was not replaced"}
@@ -3241,7 +3249,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 return
             data = self._read_body()
             required = {"operation", "kind", "group_id", "revision"}
-            if not required <= data.keys() or data.keys() - (required | {"name", "source_ids", "group_ids"}):
+            if not required <= data.keys() or data.keys() - (required | {"name", "source_ids", "group_ids", "icon_png"}):
                 self._send_json(400, {"error": "invalid group mutation"})
                 return
             try:

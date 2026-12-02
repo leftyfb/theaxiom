@@ -15,7 +15,7 @@ Source cards use local copies of these project icons for identification. PNG cop
 - usda-preservation: https://nchfp.uga.edu/favicon.ico
 - wikibooks: https://en.wikibooks.org/favicon.ico
 - wikimedia-commons: https://commons.wikimedia.org/favicon.ico
-- wikipedia-en: https://commons.wikimedia.org/wiki/File:Wikipedia-logo-v2-globe.png
+- wikipedia-en: Wikimedia Foundation, [Wikipedia globe](https://commons.wikimedia.org/wiki/File:Wikipedia-logo-v2-globe.png), CC BY-SA 3.0. Resized to 96 × 87 pixels and converted to an indexed PNG.
 - wikiquote: https://en.wikiquote.org/favicon.ico
 - wikisource: https://en.wikisource.org/favicon.ico
 - wikiversity: https://en.wikiversity.org/favicon.ico
