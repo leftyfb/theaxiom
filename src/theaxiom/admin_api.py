@@ -3171,6 +3171,16 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                         if operation == "add" and isinstance(fields, dict) and fields.get("format") in {"pdf", "epub"} and not fields.get("update_policy"):
                             fields = dict(fields, update_policy="recommend" if fields.get("source_url") else "disabled")
                         result = SOURCE_CATALOG.mutate(operation, sid, fields, revision, busy)
+                        # A published ZIM's title and language are part of the
+                        # independently acknowledged Kiwix manifest. Refresh
+                        # after a committed metadata edit, not before it, without
+                        # toggling publication or changing the installed archive.
+                        if operation == "edit" and existing and self._zim_record(existing):
+                            current = next(row for row in result["sources"] if row["source_id"] == sid)
+                            if (self._zim_record(current) and publication.load().get(sid, False)
+                                    and any(existing["profile"].get(key, "") != current["profile"].get(key, "")
+                                            for key in ("title", "language"))):
+                                zim_refresh.schedule(lambda: SOURCE_CATALOG.get()["sources"])
                         if operation == "add" and isinstance(fields, dict) and fields.get("format") in {"pdf", "epub"}:
                             added = next(row for row in result["sources"] if row["source_id"] == sid)
                             try:

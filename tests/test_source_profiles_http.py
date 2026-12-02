@@ -19,6 +19,8 @@ from test_zim_source import disk as disk
 
 SID = "wikipedia-en"
 PIN = source_catalog.WIKIPEDIA_SOURCE
+REAL_MANIFEST_MATCHES = admin_api.zim_catalog.active_manifest_matches
+REAL_ACKNOWLEDGED_BOOKS = admin_api.zim_catalog.acknowledged_reader_books
 
 
 @pytest.fixture
@@ -641,6 +643,7 @@ def test_wikipedia_seed_title_is_independent_of_edition_and_search(app, monkeypa
         search.KIWIX_CAPABILITY, lambda route, query: [
             search.Result(route["name"] + " article", route["path"] + "water")]))
     assert "Wikipedia article" in request("/search?q=water")
+    monkeypatch.setattr(admin_api.zim_refresh, "schedule", Mock())
     saved = mutate(request, catalog, "edit", {"title": "My encyclopedia"})
     after = source(saved)
     assert after["profile"] == dict(before["profile"], title="My encyclopedia")
@@ -650,6 +653,69 @@ def test_wikipedia_seed_title_is_independent_of_edition_and_search(app, monkeypa
     assert saved["groups"] == catalog["groups"]
     assert "My encyclopedia article" in request("/search?q=water")
     assert request("/read/zim/wikipedia-en", status=302) == "/zim/viewer#fixture/"
+
+
+def test_published_custom_zim_metadata_edit_refreshes_acknowledged_manifest(app, disk, monkeypatch):
+    from io import BytesIO
+    from theaxiom import zim_catalog, zim_jobs, zim_source, zim_refresh, zim_reader_probe
+
+    request, _ = app
+    sid = "custom-encyclopedia"
+    catalog = mutate(request, request("/api/sources"), "add", {
+        "title": "Old encyclopedia", "format": "zim", "language": "eng",
+        "license": "Approved", "edition": "2026-08",
+        "source_url": "https://download.kiwix.org/zim/wikipedia/fixture_2026-08.zim",
+    }, sid=sid)
+    configuration = source(catalog, sid)["configuration"]
+    artifact = zim_source.install_stream(sid, configuration, BytesIO(fixture_bytes()))
+    job = dict(source_id=sid, state="completed", active=False, verified=True,
+               configuration=zim_jobs.identity(configuration), artifact=artifact)
+    zim_jobs.save(job)
+    publication.save(sid, True)
+    name = artifact["filename"][:-4]
+    ack = disk / "reader-ack.sha256"
+    monkeypatch.setattr(zim_catalog, "RUNTIME_ACK", ack)
+    monkeypatch.setattr(zim_catalog, "active_manifest_matches", REAL_MANIFEST_MATCHES)
+    monkeypatch.setattr(zim_catalog, "acknowledged_reader_books", REAL_ACKNOWLEDGED_BOOKS)
+    monkeypatch.setattr(zim_reader_probe, "listed_book_ids", lambda: {name})
+    loader = lambda: admin_api.SOURCE_CATALOG.get()["sources"]
+    assert zim_refresh.reconcile(loader, attempts=1)
+    assert "Old encyclopedia" in request("/")
+    assert zim_catalog.authorize_reader_uri(loader(), "/zim/content/" + name + "/article")
+
+    scheduled = Mock()
+    monkeypatch.setattr(zim_refresh, "schedule", scheduled)
+    before = source(request("/api/sources"), sid)
+    catalog = request("/api/sources")
+    saved = mutate(request, catalog, "edit", {"title": "Wikipedia"}, sid=sid)
+    scheduled.assert_called_once()
+    refresh_loader = scheduled.call_args.args[0]
+    assert source(saved, sid)["publication"]["enabled"]
+    assert not source(saved, sid)["publication"]["published"]
+    assert not zim_catalog.authorize_reader_uri(loader(), "/zim/content/" + name + "/article")
+    assert zim_refresh.reconcile(refresh_loader, attempts=1)
+    after = source(request("/api/sources"), sid)
+    assert after["profile"] == dict(before["profile"], title="Wikipedia")
+    assert after["configuration"] == before["configuration"]
+    assert after["artifact"] == before["artifact"]
+    assert after["publication"]["published"]
+    assert publication.load() == {sid: True}
+    assert zim_jobs.read(sid) == job
+    assert (disk / "library/zim" / artifact["filename"]).read_bytes() == fixture_bytes()
+    assert "Wikipedia" in request("/")
+    assert "Old encyclopedia" not in request("/")
+    assert zim_catalog.authorize_reader_uri(loader(), "/zim/content/" + name + "/article")
+    assert not zim_catalog.authorize_reader_uri(loader(), "/zim/content/unlisted/article")
+
+    scheduled.reset_mock()
+    catalog = request("/api/sources")
+    saved = mutate(request, catalog, "edit", {"description": "Only a description"}, sid=sid)
+    scheduled.assert_not_called()
+    assert source(saved, sid)["publication"]["published"]
+    mutate(request, saved, "edit", {"language": "fra"}, sid=sid)
+    scheduled.assert_called_once()
+    assert zim_refresh.reconcile(scheduled.call_args.args[0], attempts=1)
+    assert source(request("/api/sources"), sid)["publication"]["published"]
 
 
 def test_wikipedia_update_check_dispatches_to_managed_zim_checker(app, monkeypatch):

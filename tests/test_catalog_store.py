@@ -68,7 +68,7 @@ class CatalogStoreTests(unittest.TestCase):
             "source_url": "https://example.org/wiki_2026-08.zim",
             "sha256": "a" * 64, "expected_size_bytes": "1234",
         }, initial["revision"])
-        state = self.store.mutate_group("create", "collections", "local-wiki",
+        state = self.store.mutate_group("create-and-assign", "collections", "local-wiki",
                                         state["revision"], name="Local wiki", source_ids=[sid])
         before = next(s for s in state["sources"] if s["source_id"] == sid)
         edited = self.store.mutate("edit", sid, {"title": "Wikipedia"}, state["revision"])
