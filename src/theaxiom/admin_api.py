@@ -319,10 +319,39 @@ def _update_stage(source):
     return None
 
 
+UPDATE_ACTIVE_LABELS = {
+    "queued": "Updates queued", "running": "Updating", "downloading": "Downloading",
+    "retrying": "Retrying updates", "verifying": "Verifying", "publishing": "Publishing",
+    "activating": "Publishing", "cancelling": "Cancelling updates", "pausing": "Pausing updates",
+}
+
+
+def _update_header_summary(rows):
+    """One compact status presentation shared by initial render and live polling."""
+    active = [row for row in rows if row["state"] in UPDATE_ACTIVE_LABELS]
+    downloads = sum(row["operation"] == "download-update" for row in rows)
+    publications = sum(row["operation"] == "publish-update" for row in rows)
+    ready = downloads + publications
+    attention = len(rows) - len(active) - ready
+    if active:
+        labels = {UPDATE_ACTIVE_LABELS[row["state"]] for row in active}
+        label, count = (next(iter(labels)) if len(labels) == 1 else "Updating"), len(active)
+        extra = ([f"{ready} ready"] if ready else []) + ([f"{attention} need review"] if attention else [])
+    elif ready:
+        label = "Updates ready" if downloads and publications else "Updates available" if downloads else "Ready to publish"
+        count = ready
+        extra = [f"{attention} need review"] if attention else []
+    elif attention:
+        label, count, extra = "Updates need review", attention, []
+    else:
+        label, count, extra = "", 0, []
+    return {"label": label, "count": count, "detail": " · ".join(extra),
+            "active": len(active), "ready": ready, "attention": attention}
+
+
 def _header_update_status(catalog):
     """Read bounded persisted update ledgers, without catalog presentation or discovery."""
-    active = {"queued", "running", "downloading", "retrying", "verifying",
-              "publishing", "activating", "cancelling", "pausing"}
+    active = UPDATE_ACTIVE_LABELS.keys()
     failed = {"failed", "interrupted", "cancelled", "paused", "rolled_back", "unavailable"}
     latest = {job["source_id"]: job for job in acquisition_queue.latest_update_jobs()}
     rows = []
@@ -400,8 +429,9 @@ def _header_update_status(catalog):
                 "eta_seconds", "phase") if key in replacement},
             "error": replacement.get("error") or (job.get("detail") if state in failed else None),
         })
-    return {"revision": catalog["revision"], "available_updates": sum(bool(row["operation"]) for row in rows),
-            "rows": rows}
+    header = _update_header_summary(rows)
+    return {"revision": catalog["revision"], "available_updates": header["ready"],
+            "rows": rows, "header": header}
 
 
 def _source_update_summary(sources):
@@ -2735,7 +2765,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             header_updates = _header_update_status(
                 catalog_snapshot if catalog_snapshot["revision"] is not None else SOURCE_CATALOG.get())
         except (OSError, sqlite3.Error, catalog_store.CatalogError, ValueError):
-            header_updates = {"revision": None, "available_updates": 0, "rows": []}
+            header_updates = {"revision": None, "available_updates": 0, "rows": [], "header": _update_header_summary([])}
         rendering = time.perf_counter()
         body = template.render(
             admin_page=page,

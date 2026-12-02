@@ -1539,6 +1539,9 @@ def test_batch_updates_keep_old_archives_and_isolate_download_and_activation_fai
     status = request("/api/update-status")
     assert status["available_updates"] == 0
     assert {row["state"] for row in status["rows"]} == {"queued"}
+    assert status["header"] == {"label": "Updates queued", "count": 4, "detail": "",
+                                "active": 4, "ready": 0, "attention": 0}
+    assert request("/admin/settings").count('aria-label="Updates queued (4)"') == 2
     shutdown = threading.Event()
     for sid in updates:
         assert queue.run_next(admin_api._execute_batch_job, shutdown)
@@ -1549,6 +1552,8 @@ def test_batch_updates_keep_old_archives_and_isolate_download_and_activation_fai
 
     status = request("/api/update-status")
     assert status["available_updates"] == 3
+    assert status["header"]["label"] == "Ready to publish"
+    assert status["header"]["detail"] == "1 need review"
     assert {row["source_id"]: row["operation"] for row in status["rows"]} == {
         "bad-download": None, "bad-reader": "publish-update",
         "ready-public": "publish-update", "ready-private": "publish-update",

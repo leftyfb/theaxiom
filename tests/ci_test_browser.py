@@ -1897,7 +1897,8 @@ def exercise_batch_update_journey(browser, viewport):
                                  "operation": operation, "digest": digest, "state": replacement.get("state", "available"),
                                  "installed_edition": "2026-10", "candidate_edition": "2026-11",
                                  "transfer": replacement, "error": replacement.get("error")})
-            route.fulfill(json={"revision": 1, "available_updates": sum(bool(row["operation"]) for row in rows), "rows": rows})
+            header = admin_api._update_header_summary(rows)
+            route.fulfill(json={"revision": 1, "available_updates": header["ready"], "rows": rows, "header": header})
         elif path == "update-batch":
             data = route.request.post_data_json
             calls.append(data)
@@ -2071,6 +2072,24 @@ def exercise_batch_update_journey(browser, viewport):
         modal.get_by_role("button", name="Select all", exact=True).click()
         expect(modal.get_by_role("checkbox", name="Second archive")).to_be_checked()
         modal.get_by_role("button", name="Close updates").click()
+        indicator = toolbar.locator("[data-header-updates]")
+        expect(indicator).to_have_accessible_name("Updates available (1)")
+        sources[1]["replacement"] = {"state": "downloading", "downloaded_bytes": 512, "expected_bytes": 2048}
+        expect(indicator).to_have_accessible_name("Downloading (1)", timeout=12000)
+        expect(indicator.locator("[data-header-update-label]")).to_have_text("Downloading")
+        sources[0]["replacement"] = None
+        sources[0]["update_check"] = candidate()
+        expect(indicator).to_have_accessible_name("Downloading (1) · 1 ready", timeout=12000)
+        sources[1]["replacement"]["state"] = "verifying"
+        expect(indicator).to_have_accessible_name("Verifying (1) · 1 ready", timeout=12000)
+        sources[0]["update_check"] = {"state": "up_to_date"}
+        sources[1]["replacement"] = {"state": "verified", "sha256": digest, "expected_bytes": 2048}
+        expect(indicator).to_have_accessible_name("Ready to publish (1)", timeout=12000)
+        sources[1]["replacement"] = {"state": "failed", "error": "fixture failure"}
+        expect(indicator).to_have_accessible_name("Updates need review (1)", timeout=12000)
+        sources[1]["replacement"] = {"state": "activated"}
+        sources[1]["update_check"] = {"state": "up_to_date"}
+        expect(indicator).to_be_hidden(timeout=12000)
         toolbar.get_by_text("Sources ▾", exact=False).click()
         expect(toolbar.get_by_role("link", name="Updates")).to_have_attribute("href", "/admin/updates")
         toolbar.get_by_role("link", name="Updates").click()

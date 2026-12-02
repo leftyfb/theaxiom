@@ -93,7 +93,11 @@
     #update-notice { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
     .update-nav-count { margin-left:.35rem; color:#176b4d; background:#e2f2e9; border-radius:.35rem; padding:.1rem .35rem; font-size:.75rem; }
     .update-nav-count[hidden] { display:none; }
-    [data-header-updates][hidden]{display:none}[data-header-updates]{white-space:nowrap} .site-header [data-header-updates]{margin-left:auto} .mobile-admin-toolbar [data-header-updates]{font-size:.8rem;min-width:44px}
+    [data-header-updates][hidden]{display:none}
+    [data-header-updates]{gap:.25rem;flex-wrap:wrap;text-align:center;max-width:100%}
+    [data-header-update-detail]:empty{display:none}
+    .site-header [data-header-updates]{margin-left:auto}
+    .mobile-admin-toolbar [data-header-updates]{font-size:.8rem;min-width:44px}
     #update-dialog{width:min(46rem,calc(100% - 2rem));max-height:min(80vh,48rem);border:1px solid var(--line);border-radius:.8rem;padding:0;background:#fff;color:var(--dark)}
     #update-dialog::backdrop{background:#0006}#update-dialog>div{padding:1rem;overflow:auto;max-height:80vh}
     #update-dialog header{display:flex;gap:.75rem;align-items:center}#update-dialog header h2{margin:0 auto 0 0}
@@ -409,13 +413,13 @@
 </head>
 <body>
   <a class="skip" href="#main-content">Skip to administration</a>
-  {% set header_state = header_updates|default({"revision": none, "available_updates": 0, "rows": []}) %}
-  {% set header_count = header_state.available_updates %}
-  {% set header_label = "Updates available (" ~ header_count ~ ")" if header_count else "Update activity" %}
+  {% set header_state = header_updates|default({"revision": none, "available_updates": 0, "rows": [], "header": {"label": "", "count": 0, "detail": "", "active": 0, "ready": 0, "attention": 0}}) %}
+  {% set header = header_state.header %}
+  {% set header_label = (header.label ~ " (" ~ header.count ~ ")" ~ (" · " ~ header.detail if header.detail else "")) if header.count else "Update activity" %}
   <header class="site-header">
     <a class="brand" href="/">← {{ product_name }}</a>
     <span class="brand">Admin</span>
-    <button class="button" data-header-updates type="button"{% if not header_state.rows %} hidden{% endif %} aria-haspopup="dialog" aria-label="{{ header_label }}">Updates available <span data-header-update-count>{{ "(" ~ header_count ~ ")" if header_count else "" }}</span></button>
+    <button class="button" data-header-updates type="button"{% if not header_state.rows %} hidden{% endif %} aria-haspopup="dialog" aria-label="{{ header_label }}"><span data-header-update-label>{{ header.label }}</span> <span data-header-update-count>{{ "(" ~ header.count ~ ")" if header.count else "" }}</span><span data-header-update-detail>{{ "· " ~ header.detail if header.detail else "" }}</span></button>
     <button id="admin-logout" class="button" type="button"{% if not session_csrf_token %} hidden{% endif %}>Sign out</button>
   </header>
   <dialog id="update-dialog" aria-labelledby="update-dialog-title"><div>
@@ -441,7 +445,7 @@
       <span id="mobile-filter-control"></span>
       <span id="mobile-add-control"></span>
       {% endif %}
-      <button class="button" data-header-updates type="button"{% if not header_state.rows %} hidden{% endif %} aria-haspopup="dialog" aria-label="{{ header_label }}">Updates <span data-header-update-count>{{ "(" ~ header_count ~ ")" if header_count else "" }}</span></button>
+      <button class="button" data-header-updates type="button"{% if not header_state.rows %} hidden{% endif %} aria-haspopup="dialog" aria-label="{{ header_label }}"><span data-header-update-label>{{ header.label }}</span> <span data-header-update-count>{{ "(" ~ header.count ~ ")" if header.count else "" }}</span><span data-header-update-detail>{{ "· " ~ header.detail if header.detail else "" }}</span></button>
       <details id="mobile-admin-menu"{% if page != "sources" and not session_csrf_token %} hidden{% endif %}>
         <summary class="button" aria-label="More admin tools">⋯</summary>
         <div id="mobile-admin-tools">
@@ -5103,11 +5107,17 @@
   function render(data){
     if(!Array.isArray(data.rows))throw Error('Invalid update status');
     snapshot=data;
-    const count=Number(data.available_updates)||0;
+    const header=data.header;
+    if(!header)throw Error('Invalid update summary');
+    const count=header.ready;
     for(const button of buttons){
       button.hidden=!data.rows.length;
-      button.setAttribute('aria-label',count?'Updates available ('+count+')':'Update activity');
-      button.querySelector('[data-header-update-count]').textContent=count?'('+count+')':'';
+      const suffix=header.detail?'· '+header.detail:'';
+      const badge=header.count?'('+header.count+')':'';
+      button.setAttribute('aria-label',header.count?[header.label,badge,suffix].filter(Boolean).join(' '):'Update activity');
+      button.querySelector('[data-header-update-label]').textContent=header.label;
+      button.querySelector('[data-header-update-count]').textContent=badge;
+      button.querySelector('[data-header-update-detail]').textContent=suffix;
     }
     if(!dialog.open)return;
     const keys=new Set(eligible().map(key));
@@ -5139,7 +5149,7 @@
       }
       if(focus)[...list.querySelectorAll('input')].find(x=>x.dataset.choice===focus)?.focus();
     }
-    status.textContent=data.rows.length?count+' ready for download or publication':'No updates currently need attention.';
+    status.textContent=data.rows.length?count+' ready for download or publication · '+header.active+' in progress · '+header.attention+' need review':'No updates currently need attention.';
     actions();
   }
   async function refresh(){
