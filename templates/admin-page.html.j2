@@ -93,14 +93,14 @@
     #update-notice { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
     .update-nav-count { margin-left:.35rem; color:#176b4d; background:#e2f2e9; border-radius:.35rem; padding:.1rem .35rem; font-size:.75rem; }
     .update-nav-count[hidden] { display:none; }
-    #header-updates[hidden]{display:none}#header-updates{margin-left:auto}
+    [data-header-updates][hidden]{display:none}[data-header-updates]{white-space:nowrap} .site-header [data-header-updates]{margin-left:auto} .mobile-admin-toolbar [data-header-updates]{font-size:.8rem;min-width:44px}
     #update-dialog{width:min(46rem,calc(100% - 2rem));max-height:min(80vh,48rem);border:1px solid var(--line);border-radius:.8rem;padding:0;background:#fff;color:var(--dark)}
     #update-dialog::backdrop{background:#0006}#update-dialog>div{padding:1rem;overflow:auto;max-height:80vh}
     #update-dialog header{display:flex;gap:.75rem;align-items:center}#update-dialog header h2{margin:0 auto 0 0}
     #update-dialog-list{list-style:none;padding:0;margin:1rem 0}#update-dialog-list li{border-top:1px solid var(--line);padding:.7rem 0}
     #update-dialog-list label{font-weight:700}#update-dialog-list p{margin:.2rem 0;color:var(--muted)}
     #update-dialog .dialog-actions{display:flex;gap:.5rem;flex-wrap:wrap;position:sticky;bottom:0;background:#fff;padding:.5rem 0}
-    @media(max-width:640px){#update-dialog{width:100%;max-width:none;margin:auto 0 0;height:min(78vh,42rem);border-radius:.8rem .8rem 0 0}}
+    @media(max-width:640px){ #update-dialog{width:100%;max-width:none;margin:auto 0 0;height:min(78vh,42rem);border-radius:.8rem .8rem 0 0}}
     #update-review-list, #activity-list { list-style:none; padding:0; margin:1rem 0; }
     #update-review-list li, #activity-list li { border-top:1px solid var(--line); padding:.75rem 0; overflow-wrap:anywhere; }
     #update-review-list p, #activity-list p { margin:.25rem 0; }
@@ -412,25 +412,25 @@
   <header class="site-header">
     <a class="brand" href="/">← {{ product_name }}</a>
     <span class="brand">Admin</span>
-    <button id="header-updates" class="button" type="button" hidden aria-haspopup="dialog">Updates available <span data-header-update-count></span></button>
+    <button class="button" data-header-updates type="button" hidden aria-haspopup="dialog">Updates available <span data-header-update-count></span></button>
     <button id="admin-logout" class="button" type="button"{% if not session_csrf_token %} hidden{% endif %}>Sign out</button>
   </header>
   <dialog id="update-dialog" aria-labelledby="update-dialog-title"><div>
     <header><h2 id="update-dialog-title">Available updates</h2><button class="button" type="button" data-update-dialog-close aria-label="Close updates">×</button></header>
-    <p id="update-dialog-status" role="status">Loading update status…</p>
+    <p id="update-dialog-status" role="status">Loading update status…</p><p id="update-dialog-feedback" role="status"></p>
     <div class="source-actions"><button class="button" type="button" data-update-select-all>Select all</button><button class="button" type="button" data-update-select-none>Deselect all</button></div>
     <ul id="update-dialog-list"></ul>
     <div class="dialog-actions"><button class="button" type="button" data-update-download disabled>Download selected</button><button class="button" type="button" data-update-publish disabled>Publish selected</button><a class="button" href="/admin/updates">Full update review</a></div>
   </div></dialog>
   <main id="main-content"{% if page == "sources" %} class="sources-admin"{% endif %}>
     {% set available_updates = (catalog|default({})).available_updates|default(0) %}
-    <nav class="admin-nav" aria-label="Administration"><a class="button" href="/admin/sources"{% if page == "sources" %} aria-current="page"{% endif %}>Sources</a><a class="button" href="/admin/updates"{% if page == "updates" %} aria-current="page"{% endif %}>Updates{% if page == "sources" %}<span class="update-nav-count" data-update-nav-count aria-hidden="true"{% if not available_updates %} hidden{% endif %}>{{ available_updates }}</span>{% endif %}</a><a class="button" href="/admin/appearance"{% if page == "appearance" %} aria-current="page"{% endif %}>Appearance</a><a class="button" href="/admin/activity"{% if page == "activity" %} aria-current="page"{% endif %}>Activity</a><a class="button" href="/admin/settings"{% if page == "settings" %} aria-current="page"{% endif %}>Settings</a></nav>
+    <nav class="admin-nav" aria-label="Administration"><a class="button" href="/admin/sources"{% if page == "sources" %} aria-current="page"{% endif %}>Sources</a><a class="button" href="/admin/updates"{% if page == "updates" %} aria-current="page"{% endif %}>Updates</a><a class="button" href="/admin/appearance"{% if page == "appearance" %} aria-current="page"{% endif %}>Appearance</a><a class="button" href="/admin/activity"{% if page == "activity" %} aria-current="page"{% endif %}>Activity</a><a class="button" href="/admin/settings"{% if page == "settings" %} aria-current="page"{% endif %}>Settings</a></nav>
     <nav class="mobile-admin-toolbar" aria-label="Administration tools">
       <a href="/" class="brand desktop-library-link">{{ product_name }}</a>
-      <details><summary class="button">{{ page|capitalize }} ▾{% if page == "sources" %}<span class="update-nav-count" data-update-nav-count aria-hidden="true"{% if not available_updates %} hidden{% endif %}>{{ available_updates }}</span>{% endif %}</summary><div>
+      <details><summary class="button">{{ page|capitalize }} ▾</summary><div>
         <a class="button" href="/">Back to library</a>
         {% for section in ['sources', 'updates', 'activity', 'appearance', 'settings'] %}
-        <a class="button" href="/admin/{{ section }}"{% if section == page %} aria-current="page"{% endif %}>{{ section|capitalize }}{% if section == "updates" and page == "sources" %}<span class="update-nav-count" data-update-nav-count aria-hidden="true"{% if not available_updates %} hidden{% endif %}>{{ available_updates }}</span>{% endif %}</a>
+        <a class="button" href="/admin/{{ section }}"{% if section == page %} aria-current="page"{% endif %}>{{ section|capitalize }}</a>
         {% endfor %}
       </div></details>
       {% if page == "sources" %}
@@ -438,6 +438,7 @@
       <span id="mobile-filter-control"></span>
       <span id="mobile-add-control"></span>
       {% endif %}
+      <button class="button" data-header-updates type="button" hidden aria-haspopup="dialog" aria-label="Updates available">Updates <span data-header-update-count></span></button>
       <details id="mobile-admin-menu"{% if page != "sources" and not session_csrf_token %} hidden{% endif %}>
         <summary class="button" aria-label="More admin tools">⋯</summary>
         <div id="mobile-admin-tools">
@@ -4337,15 +4338,10 @@
 
   <script id="update-availability-script">
     (() => {
-      const badges = document.querySelectorAll('[data-update-nav-count]');
       let count = {{ catalog.available_updates|default(0)|tojson }};
       function render() {
         document.getElementById('update-availability').textContent = count === 1 ? 'An update is available' :
           count > 1 ? 'Updates are available' : '';
-        for (const badge of badges) {
-          badge.textContent = count;
-          badge.hidden = !count;
-        }
       }
       window.axiomShowUpdateAvailability = value => { count = Number(value) || 0; render(); };
       if (location.hash === '#update-review') location.replace('/admin/updates');
@@ -5080,5 +5076,107 @@
   </script>
   {% endif %}
   {% endif %}
+<script id="header-update-dialog-script">
+(() => {
+  {{ transfer_helpers() }}
+  const buttons=[...document.querySelectorAll('[data-header-updates]')], dialog=document.getElementById('update-dialog');
+  const list=document.getElementById('update-dialog-list'), status=document.getElementById('update-dialog-status');
+  const feedback=document.getElementById('update-dialog-feedback');
+  const download=dialog.querySelector('[data-update-download]'), publish=dialog.querySelector('[data-update-publish]');
+  let snapshot={revision:null,rows:[]}, busy=false, loading=false, timer, opener=null, rendered='';
+  const choices=new Map();
+  const key=r=>[r.source_id,r.operation,r.digest].join(':');
+  const eligible=()=>snapshot.rows.filter(r=>r.operation&&r.digest);
+  const selected=()=>eligible().filter(r=>choices.get(key(r)));
+  function actions(){
+    const picked=selected();
+    for(const [control,operation,label] of [[download,'download-update','Download'],[publish,'publish-update','Publish verified']]){
+      const count=picked.filter(r=>r.operation===operation).length;
+      control.disabled=busy||!count;
+      control.textContent=count?label+' '+count+(count===1?' update':' updates'):label+' selected';
+    }
+    for(const input of list.querySelectorAll('input')) input.disabled=busy;
+  }
+  function render(data){
+    if(!Array.isArray(data.rows))throw Error('Invalid update status');
+    snapshot=data;
+    const count=Number(data.available_updates)||0;
+    for(const button of buttons){
+      button.hidden=!data.rows.length;
+      button.setAttribute('aria-label',count?'Updates available ('+count+')':'Update activity');
+      button.querySelector('[data-header-update-count]').textContent=count?'('+count+')':'';
+    }
+    if(!dialog.open)return;
+    const keys=new Set(eligible().map(key));
+    for(const k of choices.keys())if(!keys.has(k))choices.delete(k);
+    for(const k of keys)if(!choices.has(k))choices.set(k,true);
+    const signature=JSON.stringify(data.rows);
+    if(signature!==rendered){
+      rendered=signature;
+      const focus=document.activeElement?.dataset.choice;
+      list.replaceChildren();
+      for(const row of data.rows){
+        const li=document.createElement('li'), label=document.createElement(row.operation?'label':'strong');
+        if(row.operation&&row.digest){
+          const cb=document.createElement('input');cb.type='checkbox';cb.checked=choices.get(key(row));cb.dataset.choice=key(row);
+          cb.addEventListener('change',()=>{choices.set(key(row),cb.checked);actions()});label.append(cb,' ');
+        }
+        label.append(row.title);li.append(label);
+        const detail=document.createElement('p');
+        const labels={available:'Update available',verified:'Verified / staged',failed:'Failed',interrupted:'Interrupted',queued:'Queued',running:'Running'};
+        detail.textContent=(row.installed_edition||'Installed edition unknown')+(row.candidate_edition?' → '+row.candidate_edition:'')+' · '+(labels[row.state]||row.state);
+        li.append(detail);
+        const transfer=transferStatus(row.transfer,true);
+        if(transfer){
+          const p=document.createElement('p');p.textContent=transfer.text;li.append(p);
+          if(Number.isFinite(transfer.percent)){const progress=document.createElement('progress');progress.max=100;progress.value=transfer.percent;progress.setAttribute('aria-label','Update progress for '+row.title);li.append(progress)}
+        }
+        if(row.error){const p=document.createElement('p');p.textContent=row.error;li.append(p)}
+        list.append(li);
+      }
+      if(focus)[...list.querySelectorAll('input')].find(x=>x.dataset.choice===focus)?.focus();
+    }
+    status.textContent=data.rows.length?count+' ready for download or publication':'No updates currently need attention.';
+    actions();
+  }
+  async function refresh(){
+    if(loading)return;
+    loading=true;clearTimeout(timer);
+    try{
+      const r=await fetch('/api/update-status',{cache:'no-store'});
+      if(r.status===401){location.assign('/admin/login');return}
+      if(!r.ok)throw Error('Update status unavailable');
+      render(await r.json());
+    }catch(e){status.textContent=e.message}
+    finally{loading=false;if(!document.hidden)timer=setTimeout(refresh,5000)}
+  }
+  async function run(operation){
+    if(busy)return;
+    const selection=Object.fromEntries(selected().filter(r=>r.operation===operation).map(r=>[r.source_id,r.digest]));
+    if(!Object.keys(selection).length)return;
+    busy=true;actions();
+    try{
+      const r=await fetch('/api/update-batch',{method:'POST',headers:{...(window.axiomCsrfHeaders?.()||{}),'Content-Type':'application/json'},body:JSON.stringify({operation,revision:snapshot.revision,selection})});
+      const data=await r.json().catch(()=>({}));
+      if(r.status===401){location.assign('/admin/login');return}
+      if(!r.ok)throw Error(data.error||'Update request failed');
+      const errors=Object.entries(data.rejected||{}).map(([id,message])=>(snapshot.rows.find(row=>row.source_id===id)?.title||id)+': '+message);
+      feedback.textContent=Object.keys(data.queued||{}).length+' update jobs accepted.'+(errors.length?' '+errors.join(' · '):'');
+      for(const row of selected())if(Object.hasOwn(data.queued||{},row.source_id))choices.set(key(row),false);
+    }catch(e){feedback.textContent=e.message}
+    finally{busy=false;rendered='';await refresh();actions()}
+  }
+  for(const button of buttons)button.addEventListener('click',()=>{opener=button;dialog.showModal();rendered='';render(snapshot);refresh()});
+  dialog.querySelector('[data-update-dialog-close]').addEventListener('click',()=>dialog.close());
+  dialog.addEventListener('click',e=>{if(e.target===dialog)dialog.close()});
+  dialog.addEventListener('close',()=>opener?.focus());
+  function selectAll(value){for(const row of eligible())choices.set(key(row),value);rendered='';render(snapshot)}
+  dialog.querySelector('[data-update-select-all]').addEventListener('click',()=>selectAll(true));
+  dialog.querySelector('[data-update-select-none]').addEventListener('click',()=>selectAll(false));
+  download.addEventListener('click',()=>run('download-update'));publish.addEventListener('click',()=>run('publish-update'));
+  document.addEventListener('visibilitychange',()=>{clearTimeout(timer);if(!document.hidden)refresh()});
+  refresh();
+})();
+</script>
 <script src="/api/update-notifications.js" data-scope="admin"></script></body>
 </html>

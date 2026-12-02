@@ -319,6 +319,94 @@ def _update_stage(source):
     return None
 
 
+def _header_update_status(catalog):
+    """Read bounded persisted update ledgers, without catalog presentation or discovery."""
+    active = {"queued", "running", "downloading", "retrying", "verifying",
+              "publishing", "activating", "cancelling", "pausing"}
+    failed = {"failed", "interrupted", "cancelled", "paused", "rolled_back", "unavailable"}
+    latest = {}
+    for job in acquisition_queue.status():
+        if job["operation"] in {"download-update", "publish-update", "automatic-update"}:
+            latest.setdefault(job["source_id"], job)
+    rows = []
+    for record in catalog["sources"]:
+        sid, config = record["source_id"], record["configuration"]
+        fmt = config.get("format")
+        check, replacement, installed, edition = {}, {}, False, None
+        job = latest.get(sid, {})
+        try:
+            if fmt in document_replacement.FORMATS:
+                pin = document_replacement.installed(record)
+                installed = bool(pin)
+                replacement = document_replacement.status(record) or {}
+                if pin and update_discovery_config.settings(config)["method"] == "head":
+                    check = update_check_store.load(sid, update_discovery_config.cache_identity(config, pin["sha256"]))
+                edition = config.get("edition") if not replacement else check.get("installed_edition")
+            elif fmt in zim_source.ARCHIVE_FORMATS:
+                live = zim_jobs.read(sid)
+                candidate = zim_jobs.read_candidate(sid)
+                replacement = _public_zim_replacement(candidate) or {}
+                if live and live.get("verified") is True and not live.get("active"):
+                    artifact = zim_jobs.installed(live, live["configuration"])
+                    installed = bool(artifact)
+                    if artifact:
+                        identity = kiwix_update_discovery.installed_identity_from_job(live, artifact)
+                        edition = identity["edition"] if identity else live["configuration"].get("edition")
+                        check = update_check_store.load(sid, update_discovery_config.cache_identity(config, artifact["sha256"]))
+            elif fmt == "kolibri":
+                native = kolibri_admin.status(kolibri_admin.configured(), record)
+                installed = bool(native.get("installed"))
+                if installed:
+                    edition = str(native["installed"]["version"])
+                    check = update_check_store.load(sid, native["installed_digest"])
+                    if native.get("active"):
+                        replacement = native.get("job") or {}
+                    elif native.get("candidate"):
+                        replacement = {"state": "verified", "sha256": native["candidate_digest"]}
+                    elif native.get("previous"):
+                        replacement = {"state": "activated"}
+            else:
+                continue
+        except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):
+            if job:
+                replacement = {"state": "unavailable", "error": "Update status unavailable for this source"}
+            else:
+                continue
+        pending = job.get("state") in active or replacement.get("state") in active
+        stage = _update_stage({"installed_verified": installed, "update_check": check,
+                               "replacement": replacement, "adapter": fmt,
+                               "automatic_update": {"policy": update_discovery_config.policy(config)[0]}})
+        digest = (replacement.get("sha256") if stage == "publish" else
+                  check.get("candidate_sha256") or check.get("candidate_sha1") or
+                  check.get("candidate_md5") or check.get("candidate_token"))
+        operation = None if pending or not digest or check.get("stale") and stage == "download" else (
+            "publish-update" if stage == "publish" else "download-update" if stage == "download" else None)
+        if pending:
+            state = replacement.get("state") if replacement.get("state") in active else job["state"]
+        elif operation:
+            state = "verified" if stage == "publish" else "available"
+        elif replacement.get("state") in failed:
+            state = replacement["state"]
+        elif job.get("state") in failed:
+            state = job["state"]
+        else:
+            continue
+        rows.append({
+            "source_id": sid, "title": record["profile"]["title"],
+            "installed_edition": edition or check.get("installed_edition"),
+            "candidate_edition": (check.get("candidate_edition") or config.get("edition")) if stage == "publish"
+                                 else check.get("candidate_edition"),
+            "operation": operation, "digest": digest if operation else None, "state": state,
+            "transfer": {key: replacement[key] for key in (
+                "state", "downloaded_bytes", "expected_bytes", "checksum_bytes", "checksum_pass",
+                "checksum_passes", "index_rows", "index_elapsed_seconds", "speed_bytes_per_second",
+                "eta_seconds", "phase") if key in replacement},
+            "error": replacement.get("error") or (job.get("detail") if state in failed else None),
+        })
+    return {"revision": catalog["revision"], "available_updates": sum(bool(row["operation"]) for row in rows),
+            "rows": rows}
+
+
 def _source_update_summary(sources):
     """Summarize cached metadata for verified sources on the admin landing page."""
     available = 0
@@ -1469,38 +1557,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             return
         if self.path == "/api/update-status":
             try:
-                catalog = SOURCE_CATALOG.get()
-                profiled = self._source_profiles(catalog)
-                active_states = {"queued", "running", "downloading", "retrying", "verifying",
-                                 "publishing", "activating", "cancelling", "pausing"}
-                rows = []
-                for source in profiled["sources"]:
-                    stage = _update_stage(source)
-                    replacement = source.get("replacement") or {}
-                    job = source.get("acquisition") or {}
-                    active = replacement.get("state") in active_states or job.get("state") in active_states
-                    if not (stage or active):
-                        continue
-                    check = source.get("update_check") or {}
-                    digest = (replacement.get("sha256") if stage == "publish" else
-                              check.get("candidate_sha256") or check.get("candidate_sha1") or
-                              check.get("candidate_md5") or check.get("candidate_token"))
-                    rows.append({
-                        "source_id": source["source_id"], "title": source["profile"]["title"],
-                        "installed_edition": source.get("installed_edition") or check.get("installed_edition"),
-                        "candidate_edition": (source["configuration"].get("edition") if stage == "publish"
-                                              else check.get("candidate_edition")),
-                        "operation": ("publish-update" if stage == "publish" else
-                                      "download-update" if stage == "download" else None),
-                        "digest": digest, "state": replacement.get("state") or job.get("state") or
-                                                   ("available" if stage else "active"),
-                        "downloaded_bytes": replacement.get("downloaded_bytes"),
-                        "expected_bytes": replacement.get("expected_bytes") or check.get("candidate_bytes"),
-                        "error": replacement.get("error") or job.get("detail"),
-                    })
-                self._send_json(200, {"revision": profiled["revision"], "available_updates": profiled["available_updates"],
-                                      "rows": rows})
-            except (OSError, sqlite3.Error, catalog_store.CatalogError, ValueError, KeyError):
+                self._send_json(200, _header_update_status(SOURCE_CATALOG.get()))
+            except (OSError, sqlite3.Error, catalog_store.CatalogError, ValueError):
                 self._send_json(503, {"error": "Update status unavailable"})
             return
         if self.path.split("?", 1)[0] == "/api/source-activity":

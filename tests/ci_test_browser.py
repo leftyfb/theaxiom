@@ -1886,6 +1886,18 @@ def exercise_batch_update_journey(browser, viewport):
                          for row in sources)
             route.fulfill(json={"revision": 1, "sources": sources, "available_updates": count + staged,
                                 "update_stages": {"download": count, "publish": staged}})
+        elif path == "update-status":
+            rows = []
+            for source in sources:
+                update, replacement = source["update_check"], source["replacement"] or {}
+                operation = ("publish-update" if replacement.get("state") == "verified" else
+                             "download-update" if not replacement and update.get("state") == "update_available" else None)
+                if operation or replacement.get("state") in ("downloading", "verifying", "failed"):
+                    rows.append({"source_id": source["source_id"], "title": source["profile"]["title"],
+                                 "operation": operation, "digest": digest, "state": replacement.get("state", "available"),
+                                 "installed_edition": "2026-10", "candidate_edition": "2026-11",
+                                 "transfer": replacement, "error": replacement.get("error")})
+            route.fulfill(json={"revision": 1, "available_updates": sum(bool(row["operation"]) for row in rows), "rows": rows})
         elif path == "update-batch":
             data = route.request.post_data_json
             calls.append(data)
@@ -1929,7 +1941,7 @@ def exercise_batch_update_journey(browser, viewport):
         page.goto("http://fixture.local/admin/sources")
         toolbar = page.get_by_role("navigation", name="Administration tools")
         expect(page.locator("#review-updates-link")).to_have_count(0)
-        expect(toolbar.locator("[data-update-nav-count]").first).to_be_hidden()
+        expect(toolbar.locator("[data-header-updates]")).to_be_hidden()
         toolbar.get_by_text("Sources ▾").click()
         toolbar.get_by_role("link", name="Updates").click()
         expect(page).to_have_url("http://fixture.local/admin/updates")
@@ -2043,8 +2055,22 @@ def exercise_batch_update_journey(browser, viewport):
         expect(page).to_have_url("http://fixture.local/admin/sources#source-second")
         expect(page.locator("#source-second")).to_have_attribute("open", "")
         toolbar = page.get_by_role("navigation", name="Administration tools")
-        expect(toolbar.locator("[data-update-nav-count]").first).to_have_text("1")
-        expect(toolbar.locator("[data-update-nav-count]").first).to_be_visible()
+        expect(toolbar.locator("[data-header-updates]")).to_contain_text("(1)")
+        expect(toolbar.locator("[data-header-updates]")).to_be_visible()
+        toolbar.locator("[data-header-updates]").click()
+        modal = page.get_by_role("dialog", name="Available updates")
+        expect(modal).to_be_visible()
+        expect(modal.get_by_role("checkbox", name="Second archive")).to_be_checked()
+        modal.get_by_role("button", name="Deselect all").click()
+        expect(modal.get_by_role("checkbox", name="Second archive")).not_to_be_checked()
+        page.keyboard.press("Escape")
+        expect(modal).to_be_hidden()
+        expect(toolbar.locator("[data-header-updates]")).to_be_focused()
+        toolbar.locator("[data-header-updates]").click()
+        expect(modal.get_by_role("checkbox", name="Second archive")).not_to_be_checked()
+        modal.get_by_role("button", name="Select all").click()
+        expect(modal.get_by_role("checkbox", name="Second archive")).to_be_checked()
+        modal.get_by_role("button", name="Close updates").click()
         toolbar.get_by_text("Sources ▾", exact=False).click()
         expect(toolbar.get_by_role("link", name="Updates")).to_have_attribute("href", "/admin/updates")
         toolbar.get_by_role("link", name="Updates").click()
