@@ -125,13 +125,12 @@ class CatalogStore:
             if normalized != record["configuration"]:
                 record["configuration"] = normalized
                 changed = True
-            default = defaults.get(record["source_id"])
-            if default is None:
-                continue
-            if "icon_png" in default and "icon_png" not in record["profile"]:
-                record["profile"]["icon_png"] = default["icon_png"]
+            artwork = source_catalog.artwork_default(record, defaults)
+            if artwork is not None and "icon_png" in artwork and "icon_png" not in record["profile"]:
+                record["profile"]["icon_png"] = artwork["icon_png"]
                 changed = True
-            changed = self._initialize_discovery(record) or changed
+            if record["source_id"] in defaults:
+                changed = self._initialize_discovery(record) or changed
         if not changed and existing_v2:
             return state
         if changed and existing_v2:
@@ -150,18 +149,21 @@ class CatalogStore:
         records = {record["source_id"]: record for record in state["sources"]}
         ids = set(records)
         changed = False
-        for entry in source_catalog.builtin_sources():
-            # Only replace an exact previously shipped icon, once per migration.
-            # Never overwrite an administrator-selected nonempty icon or restore a deleted source.
-            # An empty icon is eligible only if its hash is explicitly listed for this release.
+        defaults = {entry["source_id"]: entry for entry in source_catalog.builtin_sources()}
+        for record in records.values():
+            entry = source_catalog.artwork_default(record, defaults)
+            if entry is None:
+                continue
+            # Update only explicitly eligible shipped hashes, once per release.
+            # Matching artwork does not change the persistent source identity.
             icon_update = entry.get("icon_update", {})
-            record = records.get(entry["source_id"])
-            if record is not None and previous < icon_update.get("introduced_in", 0) <= version:
+            if previous < icon_update.get("introduced_in", 0) <= version:
                 old_icon = record["profile"].get("icon_png", "")
                 shipped_hashes = {icon_update.get("previous_sha256"), *icon_update.get("additional_previous_sha256s", ())}
                 if sha256(old_icon.encode("ascii")).hexdigest() in shipped_hashes:
                     record["profile"]["icon_png"] = entry["icon_png"]
                     changed = True
+        for entry in defaults.values():
             introduced = entry.get("introduced_in", 0)
             prerequisite = entry.get("add_when_source_present")
             if (previous < introduced <= version and entry["source_id"] not in ids
@@ -548,7 +550,11 @@ class CatalogStore:
                 if operation == "add":
                     if source_id in records:
                         raise CatalogError("source ID already exists")
-                    state["sources"].append(self._record(source_id, fields))
+                    record = self._record(source_id, fields)
+                    artwork = source_catalog.artwork_default(record)
+                    if artwork is not None and "icon_png" in artwork and "icon_png" not in record["profile"]:
+                        record["profile"]["icon_png"] = artwork["icon_png"]
+                    state["sources"].append(record)
                     state.setdefault("added_at", {})["source:" + source_id] = datetime.now(timezone.utc).isoformat()
                 else:
                     if source_id not in records:

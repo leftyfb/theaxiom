@@ -727,3 +727,59 @@ def test_wikipedia_blank_icon_repair_is_one_time_and_preserves_other_sources(tmp
         assert store.get() == upgraded
         cleared = store.mutate("edit", "wikipedia-en", {"icon_png": ""}, upgraded["revision"])
         assert store.get() == cleared
+
+
+def test_all_packaged_artwork_is_persisted_on_fresh_install(tmp_path):
+    store = catalog_store.CatalogStore(tmp_path / "sources.json")
+    snapshot = store.get()
+    defaults = source_catalog.source_defaults()
+    for record in snapshot["sources"]:
+        assert record["profile"]["icon_png"] == defaults[record["source_id"]]["icon_png"]
+    assert json.loads(store.path.read_bytes())["sources"] == snapshot["sources"]
+
+
+def test_imported_artwork_matches_publisher_not_title_or_generated_id(tmp_path):
+    store = catalog_store.CatalogStore(tmp_path / "sources.json")
+    state = store.get()
+    cases = [
+        ("other-wiki-edition", "zim", "https://lb.download.kiwix.org/zim/wikipedia/wikipedia_en_all_maxi_2026-11.zim", "wikipedia-en"),
+        ("other-repair-edition", "zim", "https://download.kiwix.org/zim/ifixit/ifixit_en_all_2026-11.zim", "ifixit"),
+        ("other-water-pdf", "pdf", source_catalog.source_defaults()["epa-water"]["setup"]["source_url"], "epa-water"),
+        ("fake-wikipedia", "zim", "https://example.org/zim/wikipedia/wikipedia_en_all_maxi_2026-11.zim", None),
+        ("wrong-variant", "zim", "https://download.kiwix.org/zim/wikipedia/wikipedia_en_all_nopic_2026-11.zim", None),
+    ]
+    for sid, kind, url, expected in cases:
+        state = store.mutate("add", sid, {"title": "Wikipedia", "format": kind, "source_url": url}, state["revision"])
+        row = next(r for r in state["sources"] if r["source_id"] == sid)
+        if expected:
+            assert row["profile"]["icon_png"] == source_catalog.source_defaults()[expected]["icon_png"]
+        else:
+            assert not row["profile"].get("icon_png")
+        assert store.get() == state
+
+
+def test_existing_generated_wikipedia_id_upgrades_without_changing_other_state(tmp_path):
+    store = catalog_store.CatalogStore(tmp_path / "sources.json")
+    store.get()
+    saved = json.loads(store.path.read_bytes())
+    saved["seed_version"] = 13
+    sid = "wikipedia-english-all-maxi-2026-08"
+    row = next(r for r in saved["sources"] if r["source_id"] == "wikipedia-en")
+    row["source_id"] = sid
+    row["profile"]["title"] = "Operator title"
+    row["profile"]["icon_png"] = ""
+    for group in saved["groups"]:
+        group["source_ids"] = [sid if member == "wikipedia-en" else member for member in group["source_ids"]]
+    store.path.write_text(json.dumps(saved))
+    upgraded = store.get()
+    row["profile"]["icon_png"] = source_catalog.WIKIPEDIA_SOURCE["icon_png"]
+    assert upgraded["sources"] == saved["sources"]
+    assert upgraded["groups"] == saved["groups"]
+    assert upgraded["revision"] == saved["revision"] + 1
+    assert store.get() == upgraded
+    assert not any(r["source_id"] == "wikipedia-en" for r in upgraded["sources"])
+    custom = source_catalog.READY_GOV_SOURCE["icon_png"]
+    edited = store.mutate("edit", sid, {"icon_png": custom}, upgraded["revision"])
+    assert store.get() == edited
+    cleared = store.mutate("edit", sid, {"icon_png": ""}, edited["revision"])
+    assert store.get() == cleared

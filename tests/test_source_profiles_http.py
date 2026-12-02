@@ -2339,3 +2339,36 @@ def test_admin_timing_and_template_reuse(app, monkeypatch):
         assert environment.get_template("admin-page.html.j2") is environment.get_template("admin-page.html.j2")
     finally:
         admin_api._admin_template_environment.cache_clear()
+
+
+def test_imported_source_artwork_real_catalog_and_rendered_pages(app, monkeypatch):
+    request, _ = app
+    sid = "wikipedia-english-all-maxi-2026-08"
+    store = admin_api.SOURCE_CATALOG
+    saved = json.loads(store.path.read_bytes())
+    saved["seed_version"] = 13
+    row = next(r for r in saved["sources"] if r["source_id"] == SID)
+    row["source_id"] = sid
+    row["profile"]["icon_png"] = ""
+    for group in saved["groups"]:
+        group["source_ids"] = [sid if member == SID else member for member in group["source_ids"]]
+    store.path.write_text(json.dumps(saved))
+    # Stub only publication acknowledgement, not the catalog or artwork.
+    original_status = admin_api.zim_catalog.status_for_catalog
+    def statuses(records):
+        status = original_status(records)
+        def resolve(record):
+            result = status(record)
+            if record["source_id"] == sid:
+                return dict(result, published=True, entry_path="/read/zim/" + sid)
+            return result
+        return resolve
+    monkeypatch.setattr(admin_api.zim_catalog, "status_for_catalog", statuses)
+    expected = "data:image/png;base64," + PIN["icon_png"]
+    public = request("/?group_by=none")
+    assert expected in public
+    admin = card(request("/admin/sources"), sid)
+    assert admin is not None and expected in admin
+    persisted = source(request("/api/sources"), sid)
+    assert persisted["profile"]["icon_png"] == PIN["icon_png"]
+    assert next(r for r in json.loads(store.path.read_bytes())["sources"] if r["source_id"] == sid)["profile"]["icon_png"] == PIN["icon_png"]

@@ -2,6 +2,8 @@
 from copy import deepcopy
 from importlib.resources import files
 import json
+import re
+from urllib.parse import urlsplit
 
 _CATALOG = json.loads(files(__package__).joinpath("config.json").read_text(encoding="utf-8"))
 SEED_CATALOG_VERSION = _CATALOG["version"]
@@ -43,3 +45,62 @@ def source_artwork_notices(cards):
     icons = {card.get("icon_png") for card in cards if card.get("tile_kind") != "group"}
     return [notice for sid, notice in _CATALOG["artwork_notices"].items()
             if _BY_ID[sid]["icon_png"] in icons]
+
+
+def _artwork_identity(config):
+    """Match configured publisher endpoints, not display titles or generated IDs.
+
+    This is artwork selection only, not evidence of acquisition or publication.
+    Never fetch the endpoint or infer trust in an archive from this match.
+    """
+    from . import kiwix_opds, versioned_archive_catalog
+
+    kind = config.get("format")
+    url = config.get("source_url")
+    if not isinstance(url, str) or not url or not kind:
+        return None
+    try:
+        parsed = urlsplit(url)
+        if (parsed.scheme != "https" or not parsed.hostname or parsed.username
+                or parsed.password or parsed.port not in (None, 443)
+                or parsed.query or parsed.fragment):
+            return None
+        if kind == "zim" and parsed.hostname in kiwix_opds.DOWNLOAD_HOSTS:
+            match = re.fullmatch(r"(/zim/[a-zA-Z0-9._/-]+/)([a-zA-Z0-9._-]+)_20[0-9]{2}-(?:0[1-9]|1[0-2])\.zim", parsed.path)
+            if match and ".." not in parsed.path:
+                return ("kiwix", *match.groups())
+        if kind == "zim":
+            archive = versioned_archive_catalog.internet_archive_identity(url)
+            if archive:
+                return ("archive", archive["endpoint"], archive["family"])
+        if kind == "pmtiles" and versioned_archive_catalog.protomaps_identity(url):
+            return ("protomaps",)
+        return ("url", kind, parsed.hostname, parsed.path)
+    except ValueError:
+        return None
+
+
+def artwork_default(record, defaults=None):
+    """Find an unambiguous bundled artwork source for a persistent record."""
+    defaults = _BY_ID if defaults is None else defaults
+    sid = record["source_id"]
+    if sid in defaults:
+        return defaults[sid]
+    config = record["configuration"]
+    identity = _artwork_identity(config)
+    matches = []
+    for entry in defaults.values():
+        setup = entry.get("setup", {})
+        kind = setup.get("format", entry["kind"])
+        if kind != config.get("format") or not entry.get("icon_png"):
+            continue
+        # Explicit, owner-confirmed historical IDs are catalog data, not
+        # special cases in the lifecycle or rendering code.
+        alias = sid in entry.get("artwork_aliases", ())
+        candidate = _artwork_identity({
+            "format": kind,
+            "source_url": setup.get("source_url", entry.get("source_url")),
+        })
+        if alias or (identity is not None and candidate == identity):
+            matches.append(entry)
+    return matches[0] if len(matches) == 1 else None
