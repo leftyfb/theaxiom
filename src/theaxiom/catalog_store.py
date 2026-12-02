@@ -152,13 +152,14 @@ class CatalogStore:
         changed = False
         for entry in source_catalog.builtin_sources():
             # Only replace an exact previously shipped icon, once per migration.
-            # Never overwrite an administrator-selected icon or restore a deleted source.
+            # Never overwrite an administrator-selected nonempty icon or restore a deleted source.
+            # An empty icon is eligible only if its hash is explicitly listed for this release.
             icon_update = entry.get("icon_update", {})
             record = records.get(entry["source_id"])
             if record is not None and previous < icon_update.get("introduced_in", 0) <= version:
                 old_icon = record["profile"].get("icon_png", "")
                 shipped_hashes = {icon_update.get("previous_sha256"), *icon_update.get("additional_previous_sha256s", ())}
-                if old_icon and sha256(old_icon.encode("ascii")).hexdigest() in shipped_hashes:
+                if sha256(old_icon.encode("ascii")).hexdigest() in shipped_hashes:
                     record["profile"]["icon_png"] = entry["icon_png"]
                     changed = True
             introduced = entry.get("introduced_in", 0)
