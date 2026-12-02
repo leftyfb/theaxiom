@@ -122,6 +122,54 @@ def check_kiwix_article_navigation(page, base):
         page.unroute("**/zim/**", serve)
 
 
+def exercise_public_filters(browser, base, viewport):
+    page = browser.new_page(viewport=viewport, has_touch=viewport["width"] < 768)
+    try:
+        # Real handler, including valid deep links to unavailable groups.
+        url = base + "/?category=missing&tag=missing"
+        page.goto(url)
+        toggle = page.locator("#library-filters summary")
+        form = page.locator("#library-filters form")
+        expect(toggle).to_be_visible()
+        expect(toggle).to_have_accessible_name("Filter library (2 active)")
+        expect(form).to_be_hidden()
+        toggle.focus()
+        page.keyboard.press("Enter")
+        expect(form).to_be_visible()
+        expect(form.locator('[name="category"]')).to_have_value("missing")
+        expect(form.locator('[name="tag"]')).to_have_value("missing")
+        assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 2")
+        form.locator('[name="category"]').focus()
+        page.keyboard.press("Escape")
+        expect(form).to_be_hidden()
+        expect(toggle).to_be_focused()
+        toggle.click()
+        page.locator('summary[aria-label="Search library"]').click()
+        expect(form).to_be_hidden()
+        expect(page.locator("#library-search")).to_be_visible()
+        toggle.click()
+        expect(page.locator("#library-search")).to_be_hidden()
+        expect(form).to_be_visible()
+        page.get_by_role("heading", name="Utilities").click()
+        expect(form).to_be_hidden()
+        toggle.click()
+        form.get_by_role("link", name="Clear filters").click()
+        expect(page).to_have_url(base + "/")
+        page.go_back()
+        expect(page).to_have_url(url)
+        expect(form).to_be_hidden()
+        page.reload()
+        expect(toggle).to_have_accessible_name("Filter library (2 active)")
+        toggle.click()
+        expect(form.locator('[name="category"]')).to_have_value("missing")
+        form.locator('[name="tag"]').select_option("")
+        form.get_by_role("button", name="Apply filters").click()
+        expect(page.locator("#library-filters summary")).to_have_accessible_name("Filter library (1 active)")
+        expect(form).to_be_hidden()
+    finally:
+        page.close()
+
+
 def exercise(browser, base, name, viewport, artifacts):
     context = browser.new_context(viewport=viewport, accept_downloads=True)
     page = context.new_page()
@@ -2096,6 +2144,8 @@ def main():
                                     ("mobile", {"width": 390, "height": 844}),
                                     ("narrow", {"width": 320, "height": 640}),
                                 ):
+                                    timed_case("public-filters", name, exercise_public_filters, browser,
+                                               f"http://{host}:{port}", viewport)
                                     if name == "desktop":
                                         timed_case("desktop-journey", name, exercise, browser,
                                                    f"http://{host}:{port}", name, viewport, artifacts)
