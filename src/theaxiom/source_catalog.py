@@ -30,3 +30,9 @@ CONFIGURED_PDFS = {sid: entry["setup"] for sid, entry in _BY_ID.items()
 
 def source_defaults():
     return deepcopy(_BY_ID)
+
+
+def default_group_artwork(kind, group_id):
+    """Return packaged artwork for a starter group or its kind."""
+    artwork = _CATALOG["group_artwork"].get(kind, {})
+    return artwork.get(group_id) or artwork.get("fallback", "")

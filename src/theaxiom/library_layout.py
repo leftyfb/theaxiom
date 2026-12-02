@@ -1,6 +1,8 @@
 """Resolve homepage tiles from the catalog and *published* library records."""
 from datetime import datetime, timezone
 
+from .source_catalog import default_group_artwork
+
 
 GROUP_QUERY = {"categories": "category", "collections": "collection", "tags": "tag"}
 _MIN_DATE = datetime.min.replace(tzinfo=timezone.utc)
@@ -44,7 +46,8 @@ def tiles(catalog, sources, groups):
             entries.append(dict(tile_kind="group", tile_key="group:" + gid,
                                 date_key=mode + ":" + gid, insertion=group_insertion.get(gid, 0),
                                 name=group["name"], entry_path="/?" + GROUP_QUERY[mode] + "=" + gid,
-                                category=GROUP_QUERY[mode].capitalize(), source_count=len(members)))
+                                category=GROUP_QUERY[mode].capitalize(), source_count=len(members),
+                                icon_png=group.get("icon_png") or default_group_artwork(mode, gid)))
     def alphabetical(entry):
         return entry["name"].casefold(), entry["tile_key"]
     if sort == "alphabetical":

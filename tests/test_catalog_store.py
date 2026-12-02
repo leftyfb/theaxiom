@@ -20,6 +20,23 @@ class CatalogStoreTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_group_artwork_round_trip_and_reset(self):
+        catalog = self.store.get()
+        group = next(group for group in catalog["groups"] if group["kind"] == "collections")
+        icon = source_catalog.WIKIPEDIA_SOURCE["icon_png"]
+        scope = group["kind"], group["group_id"]
+        with self.assertRaises(catalog_store.CatalogError):
+            self.store.mutate_group("set-icon", *scope, catalog["revision"], icon_png="invalid")
+        saved = self.store.mutate_group("set-icon", *scope, catalog["revision"], icon_png=icon)
+        with self.assertRaises(catalog_store.RevisionConflict):
+            self.store.mutate_group("set-icon", *scope, catalog["revision"], icon_png="")
+        loaded = catalog_store.CatalogStore(self.path).get()
+        row = next(row for row in loaded["groups"] if (row["kind"], row["group_id"]) == scope)
+        self.assertEqual(row["icon_png"], icon)
+        self.assertEqual(row["source_ids"], group["source_ids"])
+        reset = self.store.mutate_group("set-icon", *scope, saved["revision"], icon_png="")
+        self.assertIn(group, reset["groups"])
+
     def test_seeds_once_and_preserves_empty_catalog(self):
         initial = current = self.store.get()
         self.assertEqual(initial["revision"], 0)

@@ -34,8 +34,9 @@ V1_FIELDS = PROFILE_FIELDS | CANDIDATE_FIELDS
 EDITABLE = PROFILE_FIELDS | CONFIG_FIELDS
 HEADER_FIELDS = {"schema_version", "revision", "updated_at"}
 ID_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
-MAX_ICON_FIELD = 4096
-MAX_CATALOG_BYTES = 256 * 1024 + 2 * 100 * MAX_ICON_FIELD
+MAX_ICON_FIELD = 12 * 1024
+MAX_ICON_DIMENSION = 96
+MAX_CATALOG_BYTES = 4 * 1024 * 1024
 MAX_ENTRIES = 100
 MAX_FIELD = 512
 GROUP_KINDS = frozenset({'categories', 'collections', 'tags'})
@@ -156,7 +157,8 @@ class CatalogStore:
             record = records.get(entry["source_id"])
             if record is not None and previous < icon_update.get("introduced_in", 0) <= version:
                 old_icon = record["profile"].get("icon_png", "")
-                if old_icon and sha256(old_icon.encode("ascii")).hexdigest() == icon_update.get("previous_sha256"):
+                shipped_hashes = {icon_update.get("previous_sha256"), *icon_update.get("additional_previous_sha256s", ())}
+                if old_icon and sha256(old_icon.encode("ascii")).hexdigest() in shipped_hashes:
                     record["profile"]["icon_png"] = entry["icon_png"]
                     changed = True
             introduced = entry.get("introduced_in", 0)
@@ -409,7 +411,7 @@ class CatalogStore:
                     raise ValueError
                 if not image.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"):
                     raise ValueError
-                if any(not 1 <= int.from_bytes(image[offset:offset + 4], "big") <= 24
+                if any(not 1 <= int.from_bytes(image[offset:offset + 4], "big") <= MAX_ICON_DIMENSION
                        for offset in (16, 20)):
                     raise ValueError
                 if not image.endswith(b"\x00\x00\x00\x00IEND\xaeB\x60\x82"):
@@ -618,12 +620,15 @@ class CatalogStore:
             raise CatalogError("invalid groups or group limit exceeded")
         keys, names = set(), set()
         for group in groups:
-            if not isinstance(group, dict) or group.keys() != {"kind", "group_id", "name", "source_ids"}:
+            required = {"kind", "group_id", "name", "source_ids"}
+            if not isinstance(group, dict) or not required <= group.keys() or group.keys() - (required | {"icon_png"}):
                 raise CatalogError("invalid group")
             kind, gid, name, members = (group[k] for k in ("kind", "group_id", "name", "source_ids"))
             if not isinstance(kind, str) or kind not in GROUP_KINDS:
                 raise CatalogError("invalid group kind")
             self._validate_id(gid)
+            if "icon_png" in group:
+                self._validate_field("icon_png", group["icon_png"])
             self._validate_field("title", name)
             if len(name) > MAX_GROUP_NAME or name != name.strip():
                 raise CatalogError("invalid group name")
@@ -638,7 +643,7 @@ class CatalogStore:
             if len(set(members)) != len(members) or not set(members) <= source_ids:
                 raise CatalogError("duplicate or unknown source membership")
 
-    def mutate_group(self, operation, kind, group_id, revision, *, name=None, source_ids=None, group_ids=None):
+    def mutate_group(self, operation, kind, group_id, revision, *, name=None, source_ids=None, group_ids=None, icon_png=None):
         if not isinstance(kind, str) or kind not in GROUP_KINDS:
             raise CatalogError("invalid group kind")
         self._validate_id(group_id)
@@ -654,8 +659,12 @@ class CatalogStore:
                 raise CatalogError("invalid bulk grouping IDs")
         elif group_ids is not None:
             raise CatalogError("unexpected grouping IDs")
-        if operation not in ("bulk-add", "bulk-remove", "bulk-replace", "create", "create-and-assign", "rename", "delete", "add-members", "remove-members", "reorder-members", "initialize-categories", "merge-defaults"):
+        if operation not in ("bulk-add", "bulk-remove", "bulk-replace", "create", "create-and-assign", "rename", "set-icon", "delete", "add-members", "remove-members", "reorder-members", "initialize-categories", "merge-defaults"):
             raise CatalogError("unknown group operation")
+        if operation == "set-icon":
+            self._validate_field("icon_png", icon_png)
+        elif icon_png is not None:
+            raise CatalogError("unexpected grouping icon")
         if operation in ("create", "create-and-assign", "rename"):
             self._validate_field("title", name)
             if len(name) > MAX_GROUP_NAME or name != name.strip() or (operation != "create-and-assign" and source_ids is not None):
@@ -714,6 +723,11 @@ class CatalogStore:
                         raise CatalogError("group not found")
                     if operation == "rename":
                         group["name"] = name
+                    elif operation == "set-icon":
+                        if icon_png:
+                            group["icon_png"] = icon_png
+                        else:
+                            group.pop("icon_png", None)
                     elif operation == "delete":
                         groups.remove(group)
                         self._prune_homepage(state, kind, group_id)
