@@ -703,3 +703,27 @@ def test_internet_archive_starter_is_bounded_opt_in_and_preserves_custom_configu
     assert store.get() == custom
     removed = store.mutate("remove", sid, {}, custom["revision"])
     assert store.get() == removed
+
+
+
+def test_wikipedia_blank_icon_repair_is_one_time_and_preserves_other_sources(tmp_path):
+    for index, choice in enumerate(("", source_catalog.READY_GOV_SOURCE["icon_png"])):
+        store = catalog_store.CatalogStore(tmp_path / str(index) / "sources.json")
+        store.get()
+        saved = json.loads(store.path.read_bytes())
+        saved["seed_version"] = 12
+        row = next(r for r in saved["sources"] if r["source_id"] == "wikipedia-en")
+        row["profile"]["title"] = "My encyclopedia"
+        row["profile"]["icon_png"] = choice
+        other = next(r for r in saved["sources"] if r["source_id"] == "fema-ready")
+        other["profile"]["icon_png"] = ""
+        store.path.write_text(json.dumps(saved))
+        upgraded = store.get()
+        if not choice:
+            row["profile"]["icon_png"] = source_catalog.WIKIPEDIA_SOURCE["icon_png"]
+        assert upgraded["sources"] == saved["sources"]
+        assert upgraded["groups"] == saved["groups"]
+        assert upgraded["revision"] == saved["revision"] + 1
+        assert store.get() == upgraded
+        cleared = store.mutate("edit", "wikipedia-en", {"icon_png": ""}, upgraded["revision"])
+        assert store.get() == cleared
