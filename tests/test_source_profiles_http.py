@@ -2365,7 +2365,9 @@ def test_imported_source_artwork_real_catalog_and_rendered_pages(app, monkeypatc
         return resolve
     monkeypatch.setattr(admin_api.zim_catalog, "status_for_catalog", statuses)
     expected = "data:image/png;base64," + PIN["icon_png"]
-    public = request("/?group_by=none")
+    category = next(g["group_id"] for g in saved["groups"] if g["kind"] == "categories" and sid in g["source_ids"])
+    public = request("/?category=" + category)
+    assert 'href="/read/zim/' + sid + '"' in public
     assert expected in public
     admin = card(request("/admin/sources"), sid)
     assert admin is not None and expected in admin
