@@ -1430,7 +1430,8 @@
             <progress data-field="replacement-summary-progress" max="100" aria-label="Replacement update progress"{% if not (native_active and source.installed_verified) %} hidden{% endif %}{% if native_measured %} value="{{ 100 * native_done / native_total }}"{% endif %}></progress>
             {% if pub %}<span class="compact-publication" data-field="publication-summary">{{ "Published" if pub.published else (pub.publication_reason or "Reader unavailable") if pub.enabled and pub.ready_for_publication else "Reader unavailable" if pub.enabled else "" }}</span>{% endif %}
           </div>
-          <span class="badge enabled" data-field="update-status" role="status"{% if (source.automatic_update|default({})).policy == "disabled" or not source.update_check or source.update_check.state != "update_available" and not source.update_check.candidate_token %} hidden{% endif %}>Update available</span>
+          {% set update_row = header_state.rows|selectattr('source_id', 'equalto', source.source_id)|first|default({}) %}
+          <span class="badge enabled" data-field="update-status" role="status"{% if not update_row %} hidden{% endif %}>{{ update_row.label|default('') }}</span>
           <span class="badge{% if source.installed_verified %} enabled{% endif %}" data-field="status" role="status">{% if not source.adapter %}Not yet supported{% elif source.installed_verified %}{{ source.artifact.bytes | filesizeformat if source.artifact and source.artifact.bytes is number and source.artifact.bytes > 0 else 'Installed · size unavailable' }}{% elif source.adapter in ('pdf','epub') %}{{ 'Not installed or invalid' if source.artifact else 'Not downloaded' }}{% elif source.acquisition and not catalog.acquisition_stale %}{{ {'downloading':'Downloading','verifying':'Verifying','publishing':'Installing','failed':'Failed','retrying':'Retrying','interrupted':'Interrupted','not_started':'Not downloaded','unavailable':'Service unavailable'}.get(source.acquisition.state,'Waiting for status') }}{% elif catalog.acquisition_stale %}Status unavailable{% elif not source.artifact and not source.mutation_blocked %}Not downloaded{% else %}Waiting for status…{% endif %}</span>
           <span class="badge" data-batch-status role="status" hidden></span>
           <progress class="summary-progress" data-field="summary-progress" max="100" value="0" aria-label="Active download progress" hidden></progress>
@@ -3429,8 +3430,7 @@
           });
           const result = await response.json().catch(() => ({}));
           if (!response.ok) throw new Error(result.error || 'Update check failed');
-          const badge = card.querySelector('[data-field="update-status"]');
-          if (badge) badge.hidden = card.dataset.updatePolicy === 'disabled' || (result.state !== 'update_available' && !result.candidate_token);
+          window.axiomRefreshUpdateStatus?.();
           feedback.textContent = {
             update_available: 'Update available',
             up_to_date: 'Up to date',
@@ -4197,7 +4197,6 @@
               const last = acquired?.last_successful_acquisition;
               card.querySelector('[data-field="last-acquisition"]').textContent = last ? timestamp(last) : '—';
             }
-            const updateBadge = card.querySelector('[data-field="update-status"]');
             const updateDetails = card.querySelector('[data-field="update-details"]');
             const update = source?.update_check;
             const evidence = card.querySelector('[data-field="discovery-evidence"]');
@@ -4248,7 +4247,6 @@
             }
             const hasUpdate = update?.state === "update_available" || !!update?.candidate_token;
             if (source) card.dataset.updatePolicy = source.automatic_update?.policy || "";
-            if (updateBadge) updateBadge.hidden = !hasUpdate || card.dataset.updatePolicy === "disabled";
             if (updateDetails) {
               updateDetails.hidden = !hasUpdate;
               const incoming = update?.candidate_bytes;
@@ -5119,6 +5117,16 @@
       button.querySelector('[data-header-update-count]').textContent=badge;
       button.querySelector('[data-header-update-detail]').textContent=suffix;
     }
+    // One authoritative snapshot updates both the header and every source badge.
+    // The separate source-catalog poll owns transfer details, not these badges.
+    const bySource=new Map(data.rows.map(row=>[row.source_id,row]));
+    for(const card of document.querySelectorAll('.source-card')){
+      const badge=card.querySelector('[data-field="update-status"]');
+      if(!badge)continue;
+      const label=bySource.get(card.dataset.sourceId)?.label||'';
+      if(badge.textContent!==label)badge.textContent=label;
+      badge.hidden=!label;
+    }
     if(!dialog.open)return;
     const keys=new Set(eligible().map(key));
     for(const k of choices.keys())if(!keys.has(k))choices.delete(k);
@@ -5136,8 +5144,7 @@
         }
         label.append(row.title);li.append(label);
         const detail=document.createElement('p');
-        const labels={available:'Update available',verified:'Verified / staged',failed:'Failed',interrupted:'Interrupted',queued:'Queued',running:'Running'};
-        detail.textContent=(row.installed_edition||'Installed edition unknown')+(row.candidate_edition?' → '+row.candidate_edition:'')+' · '+(labels[row.state]||row.state);
+        detail.textContent=(row.installed_edition||'Installed edition unknown')+(row.candidate_edition?' → '+row.candidate_edition:'')+' · '+row.label;
         li.append(detail);
         const transfer=transferStatus(row.transfer,true);
         if(transfer){
@@ -5188,6 +5195,7 @@
   dialog.querySelector('[data-update-select-none]').addEventListener('click',()=>selectAll(false));
   download.addEventListener('click',()=>run('download-update'));publish.addEventListener('click',()=>run('publish-update'));
   document.addEventListener('visibilitychange',()=>{clearTimeout(timer);if(!document.hidden)refresh()});
+  window.axiomRefreshUpdateStatus=refresh;
   refresh();
 })();
 </script>

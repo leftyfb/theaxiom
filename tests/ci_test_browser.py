@@ -1892,11 +1892,13 @@ def exercise_batch_update_journey(browser, viewport):
                 update, replacement = source["update_check"], source["replacement"] or {}
                 operation = ("publish-update" if replacement.get("state") == "verified" else
                              "download-update" if not replacement and update.get("state") == "update_available" else None)
-                if operation or replacement.get("state") in ("downloading", "verifying", "failed"):
+                if operation or replacement.get("state") in ("downloading", "verifying", "publishing", "failed"):
                     rows.append({"source_id": source["source_id"], "title": source["profile"]["title"],
                                  "operation": operation, "digest": digest, "state": replacement.get("state", "available"),
                                  "installed_edition": "2026-10", "candidate_edition": "2026-11",
                                  "transfer": replacement, "error": replacement.get("error")})
+            for row in rows:
+                row["label"] = admin_api._update_status_label(row["state"])
             header = admin_api._update_header_summary(rows)
             route.fulfill(json={"revision": 1, "available_updates": header["ready"], "rows": rows, "header": header})
         elif path == "update-batch":
@@ -2073,23 +2075,32 @@ def exercise_batch_update_journey(browser, viewport):
         expect(modal.get_by_role("checkbox", name="Second archive")).to_be_checked()
         modal.get_by_role("button", name="Close updates").click()
         indicator = toolbar.locator("[data-header-updates]")
-        expect(indicator).to_have_accessible_name("Updates available (1)")
+        badge = page.locator('#source-second [data-field="update-status"]')
+        def matching_status(label, detail=""):
+            expect(indicator).to_have_accessible_name(label + " (1)" + detail, timeout=12000)
+            expect(indicator.locator("[data-header-update-label]")).to_have_text(label)
+            expect(badge).to_have_text(label)
+            expect(badge).to_be_visible()
+        matching_status("Update available")
         sources[1]["replacement"] = {"state": "downloading", "downloaded_bytes": 512, "expected_bytes": 2048}
-        expect(indicator).to_have_accessible_name("Downloading (1)", timeout=12000)
-        expect(indicator.locator("[data-header-update-label]")).to_have_text("Downloading")
+        matching_status("Downloading update")
         sources[0]["replacement"] = None
         sources[0]["update_check"] = candidate()
-        expect(indicator).to_have_accessible_name("Downloading (1) · 1 ready", timeout=12000)
+        matching_status("Downloading update", " · 1 ready")
+        expect(page.locator('#source-first [data-field="update-status"]')).to_have_text("Update available")
         sources[1]["replacement"]["state"] = "verifying"
-        expect(indicator).to_have_accessible_name("Verifying (1) · 1 ready", timeout=12000)
+        matching_status("Verifying update", " · 1 ready")
         sources[0]["update_check"] = {"state": "up_to_date"}
         sources[1]["replacement"] = {"state": "verified", "sha256": digest, "expected_bytes": 2048}
-        expect(indicator).to_have_accessible_name("Ready to publish (1)", timeout=12000)
+        matching_status("Update ready")
+        sources[1]["replacement"] = {"state": "publishing"}
+        matching_status("Publishing update")
         sources[1]["replacement"] = {"state": "failed", "error": "fixture failure"}
-        expect(indicator).to_have_accessible_name("Updates need review (1)", timeout=12000)
+        matching_status("Update needs review")
         sources[1]["replacement"] = {"state": "activated"}
         sources[1]["update_check"] = {"state": "up_to_date"}
         expect(indicator).to_be_hidden(timeout=12000)
+        expect(badge).to_be_hidden()
         toolbar.get_by_text("Sources ▾", exact=False).click()
         expect(toolbar.get_by_role("link", name="Updates")).to_have_attribute("href", "/admin/updates")
         toolbar.get_by_role("link", name="Updates").click()

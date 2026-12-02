@@ -320,10 +320,17 @@ def _update_stage(source):
 
 
 UPDATE_ACTIVE_LABELS = {
-    "queued": "Updates queued", "running": "Updating", "downloading": "Downloading",
-    "retrying": "Retrying updates", "verifying": "Verifying", "publishing": "Publishing",
-    "activating": "Publishing", "cancelling": "Cancelling updates", "pausing": "Pausing updates",
+    "queued": "Update queued", "running": "Updating…", "downloading": "Downloading update",
+    "retrying": "Retrying update", "verifying": "Verifying update", "publishing": "Publishing update",
+    "activating": "Publishing update", "cancelling": "Cancelling update", "pausing": "Pausing update",
 }
+
+
+def _update_status_label(state):
+    """Shared per-source wording for the card, header, and update dialog."""
+    return UPDATE_ACTIVE_LABELS.get(state, {
+        "available": "Update available", "verified": "Update ready",
+    }.get(state, "Update needs review"))
 
 
 def _update_header_summary(rows):
@@ -334,15 +341,16 @@ def _update_header_summary(rows):
     ready = downloads + publications
     attention = len(rows) - len(active) - ready
     if active:
-        labels = {UPDATE_ACTIVE_LABELS[row["state"]] for row in active}
-        label, count = (next(iter(labels)) if len(labels) == 1 else "Updating"), len(active)
+        labels = {_update_status_label(row["state"]) for row in active}
+        label, count = (next(iter(labels)) if len(labels) == 1 else "Updating…"), len(active)
         extra = ([f"{ready} ready"] if ready else []) + ([f"{attention} need review"] if attention else [])
     elif ready:
-        label = "Updates ready" if downloads and publications else "Updates available" if downloads else "Ready to publish"
+        label = ("Updates ready" if downloads and publications else
+                 _update_status_label("available" if downloads else "verified"))
         count = ready
         extra = [f"{attention} need review"] if attention else []
     elif attention:
-        label, count, extra = "Updates need review", attention, []
+        label, count, extra = _update_status_label("failed"), attention, []
     else:
         label, count, extra = "", 0, []
     return {"label": label, "count": count, "detail": " · ".join(extra),
@@ -423,6 +431,7 @@ def _header_update_status(catalog):
             "candidate_edition": (check.get("candidate_edition") or config.get("edition")) if stage == "publish"
                                  else check.get("candidate_edition"),
             "operation": operation, "digest": digest if operation else None, "state": state,
+            "label": _update_status_label(state),
             "transfer": {key: replacement[key] for key in (
                 "state", "downloaded_bytes", "expected_bytes", "checksum_bytes", "checksum_pass",
                 "checksum_passes", "index_rows", "index_elapsed_seconds", "speed_bytes_per_second",

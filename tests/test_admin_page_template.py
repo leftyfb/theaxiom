@@ -1,7 +1,7 @@
 from html.parser import HTMLParser
 from pathlib import Path
 from jinja2 import Environment, FileSystemLoader
-from theaxiom.admin_api import ACTION_LABELS, select_lifecycle, _update_header_summary
+from theaxiom.admin_api import ACTION_LABELS, select_lifecycle, _update_header_summary, _update_status_label
 from theaxiom.source_catalog import WIKIPEDIA_SOURCE
 from theaxiom.catalog_store import EDITABLE
 from theaxiom import zim_catalog
@@ -92,14 +92,16 @@ def test_update_header_summary_distinguishes_active_and_ready():
     def row(state, operation=None):
         return {"state": state, "operation": operation}
     assert _update_header_summary([])["count"] == 0
-    for state, label in (("downloading", "Downloading"), ("verifying", "Verifying"),
-                         ("publishing", "Publishing"), ("queued", "Updates queued")):
+    for state, label in (("downloading", "Downloading update"), ("verifying", "Verifying update"),
+                         ("publishing", "Publishing update"), ("queued", "Update queued")):
+        assert _update_status_label(state) == label
         summary = _update_header_summary([row(state), row("available", "download-update")])
         assert summary == {"label": label, "count": 1, "detail": "1 ready",
                            "active": 1, "ready": 1, "attention": 0}
-    assert _update_header_summary([row("downloading"), row("verifying")])["label"] == "Updating"
-    assert _update_header_summary([row("verified", "publish-update")])["label"] == "Ready to publish"
-    assert _update_header_summary([row("failed")])["label"] == "Updates need review"
+    assert _update_header_summary([row("downloading"), row("verifying")])["label"] == "Updating…"
+    for state, operation in (("available", "download-update"), ("verified", "publish-update"), ("failed", None)):
+        assert _update_header_summary([row(state, operation)])["label"] == _update_status_label(state)
+    assert _update_status_label("verified") == "Update ready"
 
 
 def test_candidate_card_has_no_acquisition_buttons():

@@ -168,7 +168,7 @@ def test_planned_source_keeps_unsupported_label_during_polling():
     assert state["status"]["textContent"] == "Not yet supported"
 
 
-def test_update_available_badge_only_when_cached_evidence_confirms_it():
+def test_update_review_controls_only_when_cached_evidence_confirms_it():
     confirmed = job("completed")
     confirmed["sources"][0]["installed_verified"] = True
     confirmed["sources"][0]["artifact"] = {"bytes": 1048576}
@@ -183,21 +183,18 @@ def test_update_available_badge_only_when_cached_evidence_confirms_it():
         "state": "unable_to_determine",
     }
     states = run_ui([confirmed, unconfirmed, job("completed")])["states"]
-    assert states[0]["update-status"]["hidden"] is False
     assert states[0]["[data-review-zim-update]"]["hidden"] is False
     assert states[0]["[data-review-zim-update]"]["dataset"]["updateBytes"] == "123456"
     assert not states[0]["update-details"]["hidden"]
     assert "2026-11" in states[0]["update-details"]["textContent"]
     assert "Estimated transfer and staging: 123.46 kB" in states[0]["update-details"]["textContent"]
     assert "Installed and candidate archives together: 1.17 MB" in states[0]["update-details"]["textContent"]
-    assert states[1]["update-status"]["hidden"] is True
     assert states[1]["[data-review-zim-update]"]["hidden"] is True
     assert states[1]["update-details"]["hidden"] is True
     assert states[1]["update-details"]["textContent"] == ""
-    assert states[2]["update-status"]["hidden"] is True
 
 
-def test_document_origin_status_is_informational_not_an_update_badge():
+def test_document_origin_status_is_informational_not_an_update_review():
     changed = job("completed")
     changed["sources"][0].update(
         adapter="pdf", update_check={"state": "representation_changed"})
@@ -209,7 +206,7 @@ def test_document_origin_status_is_informational_not_an_update_badge():
         adapter="pdf", update_check={"state": "unable_to_determine", "evidence": "No saved ETag"})
     states = run_ui([changed, unchanged, inconclusive])["states"]
     assert states[0]["discovery-evidence"]["textContent"] == "Publisher file changed · newer edition unverified"
-    assert states[0]["update-status"]["hidden"] is True
+    assert states[0]["[data-review-zim-update]"]["hidden"] is True
     assert states[1]["discovery-evidence"]["textContent"] == "No change detected"
     assert states[2]["discovery-evidence"]["textContent"] == "Couldn’t compare with the installed file"
     assert states[2]["update-evidence"]["textContent"] == "No saved ETag"

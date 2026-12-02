@@ -1499,6 +1499,7 @@ def test_batch_updates_keep_old_archives_and_isolate_download_and_activation_fai
     assert 'role="status">Updates are available</strong>' in page
     assert 'id="review-updates-link"' not in page
     assert page.count('data-header-update-count>(4)</span>') == 2
+    assert page.count('data-field="update-status" role="status">Update available</span>') == 4
     assert 'id="update-review"' in request("/admin/updates")
     for route in ("/admin/settings", "/admin/activity", "/admin/appearance", "/admin/updates"):
         assert request(route).count('data-header-update-count>(4)</span>') == 2
@@ -1539,9 +1540,11 @@ def test_batch_updates_keep_old_archives_and_isolate_download_and_activation_fai
     status = request("/api/update-status")
     assert status["available_updates"] == 0
     assert {row["state"] for row in status["rows"]} == {"queued"}
-    assert status["header"] == {"label": "Updates queued", "count": 4, "detail": "",
+    assert status["header"] == {"label": "Update queued", "count": 4, "detail": "",
                                 "active": 4, "ready": 0, "attention": 0}
-    assert request("/admin/settings").count('aria-label="Updates queued (4)"') == 2
+    assert {row["label"] for row in status["rows"]} == {"Update queued"}
+    assert request("/admin/settings").count('aria-label="Update queued (4)"') == 2
+    assert request("/admin/sources").count('data-field="update-status" role="status">Update queued</span>') == 4
     shutdown = threading.Event()
     for sid in updates:
         assert queue.run_next(admin_api._execute_batch_job, shutdown)
@@ -1552,7 +1555,9 @@ def test_batch_updates_keep_old_archives_and_isolate_download_and_activation_fai
 
     status = request("/api/update-status")
     assert status["available_updates"] == 3
-    assert status["header"]["label"] == "Ready to publish"
+    assert status["header"]["label"] == "Update ready"
+    assert {row["label"] for row in status["rows"]} == {"Update ready", "Update needs review"}
+    assert request("/admin/sources").count('data-field="update-status" role="status">Update ready</span>') == 3
     assert status["header"]["detail"] == "1 need review"
     assert {row["source_id"]: row["operation"] for row in status["rows"]} == {
         "bad-download": None, "bad-reader": "publish-update",
