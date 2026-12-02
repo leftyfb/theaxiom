@@ -322,11 +322,22 @@ def exercise(browser, base, viewport_name, viewport, artifact_dir):
         next_page.click()
         expect(page.locator("#page")).to_have_value("2")
         # Verify all pages prepare for printing without opening an OS dialog.
-        page.evaluate("window.__printInvoked = 0; window.print = () => { window.__printInvoked += 1; }")
-        page.get_by_role("button", name="Print").click()
-        # Playwright wait_for_function uses eval, which our strict CSP blocks.
-        # The print handler is synchronous; evaluate directly without eval polling.
+        page.evaluate("""() => {
+            window.__printInvoked = 0;
+            window.__printedPages = 0;
+            window.print = () => {
+                window.__printInvoked += 1;
+                window.__printedPages = document.querySelectorAll('#print-pages canvas').length;
+            };
+        }""")
+        print_button = page.get_by_role("button", name="Print")
+        print_button.click()
+        # Print preparation awaits PDF.js rendering of each page. The control
+        # is re-enabled only after preparation, invocation and cleanup finish.
+        expect(print_button).to_be_enabled(timeout=20000)
+        expect(page.locator("#message")).to_be_empty()
         assert page.evaluate("window.__printInvoked") == 1, "Print control did not invoke window.print"
+        assert page.evaluate("window.__printedPages") == 2, "Print preparation omitted fixture pages"
         with page.expect_download() as download:
             page.get_by_role("link", name="Download PDF").click()
         assert download.value.suggested_filename.endswith(".pdf")
