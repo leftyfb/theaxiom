@@ -10,6 +10,7 @@ See [NOTICE](../NOTICE) for the upstream licenses and artwork attribution.
 | Source | Bundled artwork |
 | --- | --- |
 | Wikipedia | [Wikimedia Foundation puzzle globe vector](https://commons.wikimedia.org/wiki/File:Wikipedia-logo-v2.svg), rasterized to a transparent 96 × 96 PNG under CC BY-SA 3.0 |
+| Wikibooks | [Official vector logo by Bastique, Ramac et al.](https://commons.wikimedia.org/wiki/File:Wikibooks-logo.svg), rasterized to a transparent 96 × 96 PNG under CC BY-SA 3.0; original SVG SHA-256 `6e5dd42c04bdbecd8332bd76ef5670486aca2bbab26be92bd55a98eaacffa38c` |
 | Wikivoyage | [Official vector logo by AleXXw](https://commons.wikimedia.org/wiki/File:Wikivoyage-logo.svg), rasterized to a transparent 96 × 96 PNG under CC BY-SA 3.0; original SVG SHA-256 `34ea25221c9d0ad28a8fe51c8017a6e223053e34208190e9a98816620bb8e484` |
 | FEMA / Ready.gov | [Original agency green campaign wordmark](https://commons.wikimedia.org/wiki/File:Ready.gov_logo.png), 300 × 171 PNG proportionally downsampled and centered on a transparent 96 × 96 canvas (U.S. public domain per Commons; standalone mark permission unconfirmed) |
 | iFixit | [Publisher's original 96 × 96 transparent favicon](https://assets.cdn.ifixit.com/static/icons/ifixit/favicon-96x96.png) |
@@ -35,7 +36,7 @@ The catalog at `87957e4b8f86d69db1a91283df1c63561a8defb7` used publisher
 marks for the following sources. Their deployed glyphs are retained pending
 review of the original artwork and permission to bundle it with offline cards.
 
-- Wikibooks, Wiktionary, Wikisource, Wikiquote, Wikiversity and
+- Wiktionary, Wikisource, Wikiquote, Wikiversity and
   Wikimedia Commons fall under the Wikimedia policy linked above.
 - CDC, American Red Cross, USDA Extension and OpenStax have specific
   requirements for reproduction of their marks.
@@ -59,7 +60,6 @@ scope still needs confirmation for offline cards.
 
 | Source ID | Lucide glyph |
 | --- | --- |
-| `wikibooks` | `library-big` |
 | `epa-water` | `droplet` |
 | `cdc` | `shield-check` |
 | `hesperian` | `stethoscope` |
