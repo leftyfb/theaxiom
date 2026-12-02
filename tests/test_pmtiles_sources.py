@@ -70,6 +70,9 @@ def test_world_seed_upgrade_adds_once_and_preserves_removed_sources(tmp_path):
     state = json.loads(path.read_text())
     state.pop("seed_version")
     state["sources"] = [item for item in state["sources"] if item["source_id"] not in {"openstreetmap-world", "wikipedia-en"}]
+    known = {record["source_id"] for record in state["sources"]}
+    for group in state["groups"]:
+        group["source_ids"] = [sid for sid in group["source_ids"] if sid in known]
     path.write_text(json.dumps(state))
     upgraded = store.get()
     world = next(item for item in upgraded["sources"] if item["source_id"] == "openstreetmap-world")

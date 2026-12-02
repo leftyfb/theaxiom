@@ -1298,6 +1298,9 @@ def test_configured_defaults_fill_blank_download_settings_preserving_edits(app):
     edited["configuration"].update(format="pdf", source_url="", expected_size_bytes="", sha256="",
                                    provenance="My notes")
     state["sources"].append(edited)
+    known = {record["source_id"] for record in state["sources"]}
+    for group in state["groups"]:
+        group["source_ids"] = [sid for sid in group["source_ids"] if sid in known]
     store.path.write_text(json.dumps(state))
 
     upgraded = request("/api/sources")

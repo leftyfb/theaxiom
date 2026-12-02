@@ -528,6 +528,9 @@ def test_hearham_seed_upgrade_preserves_existing_catalog(tmp_path):
     saved = json.loads(store.path.read_bytes())
     saved["seed_version"] = 4
     saved["sources"] = [r for r in saved["sources"] if r["source_id"] not in {"hearham", "mdwiki"}]
+    known = {record["source_id"] for record in saved["sources"]}
+    for group in saved["groups"]:
+        group["source_ids"] = [sid for sid in group["source_ids"] if sid in known]
     saved["sources"][0]["profile"]["title"] = "Operator title"
     store.path.write_text(json.dumps(saved))
     upgraded = store.get()
@@ -560,6 +563,9 @@ def test_mdwiki_seed_upgrade_is_opt_in_and_preserves_operator_changes(tmp_path):
     saved = json.loads(store.path.read_bytes())
     saved["seed_version"] = 5
     saved["sources"] = [r for r in saved["sources"] if r["source_id"] != "mdwiki"]
+    known = {record["source_id"] for record in saved["sources"]}
+    for group in saved["groups"]:
+        group["source_ids"] = [sid for sid in group["source_ids"] if sid in known]
     saved["sources"][0]["profile"]["title"] = "Operator custom title"
     store.path.write_text(json.dumps(saved))
     upgraded = store.get()
@@ -610,6 +616,9 @@ def test_versioned_icon_replacement_preserves_custom_blank_and_deleted_sources(t
         saved["seed_version"] = 6
         if choice is None:
             saved["sources"] = [r for r in saved["sources"] if r["source_id"] != "mdwiki"]
+            known = {record["source_id"] for record in saved["sources"]}
+            for group in saved["groups"]:
+                group["source_ids"] = [sid for sid in group["source_ids"] if sid in known]
         else:
             row = next(r for r in saved["sources"] if r["source_id"] == "mdwiki")
             row["profile"]["icon_png"] = choice

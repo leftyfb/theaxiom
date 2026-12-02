@@ -42,6 +42,9 @@ def test_existing_install_migration_preserves_operator_changes(tmp_path):
     state = store.get()
     raw = json.loads(path.read_text())
     raw["sources"] = [r for r in raw["sources"] if r["source_id"] not in IDS]
+    known = {record["source_id"] for record in raw["sources"]}
+    for group in raw["groups"]:
+        group["source_ids"] = [sid for sid in group["source_ids"] if sid in known]
     raw["seed_version"] = 7
     existing = next(r for r in raw["sources"] if r["source_id"] == "hearham")
     existing["profile"]["title"] = "Local repeaters"
