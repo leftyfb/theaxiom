@@ -1769,6 +1769,24 @@ def exercise_compact_sources(browser, viewport):
         assert cards.first.bounding_box()["y"] < 160
         assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
 
+        # Phone-sized touch layouts keep Add compact, but not the search
+        # field or unrelated toolbar controls.
+        cards.first.locator("summary.source-header").click()
+        organization = cards.first.locator("[data-source-organization]")
+        organization.locator(":scope > summary").click()
+        for add in organization.locator("[data-membership-toggle]").all():
+            expect(add).to_be_visible()
+            bounds = add.bounding_box()
+            assert 31 <= bounds["height"] <= 33 and bounds["width"] >= 44, bounds
+        add = organization.locator("[data-membership-toggle]").first
+        add.tap()
+        search_field = organization.locator("[data-membership-search]:visible")
+        expect(search_field).to_be_visible()
+        assert search_field.bounding_box()["height"] >= 44
+        add.tap()
+        expect(search_field).to_have_count(0)
+        cards.first.locator("summary.source-header").click()
+
         toolbar.get_by_text("Sources ▾").click()
         expect(toolbar.get_by_role("link", name="Appearance")).to_be_visible()
         expect(toolbar.get_by_role("link", name="Settings")).to_be_visible()

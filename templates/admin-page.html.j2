@@ -305,6 +305,10 @@
       .source-organization > summary, .source-membership-chips .membership-chip, .membership-add,
       .membership-picker-content input, .membership-create-row .button, [data-membership-options] .membership-result { min-height:44px; }
     }
+    @media(max-width:640px) {
+      /* Keep the inline Add action compact without shrinking other touch controls. */
+      .membership-add { min-height:32px; min-width:44px; padding:.2rem .55rem; }
+    }
     .group-select { display:flex; align-items:center; gap:.35rem; font-size:.8rem; color:var(--muted); }
     .group-select[hidden], [hidden] { display:none !important; }
     .group-select input { width:1.2rem; height:1.2rem; accent-color:var(--green); }
