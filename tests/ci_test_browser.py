@@ -313,6 +313,7 @@ def exercise_inline_collections(browser, base, viewport):
             page.keyboard.press("Enter")
             expect(first).to_have_attribute("open", "")
             expect(members).to_be_visible()
+            assert members.evaluate("element => getComputedStyle(element).borderLeftWidth") == "0px"
             expect(page).to_have_url(base + "/")
             assert members.locator("a.card").evaluate_all("links => links.map(a => a.getAttribute('href'))") == [
                 "/fixture/" + ids[1], "/fixture/" + ids[0]]
