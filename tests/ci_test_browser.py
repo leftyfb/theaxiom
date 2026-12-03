@@ -715,17 +715,59 @@ def exercise(browser, base, name, viewport, artifacts):
         # an already-open card before interacting with its Remove button.
         if not card.evaluate("(element) => element.open"):
             card.locator("summary.source-header").click()
-        organization = card.locator('[data-source-membership="collections"]')
-        organization.locator("summary").click()
-        inline_name = "Inline collection " + name
-        organization.locator("[data-membership-name]").fill(inline_name)
-        with page.expect_navigation(wait_until="domcontentloaded"):
-            organization.get_by_role("button", name="Create and add").click()
-        chip = organization.get_by_role("button", name=re.compile(r"^Remove " + inline_name))
-        expect(chip).to_be_visible()
-        with page.expect_navigation(wait_until="domcontentloaded"):
-            chip.click()
-        expect(chip).to_have_count(0)
+        panel = card.locator("[data-source-organization]")
+        # Closing and reopening a source resets its independent disclosure.
+        if panel.evaluate("element => element.open"):
+            panel.locator(":scope > summary").click()
+        expect(panel.locator(".source-organization-body")).to_be_hidden()
+        panel.locator(":scope > summary").focus()
+        page.keyboard.press("Enter")
+        expect(panel.locator(".source-organization-body")).to_be_visible()
+        expect(card.locator(".group-membership")).to_have_count(0)
+        categories = panel.locator('[data-source-membership="categories"]')
+        collections = panel.locator('[data-source-membership="collections"]')
+        categories.locator("[data-membership-toggle]").click()
+        expect(categories.locator("[data-membership-search]")).to_be_focused()
+        collections.locator("[data-membership-toggle]").click()
+        expect(categories.locator(".membership-picker-content")).to_be_hidden()
+        expect(collections.locator("[data-membership-search]")).to_be_focused()
+        page.keyboard.press("Escape")
+        expect(collections.locator(".membership-picker-content")).to_be_hidden()
+        expect(collections.locator("[data-membership-toggle]")).to_be_focused()
+        for kind in ("categories", "collections", "tags"):
+            organization = panel.locator('[data-source-membership="' + kind + '"]')
+            organization.locator("[data-membership-toggle]").click()
+            search = organization.locator("[data-membership-search]")
+            search.fill("no-such-membership-" + name)
+            expect(organization.locator("[data-membership-empty]")).to_be_visible()
+            page.evaluate("window.axiomRefreshSources?.()")
+            expect(search).to_have_value("no-such-membership-" + name)
+            expect(organization.locator(".membership-picker-content")).to_be_visible()
+            inline_name = "Inline " + kind + " " + name + " " + "long-name-" * 4
+            organization.locator("[data-membership-name]").fill(inline_name)
+            with page.expect_navigation(wait_until="domcontentloaded"):
+                organization.get_by_role("button", name="Create and add").click()
+            chip = organization.get_by_role("button", name=re.compile(r"^Remove " + re.escape(inline_name)))
+            expect(chip).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            with page.expect_navigation(wait_until="domcontentloaded"):
+                chip.click()
+            expect(chip).to_have_count(0)
+            organization.locator("[data-membership-toggle]").click()
+            search.fill(inline_name)
+            result = organization.locator("[data-membership-options]").get_by_role("button", name=inline_name, exact=True)
+            expect(result).to_be_visible()
+            search.focus()
+            page.keyboard.press("ArrowDown")
+            expect(result).to_be_focused()
+            with page.expect_navigation(wait_until="domcontentloaded"):
+                page.keyboard.press("Enter")
+            expect(chip).to_be_visible()
+            with page.expect_navigation(wait_until="domcontentloaded"):
+                chip.click()
+            expect(chip).to_have_count(0)
+        panel.locator(":scope > summary").click()
+        expect(panel.locator(".source-organization-body")).to_be_hidden()
         expect(card.locator("[data-catalog-remove]")).to_be_hidden()
         more_actions = card.get_by_text("More actions", exact=True)
         menu_box = more_actions.bounding_box()

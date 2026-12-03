@@ -223,7 +223,14 @@ def test_source_editor_group_membership_controls():
     page = render([profile()], catalog=dict(sources=[profile()], revision=1, groups=groups))
     for kind in ("categories", "tags", "collections"):
         assert f'data-editor-group="{kind}"' in page
-    assert 'data-source-organization' in page
+    assert '<details class="source-organization" data-source-organization>' in page
+    assert 'class="organization-summary-count">0 categories · 0 collections · 1 tags' in page
+    assert 'class="group-membership"' not in page
+    assert 'data-membership-toggle aria-expanded="false"' in page
+    assert 'aria-controls="membership-fixture-tags"' in page
+    assert 'id="membership-fixture-tags" hidden' in page
+    assert '<ul data-membership-options aria-label="Available tags">' in page
+    assert 'membership-result' in page
     assert 'data-membership-remove="winter"' in page
     assert 'data-membership-create' in page
     assert 'id="editor-new-tag"' in page
