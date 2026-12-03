@@ -1216,5 +1216,452 @@
     "internet-archive": "The Internet Archive mark identifies the archive provider. The Axiom is independent of and is not endorsed by Internet Archive.",
     "linux-docs": "The Arch Linux logo identifies the bundled ArchWiki reference. The Axiom is independent of and is not endorsed by Arch Linux.",
     "open-food-facts": "The Open Food Facts logo identifies the data source. The Axiom is independent of and is not endorsed by Open Food Facts."
+  },
+  "artwork_rights": {
+    "wikipedia-en": {
+      "artwork_holder": "Wikimedia Foundation",
+      "artwork_license": "CC BY-SA 3.0",
+      "artwork_attribution": "Wikimedia Foundation",
+      "artwork_provenance": "https://commons.wikimedia.org/wiki/File:Wikipedia-logo-v2.svg",
+      "artwork_policy_url": "https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_Trademark_Policy/en",
+      "permission_status": "unknown",
+      "artwork_restrictions": "Separate permission for offline mirror/link use not established; retain attribution and no implied affiliation or endorsement."
+    },
+    "wikibooks": {
+      "artwork_holder": "Wikimedia Foundation",
+      "artwork_license": "CC BY-SA 3.0",
+      "artwork_attribution": "Bastique, Ramac et al.",
+      "artwork_provenance": "https://commons.wikimedia.org/wiki/File:Wikibooks-logo.svg",
+      "artwork_policy_url": "https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_Trademark_Policy/en",
+      "permission_status": "unknown",
+      "artwork_restrictions": "Separate permission for offline mirror/link use not established; retain attribution and no implied affiliation or endorsement."
+    },
+    "wikivoyage": {
+      "artwork_holder": "Wikimedia Foundation",
+      "artwork_license": "CC BY-SA 3.0",
+      "artwork_attribution": "AleXXw",
+      "artwork_provenance": "https://commons.wikimedia.org/wiki/File:Wikivoyage-logo.svg",
+      "artwork_policy_url": "https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_Trademark_Policy/en",
+      "permission_status": "unknown",
+      "artwork_restrictions": "Separate permission for offline mirror/link use not established; retain attribution and no implied affiliation or endorsement."
+    },
+    "wiktionary": {
+      "artwork_holder": "Wikimedia Foundation",
+      "artwork_license": "CC BY-SA 3.0",
+      "artwork_attribution": "Smurrayinchester",
+      "artwork_provenance": "https://commons.wikimedia.org/wiki/File:Wiktionary-logo.svg",
+      "artwork_policy_url": "https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_Trademark_Policy/en",
+      "permission_status": "unknown",
+      "artwork_restrictions": "Separate permission for offline mirror/link use not established; retain attribution and no implied affiliation or endorsement."
+    },
+    "wikisource": {
+      "artwork_holder": "Wikimedia Foundation",
+      "artwork_license": "CC BY-SA 3.0",
+      "artwork_attribution": "Nicholas Moreau (Zanimum), Kils and Rei-artur",
+      "artwork_provenance": "https://commons.wikimedia.org/wiki/File:Wikisource-logo.svg",
+      "artwork_policy_url": "https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_Trademark_Policy/en",
+      "permission_status": "unknown",
+      "artwork_restrictions": "Separate permission for offline mirror/link use not established; retain attribution and no implied affiliation or endorsement."
+    },
+    "wikiquote": {
+      "artwork_holder": "Wikimedia Foundation",
+      "artwork_license": "CC BY-SA 3.0 (conservative treatment; file page describes public domain)",
+      "artwork_attribution": "Neolux; SVG by Rei-artur and -xfi-",
+      "artwork_provenance": "https://commons.wikimedia.org/wiki/File:Wikiquote-logo.svg",
+      "artwork_policy_url": "https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_Trademark_Policy/en",
+      "permission_status": "unknown",
+      "artwork_restrictions": "Separate permission for offline mirror/link use not established; retain attribution and no implied affiliation or endorsement."
+    },
+    "wikiversity": {
+      "artwork_holder": "Wikimedia Foundation",
+      "artwork_license": "CC BY-SA 3.0",
+      "artwork_attribution": "Julian Herzog, based on Snorky",
+      "artwork_provenance": "https://commons.wikimedia.org/wiki/File:Wikiversity_logo_2017.svg",
+      "artwork_policy_url": "https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_Trademark_Policy/en",
+      "permission_status": "unknown",
+      "artwork_restrictions": "Separate permission for offline mirror/link use not established; retain attribution and no implied affiliation or endorsement."
+    },
+    "wikimedia-commons": {
+      "artwork_holder": "Wikimedia Foundation",
+      "artwork_license": "CC BY-SA 3.0",
+      "artwork_attribution": "Reidab, Grunt, 3247 and Pumbaa",
+      "artwork_provenance": "https://commons.wikimedia.org/wiki/File:Commons-logo.svg",
+      "artwork_policy_url": "https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_Trademark_Policy/en",
+      "permission_status": "unknown",
+      "artwork_restrictions": "Separate permission for offline mirror/link use not established; retain attribution and no implied affiliation or endorsement."
+    },
+    "ifixit": {
+      "artwork_holder": "iFixit",
+      "artwork_license": "Unknown / publisher artwork",
+      "artwork_attribution": "iFixit",
+      "artwork_provenance": "https://assets.cdn.ifixit.com/static/icons/ifixit/favicon-96x96.png",
+      "artwork_policy_url": "https://www.ifixit.com/Info/Media",
+      "permission_status": "unknown",
+      "artwork_restrictions": "Permission required outside stated media context; not established."
+    },
+    "epa-water": {
+      "artwork_holder": "U.S. Environmental Protection Agency",
+      "artwork_license": "U.S. public domain (copyright only, per Commons)",
+      "artwork_attribution": "Chermayeff & Geismar Associates; EPA",
+      "artwork_provenance": "https://commons.wikimedia.org/wiki/File:EPA_logo.svg",
+      "artwork_policy_url": "https://www.epa.gov/aboutepa/using-epa-seal-and-logo",
+      "permission_status": "unknown",
+      "artwork_restrictions": "External reproduction permission required; not obtained. No agency endorsement."
+    },
+    "cdc": {
+      "artwork_holder": "CDC",
+      "artwork_license": "U.S. public domain (copyright only, per Commons)",
+      "artwork_attribution": "CDC",
+      "artwork_provenance": "https://commons.wikimedia.org/wiki/File:United_States_Centers_for_Disease_Control_and_Prevention_logo.svg",
+      "artwork_policy_url": "https://www.cdc.gov/other/agencymaterials.html",
+      "permission_status": "unknown",
+      "artwork_restrictions": "Express written permission required; not obtained. No agency endorsement."
+    },
+    "usda-preservation": {
+      "artwork_holder": "USDA",
+      "artwork_license": "U.S. public domain (copyright only, per Commons)",
+      "artwork_attribution": "USDA",
+      "artwork_provenance": "https://commons.wikimedia.org/wiki/File:Logo_of_the_United_States_Department_of_Agriculture.svg",
+      "artwork_policy_url": "https://www.usda.gov/about-usda/general-information/staff-offices/office-communications/forms-and-guidelines",
+      "permission_status": "unknown",
+      "artwork_restrictions": "External permission required; not obtained. Preserve actual content publisher attribution; no endorsement."
+    },
+    "usda-canning-introduction": {
+      "artwork_holder": "USDA",
+      "artwork_license": "U.S. public domain (copyright only, per Commons)",
+      "artwork_attribution": "USDA",
+      "artwork_provenance": "https://commons.wikimedia.org/wiki/File:Logo_of_the_United_States_Department_of_Agriculture.svg",
+      "artwork_policy_url": "https://www.usda.gov/about-usda/general-information/staff-offices/office-communications/forms-and-guidelines",
+      "permission_status": "unknown",
+      "artwork_restrictions": "External permission required; not obtained. Preserve actual content publisher attribution; no endorsement."
+    },
+    "usda-canning-fruit": {
+      "artwork_holder": "USDA",
+      "artwork_license": "U.S. public domain (copyright only, per Commons)",
+      "artwork_attribution": "USDA",
+      "artwork_provenance": "https://commons.wikimedia.org/wiki/File:Logo_of_the_United_States_Department_of_Agriculture.svg",
+      "artwork_policy_url": "https://www.usda.gov/about-usda/general-information/staff-offices/office-communications/forms-and-guidelines",
+      "permission_status": "unknown",
+      "artwork_restrictions": "External permission required; not obtained. Preserve actual content publisher attribution; no endorsement."
+    },
+    "usda-canning-tomatoes": {
+      "artwork_holder": "USDA",
+      "artwork_license": "U.S. public domain (copyright only, per Commons)",
+      "artwork_attribution": "USDA",
+      "artwork_provenance": "https://commons.wikimedia.org/wiki/File:Logo_of_the_United_States_Department_of_Agriculture.svg",
+      "artwork_policy_url": "https://www.usda.gov/about-usda/general-information/staff-offices/office-communications/forms-and-guidelines",
+      "permission_status": "unknown",
+      "artwork_restrictions": "External permission required; not obtained. Preserve actual content publisher attribution; no endorsement."
+    },
+    "usda-canning-vegetables": {
+      "artwork_holder": "USDA",
+      "artwork_license": "U.S. public domain (copyright only, per Commons)",
+      "artwork_attribution": "USDA",
+      "artwork_provenance": "https://commons.wikimedia.org/wiki/File:Logo_of_the_United_States_Department_of_Agriculture.svg",
+      "artwork_policy_url": "https://www.usda.gov/about-usda/general-information/staff-offices/office-communications/forms-and-guidelines",
+      "permission_status": "unknown",
+      "artwork_restrictions": "External permission required; not obtained. Preserve actual content publisher attribution; no endorsement."
+    },
+    "usda-canning-meat": {
+      "artwork_holder": "USDA",
+      "artwork_license": "U.S. public domain (copyright only, per Commons)",
+      "artwork_attribution": "USDA",
+      "artwork_provenance": "https://commons.wikimedia.org/wiki/File:Logo_of_the_United_States_Department_of_Agriculture.svg",
+      "artwork_policy_url": "https://www.usda.gov/about-usda/general-information/staff-offices/office-communications/forms-and-guidelines",
+      "permission_status": "unknown",
+      "artwork_restrictions": "External permission required; not obtained. Preserve actual content publisher attribution; no endorsement."
+    },
+    "usda-canning-pickles": {
+      "artwork_holder": "USDA",
+      "artwork_license": "U.S. public domain (copyright only, per Commons)",
+      "artwork_attribution": "USDA",
+      "artwork_provenance": "https://commons.wikimedia.org/wiki/File:Logo_of_the_United_States_Department_of_Agriculture.svg",
+      "artwork_policy_url": "https://www.usda.gov/about-usda/general-information/staff-offices/office-communications/forms-and-guidelines",
+      "permission_status": "unknown",
+      "artwork_restrictions": "External permission required; not obtained. Preserve actual content publisher attribution; no endorsement."
+    },
+    "usda-canning-jams": {
+      "artwork_holder": "USDA",
+      "artwork_license": "U.S. public domain (copyright only, per Commons)",
+      "artwork_attribution": "USDA",
+      "artwork_provenance": "https://commons.wikimedia.org/wiki/File:Logo_of_the_United_States_Department_of_Agriculture.svg",
+      "artwork_policy_url": "https://www.usda.gov/about-usda/general-information/staff-offices/office-communications/forms-and-guidelines",
+      "permission_status": "unknown",
+      "artwork_restrictions": "External permission required; not obtained. Preserve actual content publisher attribution; no endorsement."
+    },
+    "usda-extension": {
+      "artwork_holder": "USDA",
+      "artwork_license": "U.S. public domain (copyright only, per Commons)",
+      "artwork_attribution": "USDA",
+      "artwork_provenance": "https://commons.wikimedia.org/wiki/File:Logo_of_the_United_States_Department_of_Agriculture.svg",
+      "artwork_policy_url": "https://www.usda.gov/about-usda/general-information/staff-offices/office-communications/forms-and-guidelines",
+      "permission_status": "unknown",
+      "artwork_restrictions": "External permission required; not obtained. Preserve actual content publisher attribution; no endorsement."
+    },
+    "usda-fooddata-central": {
+      "artwork_holder": "USDA",
+      "artwork_license": "U.S. public domain (copyright only, per Commons)",
+      "artwork_attribution": "USDA",
+      "artwork_provenance": "https://commons.wikimedia.org/wiki/File:Logo_of_the_United_States_Department_of_Agriculture.svg",
+      "artwork_policy_url": "https://www.usda.gov/about-usda/general-information/staff-offices/office-communications/forms-and-guidelines",
+      "permission_status": "unknown",
+      "artwork_restrictions": "External permission required; not obtained. Preserve actual content publisher attribution; no endorsement."
+    },
+    "nchfp-freezing": {
+      "artwork_holder": "University of Georgia",
+      "artwork_license": "Rights reserved",
+      "artwork_attribution": "University of Georgia / NCHFP",
+      "artwork_provenance": "https://nchfp.uga.edu/assets/build/assets/images/temp/logo@2x.png",
+      "artwork_policy_url": "https://brand.uga.edu/trademarks/",
+      "permission_status": "unknown",
+      "artwork_restrictions": "Permission to redistribute shield not established; no endorsement."
+    },
+    "nchfp-drying": {
+      "artwork_holder": "University of Georgia",
+      "artwork_license": "Rights reserved",
+      "artwork_attribution": "University of Georgia / NCHFP",
+      "artwork_provenance": "https://nchfp.uga.edu/assets/build/assets/images/temp/logo@2x.png",
+      "artwork_policy_url": "https://brand.uga.edu/trademarks/",
+      "permission_status": "unknown",
+      "artwork_restrictions": "Permission to redistribute shield not established; no endorsement."
+    },
+    "fema-ready": {
+      "artwork_holder": "FEMA / Ready.gov",
+      "artwork_license": "U.S. public domain (copyright only, per Commons)",
+      "artwork_attribution": "Ready.gov / U.S. Department of Homeland Security",
+      "artwork_provenance": "https://commons.wikimedia.org/wiki/File:Ready.gov_logo.png",
+      "artwork_policy_url": "https://www.ready.gov/",
+      "permission_status": "unknown",
+      "artwork_restrictions": "Standalone campaign mark permission unconfirmed; no government endorsement."
+    },
+    "food-safety-cold-storage": {
+      "artwork_holder": "FoodSafety.gov / HHS",
+      "artwork_license": "Unknown",
+      "artwork_attribution": "FoodSafety.gov",
+      "artwork_provenance": "https://www.werfoodsafety.com/about-6",
+      "artwork_policy_url": "https://www.hhs.gov/programs/topic-sites/index.html",
+      "permission_status": "unknown",
+      "artwork_restrictions": "Matching third-party header capture; original publisher binary unavailable. Standalone permission unconfirmed; no federal endorsement."
+    },
+    "food-safety-power-outage": {
+      "artwork_holder": "FoodSafety.gov / HHS",
+      "artwork_license": "Unknown",
+      "artwork_attribution": "FoodSafety.gov",
+      "artwork_provenance": "https://www.werfoodsafety.com/about-6",
+      "artwork_policy_url": "https://www.hhs.gov/programs/topic-sites/index.html",
+      "permission_status": "unknown",
+      "artwork_restrictions": "Matching third-party header capture; original publisher binary unavailable. Standalone permission unconfirmed; no federal endorsement."
+    },
+    "mdwiki": {
+      "artwork_holder": "Wiki Project Med Foundation",
+      "artwork_license": "CC BY-SA 3.0",
+      "artwork_attribution": "Isarra",
+      "artwork_provenance": "https://commons.wikimedia.org/wiki/File:Wiki_Project_Med_Foundation_logo.svg",
+      "artwork_policy_url": "https://mdwiki.org/wiki/WikiProjectMed:General_disclaimer",
+      "permission_status": "unknown",
+      "artwork_restrictions": "Separate trademark permission not established; no endorsement."
+    },
+    "practical-action": {
+      "artwork_holder": "Practical Action",
+      "artwork_license": "Rights reserved",
+      "artwork_attribution": "Practical Action",
+      "artwork_provenance": "https://practicalaction.org/wp-content/uploads/2022/09/cropped-pA-Logo-192x192.png",
+      "artwork_policy_url": "https://practicalactionpublishing.com/conditions-of-use",
+      "permission_status": "unknown",
+      "artwork_restrictions": "Standalone mark reuse not established; no affiliation or endorsement."
+    },
+    "internet-archive": {
+      "artwork_holder": "Internet Archive",
+      "artwork_license": "Rights reserved",
+      "artwork_attribution": "Internet Archive",
+      "artwork_provenance": "https://archive.org/offshoot_assets/apple-touch-icon.png",
+      "artwork_policy_url": "https://archive.org/about/terms.php",
+      "permission_status": "unknown",
+      "artwork_restrictions": "Standalone mark reuse not established; no affiliation or endorsement."
+    },
+    "open-food-facts": {
+      "artwork_holder": "Open Food Facts",
+      "artwork_license": "Upstream server repository AGPL-3.0; see retained license",
+      "artwork_attribution": "Quentin Lagrange / Open Food Facts",
+      "artwork_provenance": "https://github.com/openfoodfacts/openfoodfacts-server/blob/main/html/images/logos/off-logo-icon-light.svg",
+      "artwork_policy_url": "https://openfoodfacts.github.io/openfoodfacts-design/",
+      "permission_status": "unknown",
+      "artwork_restrictions": "Separate trademark permission not established; graphic charter applies; no endorsement."
+    },
+    "linux-docs": {
+      "artwork_holder": "Arch Linux",
+      "artwork_license": "Upstream archweb repository GPL-2.0; see retained license",
+      "artwork_attribution": "Judd Vinet, Aaron Griffin and Levente Polyák",
+      "artwork_provenance": "https://github.com/archlinux/archweb/blob/master/public/static/logos/archlinux-logo-only.svg",
+      "artwork_policy_url": "https://terms.archlinux.org/docs/trademark-policy/",
+      "permission_status": "conditional",
+      "artwork_restrictions": "Qualifying noncommercial community use only; commercial/out-of-scope use requires permission; no affiliation or endorsement."
+    },
+    "openstreetmap": {
+      "artwork_holder": "OpenStreetMap Foundation",
+      "artwork_license": "CC BY-SA 2.0",
+      "artwork_attribution": "Ken Vermette",
+      "artwork_provenance": "https://commons.wikimedia.org/wiki/File:Openstreetmap_logo.svg",
+      "artwork_policy_url": "https://osmfoundation.org/wiki/Trademark_Policy",
+      "permission_status": "conditional",
+      "artwork_restrictions": "Policy sections 2.2 and 3.3.6; preserve near-first-use notice and separate map data attribution. No endorsement."
+    },
+    "openstreetmap-world": {
+      "artwork_holder": "OpenStreetMap Foundation",
+      "artwork_license": "CC BY-SA 2.0",
+      "artwork_attribution": "Ken Vermette",
+      "artwork_provenance": "https://commons.wikimedia.org/wiki/File:Openstreetmap_logo.svg",
+      "artwork_policy_url": "https://osmfoundation.org/wiki/Trademark_Policy",
+      "permission_status": "conditional",
+      "artwork_restrictions": "Policy sections 2.2 and 3.3.6; preserve near-first-use notice and separate map data attribution. No endorsement."
+    },
+    "standard-ebooks": {
+      "artwork_holder": "Standard Ebooks",
+      "artwork_license": "CC0 1.0",
+      "artwork_attribution": "Standard Ebooks",
+      "artwork_provenance": "https://commons.wikimedia.org/wiki/File:The_Standard_Ebooks_logo.svg",
+      "artwork_policy_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "permission_status": "unknown",
+      "artwork_restrictions": "CC0 describes copyright; separate trademark permission not independently verified."
+    },
+    "amateur-radio": {
+      "artwork_holder": "Denelson83",
+      "artwork_license": "Public domain dedication",
+      "artwork_attribution": "Denelson83",
+      "artwork_provenance": "https://commons.wikimedia.org/wiki/File:International_amateur_radio_symbol.svg",
+      "artwork_policy_url": "",
+      "permission_status": "not_applicable",
+      "artwork_restrictions": "Subject symbol, not FCC or ARRL logo; mirror provenance in NOTICE; original Wikimedia binary not independently hash-verified."
+    },
+    "red-cross": {
+      "artwork_holder": "The Axiom contributors",
+      "artwork_license": "Apache-2.0",
+      "artwork_attribution": "The Axiom contributors",
+      "artwork_provenance": "docs/artwork/first-aid-heart.svg",
+      "artwork_policy_url": "",
+      "permission_status": "not_applicable",
+      "artwork_restrictions": "Project illustration, not American Red Cross or IFRC emblem; no endorsement."
+    },
+    "hesperian": {
+      "artwork_holder": "Lucide contributors / Feather",
+      "artwork_license": "ISC / MIT",
+      "artwork_attribution": "Lucide contributors; Cole Bemis",
+      "artwork_provenance": "https://www.npmjs.com/package/lucide-static/v/0.468.0",
+      "artwork_policy_url": "",
+      "permission_status": "not_applicable",
+      "artwork_restrictions": "Generic illustration, not a publisher mark. Publisher logo permission tracked separately where applicable."
+    },
+    "gutenberg": {
+      "artwork_holder": "Lucide contributors / Feather",
+      "artwork_license": "ISC / MIT",
+      "artwork_attribution": "Lucide contributors; Cole Bemis",
+      "artwork_provenance": "https://www.npmjs.com/package/lucide-static/v/0.468.0",
+      "artwork_policy_url": "",
+      "permission_status": "not_applicable",
+      "artwork_restrictions": "Generic illustration, not a publisher mark. Publisher logo permission tracked separately where applicable."
+    },
+    "kolibri": {
+      "artwork_holder": "Lucide contributors / Feather",
+      "artwork_license": "ISC / MIT",
+      "artwork_attribution": "Lucide contributors; Cole Bemis",
+      "artwork_provenance": "https://www.npmjs.com/package/lucide-static/v/0.468.0",
+      "artwork_policy_url": "",
+      "permission_status": "not_applicable",
+      "artwork_restrictions": "Generic illustration, not a publisher mark. Publisher logo permission tracked separately where applicable."
+    },
+    "openstax": {
+      "artwork_holder": "Lucide contributors / Feather",
+      "artwork_license": "ISC / MIT",
+      "artwork_attribution": "Lucide contributors; Cole Bemis",
+      "artwork_provenance": "https://www.npmjs.com/package/lucide-static/v/0.468.0",
+      "artwork_policy_url": "",
+      "permission_status": "not_applicable",
+      "artwork_restrictions": "Generic illustration, not a publisher mark. Publisher logo permission tracked separately where applicable."
+    },
+    "stack-exchange": {
+      "artwork_holder": "Lucide contributors / Feather",
+      "artwork_license": "ISC / MIT",
+      "artwork_attribution": "Lucide contributors; Cole Bemis",
+      "artwork_provenance": "https://www.npmjs.com/package/lucide-static/v/0.468.0",
+      "artwork_policy_url": "",
+      "permission_status": "not_applicable",
+      "artwork_restrictions": "Generic illustration, not a publisher mark. Publisher logo permission tracked separately where applicable."
+    },
+    "noaa": {
+      "artwork_holder": "Lucide contributors / Feather",
+      "artwork_license": "ISC / MIT",
+      "artwork_attribution": "Lucide contributors; Cole Bemis",
+      "artwork_provenance": "https://www.npmjs.com/package/lucide-static/v/0.468.0",
+      "artwork_policy_url": "",
+      "permission_status": "not_applicable",
+      "artwork_restrictions": "Generic illustration, not a publisher mark. Publisher logo permission tracked separately where applicable."
+    },
+    "food-reference": {
+      "artwork_holder": "Lucide contributors / Feather",
+      "artwork_license": "ISC / MIT",
+      "artwork_attribution": "Lucide contributors; Cole Bemis",
+      "artwork_provenance": "https://www.npmjs.com/package/lucide-static/v/0.468.0",
+      "artwork_policy_url": "",
+      "permission_status": "not_applicable",
+      "artwork_restrictions": "Generic illustration, not a publisher mark. Publisher logo permission tracked separately where applicable."
+    },
+    "hearham": {
+      "artwork_holder": "Lucide contributors / Feather",
+      "artwork_license": "ISC / MIT",
+      "artwork_attribution": "Lucide contributors; Cole Bemis",
+      "artwork_provenance": "https://www.npmjs.com/package/lucide-static/v/0.468.0",
+      "artwork_policy_url": "",
+      "permission_status": "not_applicable",
+      "artwork_restrictions": "Generic illustration, not a publisher mark. Publisher logo permission tracked separately where applicable."
+    }
+  },
+  "artwork_outreach": {
+    "wikipedia-en": "233",
+    "wikibooks": "233",
+    "wikivoyage": "233",
+    "wiktionary": "233",
+    "wikisource": "233",
+    "wikiquote": "233",
+    "wikiversity": "233",
+    "wikimedia-commons": "233",
+    "ifixit": "234",
+    "epa-water": "235",
+    "cdc": "236",
+    "usda-preservation": "237",
+    "usda-canning-introduction": "237",
+    "usda-canning-fruit": "237",
+    "usda-canning-tomatoes": "237",
+    "usda-canning-vegetables": "237",
+    "usda-canning-meat": "237",
+    "usda-canning-pickles": "237",
+    "usda-canning-jams": "237",
+    "usda-extension": "237",
+    "usda-fooddata-central": "237",
+    "nchfp-freezing": "238",
+    "nchfp-drying": "238",
+    "fema-ready": "242",
+    "food-safety-cold-storage": "243",
+    "food-safety-power-outage": "243",
+    "mdwiki": "244",
+    "practical-action": "245",
+    "internet-archive": "246",
+    "open-food-facts": "247",
+    "linux-docs": "252",
+    "hesperian": "248",
+    "gutenberg": "250",
+    "kolibri": "240",
+    "openstax": "239",
+    "stack-exchange": "251",
+    "noaa": "241",
+    "hearham": "249"
+  },
+  "content_policy_links": {
+    "wikipedia-en": "https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use",
+    "open-food-facts": "https://world.openfoodfacts.org/data",
+    "usda-fooddata-central": "https://fdc.nal.usda.gov/download-datasets/",
+    "hearham": "https://hearham.com/terms",
+    "mdwiki": "https://www.mdwiki.org/wiki/WikiProjectMed:Copyrights",
+    "nchfp-freezing": "https://newt.fcs.uga.edu/nchfp/putitup/",
+    "nchfp-drying": "https://newt.fcs.uga.edu/nchfp/putitup/"
   }
 }

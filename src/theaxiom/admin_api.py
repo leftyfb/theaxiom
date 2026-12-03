@@ -36,6 +36,7 @@ acquisition_queue = importlib.import_module(
 storage = importlib.import_module(f"{__package__}.storage" if __package__ else "theaxiom.storage")
 catalog_store = importlib.import_module(f"{__package__}.catalog_store" if __package__ else "theaxiom.catalog_store")
 source_catalog = importlib.import_module(f"{__package__}.source_catalog" if __package__ else "theaxiom.source_catalog")
+source_rights = importlib.import_module(f"{__package__}.source_rights" if __package__ else "theaxiom.source_rights")
 
 security = importlib.import_module(f"{__package__}.admin_security" if __package__ else "theaxiom.admin_security")
 admin_sessions = importlib.import_module(f"{__package__}.admin_sessions" if __package__ else "theaxiom.admin_sessions")
@@ -2763,7 +2764,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
 
             sources.append(dict(record, **lifecycles[sid], acquisition=_public_acquisition(job), replacement=replacement, replacement_available=replacement_available,
                                 update_check=update_check if discovery["method"] != "manual" else None,
-                                discovery=discovery, automatic_update=automatic,
+                                discovery=discovery, automatic_update=automatic, rights=source_rights.describe(record),
                                 document_capability=document_capability.status(record), kolibri=native_status,
                                 installed_verified=verified, installed_edition=installed_edition,
                                 publication=state, mutation_blocked=busy,
@@ -3285,6 +3286,27 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 return
             except OSError:
                 self._send_json(503, {"error": "group catalog write failed"})
+                return
+            self._send_json(200, result)
+        elif self.path.rstrip("/") == "/api/source-permissions":
+            if not self.headers.get("Origin"):
+                self._send_json(403, {"error": "same-origin request required"})
+                return
+            data = self._read_body()
+            if set(data) != {"source_id", "revision", "permissions"}:
+                self._send_json(400, {"error": "invalid permissions mutation"})
+                return
+            try:
+                with publication.LOCK:
+                    result = SOURCE_CATALOG.set_license_permissions(**data)
+            except catalog_store.RevisionConflict as exc:
+                self._send_json(409, {"error": str(exc)})
+                return
+            except catalog_store.CatalogError as exc:
+                self._send_json(400, {"error": str(exc)})
+                return
+            except OSError:
+                self._send_json(503, {"error": "source permission write failed"})
                 return
             self._send_json(200, result)
         elif self.path.rstrip("/") == "/api/sources":

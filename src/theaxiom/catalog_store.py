@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from . import source_catalog, source_activity, starter_groups
+from . import source_catalog, source_activity, starter_groups, source_rights
 from .starter_groups import DEFAULT_CATEGORIES
 from .starter_groups import DEFAULT_TAGS as DEFAULT_TAGS
 from .starter_groups import DEFAULT_COLLECTIONS as DEFAULT_COLLECTIONS
@@ -301,7 +301,16 @@ class CatalogStore:
             if sid in ids:
                 raise CatalogError("duplicate source ID")
             ids.add(sid)
-            self._validate_fields(record["profile"], PROFILE_FIELDS, required={"title"})
+            profile = record["profile"]
+            if not isinstance(profile, dict):
+                raise CatalogError("invalid source profile")
+            self._validate_fields({k: v for k, v in profile.items() if k != source_rights.FIELD},
+                                  PROFILE_FIELDS, required={"title"})
+            if source_rights.FIELD in profile:
+                try:
+                    source_rights.validate(profile[source_rights.FIELD])
+                except ValueError as exc:
+                    raise CatalogError(str(exc)) from exc
             self._validate_fields(record["configuration"], CONFIG_FIELDS, required={"format"})
             if record["configuration"].get("format") == "kolibri" or (DISCOVERY_FIELDS | UPDATE_POLICY_FIELDS) & record["configuration"].keys():
                 from . import update_discovery_config
@@ -600,6 +609,34 @@ class CatalogStore:
             finally:
                 os.close(fd)
 
+
+    def set_license_permissions(self, source_id, revision, permissions):
+        """Edit evidence only; never touch acquisition configuration or publication."""
+        self._validate_id(source_id)
+        if type(revision) is not int or revision < 0:
+            raise CatalogError("revision precondition required")
+        try:
+            source_rights.validate(permissions)
+        except ValueError as exc:
+            raise CatalogError(str(exc)) from exc
+        with LOCK:
+            fd = self._file_lock()
+            try:
+                state = self._read()
+                if state["revision"] != revision:
+                    raise RevisionConflict("catalog revision changed")
+                record = next((row for row in state["sources"] if row["source_id"] == source_id), None)
+                if record is None:
+                    raise CatalogError("source not found")
+                if permissions["artwork_sha256"] != source_rights.artwork_identity(record):
+                    raise RevisionConflict("source artwork changed; review permission evidence")
+                record["profile"][source_rights.FIELD] = permissions
+                state["revision"] += 1
+                state["updated_at"] = datetime.now(timezone.utc).isoformat()
+                self._atomic_write(self._validated_payload(state))
+                return {"revision": state["revision"], "rights": source_rights.describe(record)}
+            finally:
+                os.close(fd)
 
     def set_library_layout(self, revision, layout):
         if type(revision) is not int or revision < 0:

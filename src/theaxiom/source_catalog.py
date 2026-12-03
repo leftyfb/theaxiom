@@ -106,3 +106,28 @@ def artwork_default(record, defaults=None):
         if alias or (identity is not None and candidate == identity):
             matches.append(entry)
     return matches[0] if len(matches) == 1 else None
+
+
+def rights_defaults(record):
+    """Packaged evidence follows the displayed bytes, not a source's title or ID."""
+    icon = record["profile"].get("icon_png", "")
+    candidate = artwork_default(record)
+    matching = next((entry for entry in _BY_ID.values()
+                     if icon and entry.get("icon_png") == icon
+                     and entry["source_id"] in _CATALOG.get("artwork_rights", {})), None)
+    artwork = deepcopy(_CATALOG.get("artwork_rights", {}).get(matching["source_id"], {})) if matching else {}
+    if not icon:
+        artwork = {"artwork_holder": "The Axiom", "artwork_license": "Project fallback symbol",
+                   "permission_status": "not_applicable",
+                   "artwork_restrictions": "Generic fallback, not a publisher mark."}
+    sid = candidate["source_id"] if candidate else None
+    # An outreach issue tracks a publisher, not approval for the current artwork.
+    # Only associate it when the source's configured identity actually matches.
+    if candidate and candidate.get("icon_png") == icon:
+        artwork["outreach_issue"] = _CATALOG.get("artwork_outreach", {}).get(sid, "")
+    setup = candidate.get("setup", {}) if candidate else {}
+    source_url = setup.get("source_url", candidate.get("source_url", "")) if candidate else ""
+    expected = {"format": setup.get("format", candidate["kind"]), "source_url": source_url} if candidate else {}
+    if candidate and _artwork_identity(expected) is not None and _artwork_identity(record["configuration"]) == _artwork_identity(expected):
+        artwork["content_policy_url"] = _CATALOG.get("content_policy_links", {}).get(sid, "")
+    return artwork

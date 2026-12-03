@@ -216,6 +216,16 @@
     .source-technical { margin-top:.6rem; font-size:.9rem; }
     .source-technical summary { cursor:pointer; color:var(--green); font-weight:650; }
     .source-technical .storage-status { gap:.25rem .6rem; margin:.5rem 0; }
+    .source-rights { border-top:1px solid var(--line, #cfdfd6); margin-top:.75rem; padding-top:.5rem; min-width:0; }
+    .source-rights h4 { margin:.3rem 0; font-size:.95rem; }
+    .source-rights dl { overflow-wrap:anywhere; }
+    .source-rights-editor { display:grid; grid-template-columns:minmax(0,1fr); gap:.5rem; margin:.5rem 0; }
+    .source-rights-editor[hidden] { display:none; }
+    .source-rights-editor label { display:grid; gap:.2rem; min-width:0; }
+    .source-rights-editor input,.source-rights-editor select { width:100%; min-width:0; font:inherit; }
+    .source-rights-actions { display:flex; flex-wrap:wrap; gap:.4rem; align-items:center; }
+    @media(min-width:768px){.source-rights-editor {grid-template-columns:repeat(2,minmax(0,1fr))}}
+
     [data-field="acquisition-history"] { white-space:pre-line; }
     .busy-indicator { display:flex; align-items:center; gap:.6rem; margin:.6rem 0; }
     .busy-indicator[hidden] { display:none; }
@@ -1789,6 +1799,33 @@
             <dt>Recent download attempts</dt><dd data-field="acquisition-history">No attempts recorded.</dd>
             {% endif %}
           </dl>
+          {% set rights = source.rights|default({}) %}
+          {% set values = rights.get('values', {}) %}
+          {% set rights_labels = [["content_license","Content license / redistribution note"],["content_policy_url","Content license / policy URL"],["content_attribution","Content attribution / restrictions"],["artwork_holder","Artwork rights holder"],["artwork_license","Artwork copyright license"],["artwork_attribution","Artwork attribution"],["artwork_provenance","Artwork provenance"],["artwork_policy_url","Artwork policy / license URL"],["permission_status","Logo / trademark permission"],["artwork_restrictions","Artwork conditions / non-endorsement"],["outreach_issue","Permission outreach issue number"]] %}
+          {% set statuses = dict([["unknown","Unknown / not verified"],["not_requested","Not requested"],["pending","Requested / pending"],["granted","Granted / confirmed permitted"],["conditional","Conditional"],["denied","Denied"],["not_applicable","Not applicable (generic / project artwork)"]]) %}
+          <section class="source-rights" data-source-rights aria-label="License / permissions">
+            <h4>License / permissions</h4>
+            <p class="source-note">Content rights and artwork copyright are separate from logo/trademark permission. These records do not authorize publication or change the existing publication safeguards.</p>
+            <dl class="storage-status source-details">
+              <dt>Content publisher</dt><dd data-rights-context="publisher">{{ rights.get('publisher') or source.profile.get('publisher') or 'Unknown' }}</dd>
+              <dt>Recorded content license</dt><dd data-rights-context="recorded_license">{{ rights.get('recorded_license') or source.configuration.get('license') or 'Unknown' }}</dd>
+              <dt>Content provenance</dt><dd data-rights-context="content_provenance">{{ rights.get('content_provenance') or source.configuration.get('provenance') or 'Unknown' }}</dd>
+              {% for key,label in rights_labels %}
+              <dt>{{ label }}</dt><dd data-rights-value="{{ key }}">{% if key == 'permission_status' %}{{ statuses.get(values.get(key,'unknown'),'Unknown / not verified') }}{% else %}{{ values.get(key) or 'Unknown / not recorded' }}{% endif %}</dd>
+              {% endfor %}
+            </dl>
+            <p class="source-note" data-rights-changed{% if not rights.get('artwork_changed') %} hidden{% endif %}>Artwork changed. Earlier permission evidence is not applied to the current icon. Review before saving.</p>
+            <div class="source-rights-actions"><button type="button" class="button" data-rights-edit>Edit license / permissions</button><button type="button" class="button" data-rights-export>Export metadata</button></div>
+            <form class="source-rights-editor" data-rights-editor hidden>
+              {% for key,label in rights_labels %}
+              <label>{{ label }}{% if key == 'permission_status' %}<select name="{{ key }}">{% for value,status in statuses.items() %}<option value="{{ value }}">{{ status }}</option>{% endfor %}</select>{% else %}<input name="{{ key }}" maxlength="512"{% if key.endswith('_url') %} type="url"{% endif %}>{% endif %}</label>
+              {% endfor %}
+              <p class="source-note">Enter only documented evidence. Do not include private correspondence or personal contact details. Import applies only after Save.</p>
+              <label>Import metadata (JSON)<input type="file" accept=".json,application/json" data-rights-import></label>
+              <div class="source-rights-actions"><button type="submit" class="button">Save permissions</button><button type="button" class="button" data-rights-cancel>Cancel</button></div>
+            </form>
+            <p class="source-note" data-rights-feedback role="status"></p>
+          </section>
         </details>
         </div>
       </details></div>
@@ -2201,7 +2238,13 @@
       // remain independent; only short revision-sensitive requests serialize.
       let mutationEpoch = 0;
       window.axiomSourceEpoch = () => mutationEpoch;
-      window.axiomMarkSourcesRendered = data => { rendered = data; };
+      window.axiomMarkSourcesRendered = data => {
+        rendered = data;
+        for (const source of data.sources || []) {
+          const panel = document.getElementById('source-' + source.source_id)?.querySelector('[data-source-rights]');
+          if (panel && source.rights) paintRights(panel, source.rights);
+        }
+      };
       let mutationTail = Promise.resolve();
       let editorBase = null;
       const sourceAt = (data, sid) => data?.sources?.find(source => source.source_id === sid);
@@ -2283,6 +2326,97 @@
             throw new Error('This source changed. Review its current status before retrying.');
           return validateExtra(current);
         }, fallback);
+      }
+      const permissionStatus = Object.fromEntries([["unknown","Unknown / not verified"],["not_requested","Not requested"],["pending","Requested / pending"],["granted","Granted / confirmed permitted"],["conditional","Conditional"],["denied","Denied"],["not_applicable","Not applicable (generic / project artwork)"]]);
+      function paintRights(panel, rights) {
+        for (const node of panel.querySelectorAll('[data-rights-context]'))
+          node.textContent = rights[node.dataset.rightsContext] || 'Unknown';
+        for (const node of panel.querySelectorAll('[data-rights-value]')) {
+          const key = node.dataset.rightsValue, value = rights.values?.[key];
+          node.textContent = key === 'permission_status' ? permissionStatus[value] || permissionStatus.unknown : value || 'Unknown / not recorded';
+        }
+        panel.querySelector('[data-rights-changed]').hidden = !rights.artwork_changed;
+      }
+      for (const panel of document.querySelectorAll('[data-source-rights]')) {
+        const sid = panel.closest('[data-source-id]').dataset.sourceId;
+        const editor = panel.querySelector('[data-rights-editor]');
+        const message = panel.querySelector('[data-rights-feedback]');
+        const edit = panel.querySelector('[data-rights-edit]');
+        const file = editor.querySelector('[data-rights-import]');
+        let reviewed = null, posting = false;
+        const fields = () => Array.from(editor.querySelectorAll('[name]'));
+        function populate(values) {
+          for (const input of fields()) input.value = values[input.name] ?? (input.name === 'permission_status' ? 'unknown' : '');
+        }
+        edit.addEventListener('click', async () => {
+          if (posting) return;
+          edit.disabled = true;
+          try {
+            reviewed = sourceAt(await freshSnapshot(sid), sid)?.rights;
+            if (!reviewed) throw new Error('Permission metadata unavailable.');
+            populate(reviewed.values);
+            editor.hidden = false;
+            message.textContent = '';
+            fields()[0].focus();
+          } catch (error) { message.textContent = error.message; }
+          finally { edit.disabled = false; }
+        });
+        panel.querySelector('[data-rights-cancel]').addEventListener('click', () => {
+          if (posting) return;
+          editor.hidden = true; file.value = ''; reviewed = null; message.textContent = ''; edit.focus();
+        });
+        panel.querySelector('[data-rights-export]').addEventListener('click', async () => {
+          try {
+            const rights = sourceAt(await freshSnapshot(sid), sid)?.rights;
+            if (!rights) throw new Error('Permission metadata unavailable.');
+            const blob = new Blob([JSON.stringify({version:1, source_id:sid,
+              permissions:{artwork_sha256:rights.artwork_sha256, values:rights.values}}, null, 2)], {type:'application/json'});
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url; link.download = sid + '-permissions.json'; link.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+          } catch(error) { message.textContent = error.message; }
+        });
+        file.addEventListener('change', async () => {
+          try {
+            if (!reviewed || !file.files[0]) return;
+            if (file.files[0].size > 16384) throw new Error('Metadata file is too large.');
+            const data = JSON.parse(await file.files[0].text());
+            const imported = data.permissions;
+            if (data.version !== 1 || data.source_id !== sid || imported?.artwork_sha256 !== reviewed.artwork_sha256 ||
+                !imported.values || typeof imported.values !== 'object' || Array.isArray(imported.values) ||
+                Object.keys(imported.values).some(key => !fields().some(input => input.name === key)) ||
+                Object.values(imported.values).some(value => typeof value !== 'string' || value.length > 512 || /[\x00-\x1f]/.test(value)) ||
+                ('permission_status' in imported.values && !Object.hasOwn(permissionStatus, imported.values.permission_status)))
+              throw new Error('Metadata does not match this source and artwork or contains invalid fields.');
+            populate({...reviewed.values, ...imported.values});
+            message.textContent = 'Imported into editor. Review and save to apply.';
+          } catch(error) { message.textContent = error.message; }
+          finally { file.value = ''; }
+        });
+        editor.addEventListener('submit', async event => {
+          event.preventDefault();
+          if (posting || !reviewed) return;
+          posting = true;
+          const save = editor.querySelector('[type="submit"]');
+          save.disabled = true; edit.disabled = true;
+          try {
+            // Save only explicit changes; retain packaged defaults and other overrides.
+            const values = Object.fromEntries(fields().map(input => [input.name,input.value]).filter(([key,val]) => val !== (reviewed.values[key] || '')));
+            const result = await checkedMutation('/api/source-permissions', {source_id:sid}, data => {
+              const current = sourceAt(data,sid);
+              if (!current?.rights || !same(reviewed,current.rights))
+                throw new Error('Permission metadata or artwork changed. Cancel and reopen to review; no edits were applied.');
+              const prior = current.profile?.license_permissions || {};
+              const saved = Object.fromEntries(Object.entries(prior.values || {}).filter(([key]) =>
+                key.startsWith('content_') || prior.artwork_sha256 === reviewed.artwork_sha256));
+              return {permissions:{artwork_sha256:reviewed.artwork_sha256, values:{...saved,...values}}};
+            }, 'Could not save permissions');
+            paintRights(panel,result.rights);
+            editor.hidden = true; reviewed = null; message.textContent = 'License / permissions saved.'; edit.focus();
+          } catch(error) { message.textContent = error.message; }
+          finally { posting = false; save.disabled = false; edit.disabled = false; }
+        });
       }
       const stateKey = 'theaxiom-source-view';
       try {
