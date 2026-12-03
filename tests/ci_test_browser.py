@@ -183,7 +183,7 @@ def exercise_artwork_rendering(browser, base, viewport):
              icon_png=defaults[source_id]["icon_png"])
         for source_id in (sid, "ifixit", "openstreetmap", "openstreetmap-world", "standard-ebooks", "fema-ready", "wikivoyage", "wikibooks", "epa-water", "cdc",
                           "usda-preservation", "usda-canning-introduction", "usda-canning-fruit", "usda-canning-tomatoes", "usda-canning-vegetables", "usda-canning-meat", "usda-canning-pickles", "usda-canning-jams", "nchfp-freezing", "nchfp-drying", "usda-extension", "usda-fooddata-central", "food-safety-cold-storage", "food-safety-power-outage", "mdwiki", "red-cross",
-                          "wiktionary", "wikisource", "wikiquote", "wikiversity", "wikimedia-commons")
+                          "wiktionary", "wikisource", "wikiquote", "wikiversity", "wikimedia-commons", "practical-action", "internet-archive")
     ]
     groups = [
         dict(kind="collections", group_id="wiki-library", name="Starter group", source_ids=[sid]),
@@ -208,7 +208,9 @@ def exercise_artwork_rendering(browser, base, viewport):
             with (patch.object(admin_api.AdminAPIHandler, "_public_library", return_value=(sources, groups)),
                   patch.object(admin_api.SOURCE_CATALOG, "get", return_value=catalog)):
                 page.goto(base + "/")
-            expect(page.locator(".artwork-notice")).to_have_count(7)
+            expect(page.locator(".artwork-notice")).to_have_count(9)
+            expect(page.locator(".artwork-notice").filter(has_text="not endorsed by Practical Action")).to_have_count(1)
+            expect(page.locator(".artwork-notice").filter(has_text="not endorsed by Internet Archive")).to_have_count(1)
             expect(page.locator(".artwork-notice").filter(has_text="not endorsed by Wiki Project Med Foundation")).to_have_count(1)
             expect(page.locator(".artwork-notice").filter(has_text="not endorsed by FoodSafety.gov")).to_have_count(1)
             expect(page.locator(".artwork-notice").filter(has_text="not endorsed by the University of Georgia or NCHFP")).to_have_count(1)

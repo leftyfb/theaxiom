@@ -1227,3 +1227,57 @@ def test_distinct_wikimedia_artwork_upgrade_preserves_source_identity(tmp_path):
         assert upgraded["sources"] == saved["sources"]
         assert upgraded["groups"] == saved["groups"]
         assert store.get() == upgraded
+
+
+
+def test_practical_action_and_archive_artwork_upgrade_preserves_source_identity(tmp_path):
+    from hashlib import sha256
+
+    previous = {
+        "practical-action": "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",
+        "internet-archive": "iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAsTAAALEwEAmpwYAAADcElEQVR4nO2dy2oUQRSGSwWXBgVBTVLlhBhB8C2CmXNGBZUmVTN7QYOCunCZFxAvC3Hhzn12UfA5jPd3CMZoNlEilQQEL+lO5vKFnvNBbXv+//zVp6ubmm7nDMMwDMMwDMMw/uB0Z+ZsiPo4JF0KUb+FpBs29P812KrRkk/yaKwt5/c+oebnD4Ykd0OSNSu47m3SRfnpozw9VxSHd118n/SVFV57crb7pK9zTSvXP0S5Z8XX3rbaqHeq93xrOxu9n4Cy1piVqfLZn+SJzX7ty0IjX5grtB99awFon1Z68qbCGaCrFoD25wyIulIlgB0PUnqAISd0Wz8LoDssABgLAMYCgLEAYCwAGAsAxgKAsQBgLAAYC6AGAdjDuNSvh3HytTwAexy9wT6O3toB0UcRwzt80gelAeStFCHJD1psqN2Q76OpdcZVIW+l4AVrrYaPettVJe9jyVspaNGhNkMWd7UtZZsDvt26brvhtJvCr/l2674rikNur+StFD7Jw3wFtyWqVin8aq5Vrlnlnr8bygS4mhNo/7gAGNw/LgAG948LgMH94wJgcP+4ABjcPy4ABvePC4DB/Q9CQCPf/EVZyM/Py36vbORj5GNV2ptfgdoH0JiVqRBludvC/zWiLPcihNoH4KMs9Lz4v8+Ghf3uHxfgo66g+/Nh/7gAbwHQAYi1IDKAhl2E+R7YsGUoG8B+BvePC4DB/eMCYHD/uAAY3D8uAAb3jwuAwf3jAmBw/7gAGNw/LgAG948LgMH94wJgcP+4ABjcPy4ABvePC4DB/eMCYHD/uAAY3D8uAAb3jwuAwf3jAmBw/7gAGNw/LgAG948LgMH94wJgcP+4ABjcf9me/clO84irKRPF9EjX7wPqFp/0446zILauuJrik1wrCeD9AETs/G0ZH/WDb7eOupoxVlw45qN82rkFyWLfhfgoc2V9cPMsaevVOrSjiWJ6ZHPmR/1c5juk5o2+CxrtNMfshU76rwDWx4rWqBsEIerz8tkwXMMnfeYGxXi8fKoX/2AMNRk+6ZdQ6Ak3SMKsiLUi3fpaXlsuOgIf9VYWQM/AwH6qcM6RjKfmpWFsRz7qio/acvuByaJ5fPsDcOvDMOtDkhe+M3PS7TfyMiwkvZlvSHySdzV5x9xqvsP1UV/mdf7AlpqGYRiGYRiGYbi68gtihVsUJSkLzwAAAABJRU5ErkJggg=="
+    }
+    legacy = {
+        "practical-action": "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAD8klEQVR42p1VQWtcVRg957v3vTFga5Jaa4ixie4CosVFk9fFCGKhSxdvoSgIQnXjvguhBH+B1YUrNwYqjhVXtRupsSVTRiJUNAhSpDq0lYaCmyYzc+89Lua9ZBIVmn7wNvfe993vO+d85xL7CwLQwsLCNICXSMbtDVIAvKSr7Xb7Zn3W9pO9LMvhebNTWZYtm9myOXfenDsPctl5vwyzcvSsx0OEB44KQJJEQAAgqe7kKAC0Wi0BgD3MBSKnK0i45xOBp+tjNab7wR/NZtMNQrhkZi/HGCNJV+0nM7OU0k+Z98dXVla2AHC/HajX6x1EVSXJ0QJZwXRkC3iyXrP9dgBgEsBEjfmu2yVIOmT9fg3Tg3NQliUBwPJ8CsABpbQXYgKQc84DmK7/2TfJSmnazBogEwAKkKp2JCWSEDm3rbiyLN3/JZufn9fS0tK2IqokczSDJJkZkNKtJOVmdliSSMLMnt2L6wPKH6Eoik98lr0TQhiYWZZSuiRp2jn3XEpp4JzLYozf9ra2Tq2trQ384uLim2bWAxBCCDCzhpnlMguI8a73/s+NjY0b6+vrfQCk2VRNKEmA/FXDDpBSqtefyrLsAIB7BmBS0jmaXcgbjQsi35Z0EDG+IvLrEGNnYnLyclEUJyspzqaKYJIgeZNSd1RJAA5VaoO12+0PAfwoCZBgZpdXV1c/Wl1dfYvSOTN7lGRB8tOiKI4DmBjRJRTjbQB3quTUMMZry7CyLHOZuZEKxirimVL6RtIgxhgBPC7yVQB5BYOloe5/AfDHyMzJzDzJmZq4uGuaSLVarVgJYBNAADlGs/uMcRbkwQoGSykJZqclzcQYQdLVUmUlVf8f07hjXOSEpIxASin1AGwBaIzW483eE4C0Z/Bq0/vXoJHsA1BZlg7ka34YJvJzSredcyYp1fXElAYxxrBroiVEafbF06czP5IYaUj0ycUTJ9Ttdo+ZWTOGsC7yq7+npj54rNv9zA2x1raZmWWVB23nGfo0Z/z165N+j7wA6VYM4Tt4f9WR74cQ7ly7du1es9l8pE8eraCoYzPGeFekJ3CYQFa7KoHxLMuOeABu5x0hBNzodDpXduF29qzdv3hxPG80nqh8R845hcHgi5DnZ7i5OZbl+Zckj8UYkyQjeSD2+zPWarX6BAbbr5INaWk2m77iyGFpKZGclDQhiSAlgIn87YeVlTudTud3SLeqAlUVmyvL5qwoineV0gs7KtbJhYWF1weDwRiAVJYlAMA59wzJcZIiYATgyY26MEl/kaSRMFJmBgLPe0k9OndmRAljZsZer2fV450wlOHPIt8wIEhilBzJKyOEf9wP4XuTegIQQ8gI3PwHpZwW7bE+1mwAAAAASUVORK5CYII=",
+        "internet-archive": "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAD3klEQVR42rWWv09USxTHPzNzf+xeYnBFshiigQsxgQJCoLEylv4RNPSU1r5K/RtsrOz8E+iAigqyJPJDCMkGEkJ0o2aXnbt3jgWZ8S4Pi/de3mlm5szM+fk9Z0bleS5USCmF1hqlFGVZMhgMsNZyfX1NvV4HoNfrkSQJaZoSRRFRFAHgnENEEPktMqoKd84FgUVRUK/XuX//PouLiywsLLC0tISI0Gq1ODg44PPnz3z9+pVOpwNArVYjiiKMMSilbgz2HiiliOOYsbEx5ubmgtD5+XkePnzIXfTz509OTk7Y29tjf3+fVqvF2dkZvV4P59yNgpmZGbHWMj09zfr6OtPT02RZFsJRFAVFUTAYDIaEG2OIoog4jjHGYK2l2+3S6XR4+/YtrVaLer1OJCJEUcTFxQWHh4d0u90hC7y71bh6j0WEsiwREbTW1Ot1jo+POT4+Jk1TnHM3OVBKYa3lxYsXPHv2jP9CGxsbfPjwgVqthoj8ViAifPz4kYODAw4PD7HWIiI0m01GR0f58uVL8MIYw8zMDFdXV1xdXaGUIssy8jxna2sLY8xvjXmey9OnT+XBgwfy6tUrabfb8vLlSxkZGZGRkRF5//69nJ6eSp7n0mg05N69e7K8vCztdlvevHkjaZpKlmWyuroq7XZb1tbWZHx8XGZnZyXPc4mqEJ2YmGBycpKpqSl2d3dJ05Q8z5mamuLx48cAlGXJkydPmJycJM9zxsfHh3iPHj2iLEu01jjn0NWk+VDFcUxRFABorRERkiShKAqstcRxjAeHR1oUReFuFRAaQEQwxlCr1VBKBQRorQOvVquFS1WeMQbnHEmSoJQiSZKhpAcFWmviOAYgTdPA8xeSJAltwJ9LkgStdfC0Og4pqIbpT+s/zW/zbu9p/mfS1Trw1eucQymFcy7wyrIMFvp5WZZDd6od9W8eOOfo9/sAYXTOYa0NPI80v18URRB227g7FXho9vv9AE+vwI9esD/nMX/XufAe+BD59mCtDfDr9Xqho3ql19fXQ+eNMUO8Oz2ouueF9/t9nHOheHzMu91uqBfP8yH0cA5tvdFo/OUXSZJQliWbm5t0Oh2MMSRJwuXlJdvb2xRFEeoiTVN2dnY4OjoiTVO01hhj2N7e5vz8PFS2yvNcfOJev37N8vLyUOX2ej0GgwFZloUuWZYl3W6XKIpCVfsQbW5u8u7dO7Isu2knSikGgwHNZhNrLe12eyhR1Q/A7Y9BFdreK+cczWaTb9++3XwIjDF8//6d58+fs7CwwI8fP8Jj8U/IG7GyssLR0RGfPn1idHR0+NG/3aj+DYnIUH38AqZyX/Av/vAiAAAAAElFTkSuQmCC"
+    }
+    expected_hashes = {
+        "practical-action": "07ed5d2d57a7d0fb5b5f003be1720dd90673320ab3c7fbbe7fcf716cfe97cd03",
+        "internet-archive": "e2121aa9fc5eda32941ea946994f66f33b81ac3bed8a921a9b789822f6d08341"
+    }
+    ids = set(previous)
+    defaults = source_catalog.source_defaults()
+    artwork = {sid: defaults[sid]["icon_png"] for sid in ids}
+    assert len(set(artwork.values())) == 2
+    for sid in ids:
+        hashes = defaults[sid]["icon_update"]
+        assert sha256(artwork[sid].encode("ascii")).hexdigest() == expected_hashes[sid]
+        assert sha256(previous[sid].encode("ascii")).hexdigest() == hashes["previous_sha256"]
+        assert sha256(legacy[sid].encode("ascii")).hexdigest() in hashes["additional_previous_sha256s"]
+    for index, scenario in enumerate(("previous", "legacy", "custom", "empty", "missing")):
+        store = catalog_store.CatalogStore(tmp_path / str(index) / "sources.json")
+        store.get()
+        saved = json.loads(store.path.read_bytes())
+        saved["seed_version"] = 25
+        renamed = {sid: "imported-" + sid for sid in ids} if scenario in ("legacy", "custom", "missing") else {}
+        resolved = {renamed.get(sid, sid): sid for sid in ids}
+        for row in saved["sources"]:
+            sid = row["source_id"]
+            if sid not in ids:
+                continue
+            row["source_id"] = renamed.get(sid, sid)
+            if scenario == "missing":
+                row["profile"].pop("icon_png")
+            else:
+                row["profile"]["icon_png"] = {"previous": previous[sid], "legacy": legacy[sid], "custom": source_catalog.WIKIPEDIA_SOURCE["icon_png"], "empty": ""}[scenario]
+        for group in saved["groups"]:
+            group["source_ids"] = [renamed.get(member, member) for member in group["source_ids"]]
+        store.path.write_text(json.dumps(saved))
+        upgraded = store.get()
+        if scenario in ("previous", "legacy", "missing"):
+            for row in saved["sources"]:
+                if row["source_id"] in resolved:
+                    row["profile"]["icon_png"] = artwork[resolved[row["source_id"]]]
+        assert upgraded["sources"] == saved["sources"]
+        assert upgraded["groups"] == saved["groups"]
+        assert store.get() == upgraded

@@ -27,6 +27,23 @@ in the current catalog. See 18 U.S.C. § 706 and the publisher's mark terms.
 
 Bundled publisher artwork in src/theaxiom/config.json:
 
+- Practical Action: original publisher-hosted 192 x 192 PNG,
+  https://practicalaction.org/wp-content/uploads/2022/09/cropped-pA-Logo-192x192.png
+  Original SHA-256: 21fdb2704be1b46bb9323ae0a52356609c6538aae94521d4c73938ed0de0a6ab
+  Proportionally downsampled to 96 x 96; original colors/background retained.
+  Publisher marks are reserved; no separate permission to redistribute the mark
+  has been established. See https://practicalactionpublishing.com/conditions-of-use
+  Source identification only; no affiliation or endorsement implied.
+
+- Internet Archive: original publisher-hosted 180 x 180 PNG,
+  https://archive.org/offshoot_assets/apple-touch-icon.png
+  Original SHA-256: ad5f8f1006f3c186969509a1c4fab0b9c1284af4bfb7842b7b5e4f008ae2ec5d
+  Proportionally downsampled to 96 x 96; original colors/background retained.
+  Publisher marks are reserved; no separate permission to redistribute the mark
+  has been established. See https://archive.org/about/terms.php
+  Source identification only; no affiliation or endorsement implied.
+
+
 - Wiktionary: Smurrayinchester.
   https://commons.wikimedia.org/wiki/File:Wiktionary-logo.svg
   Original SVG SHA-256: 30248be402c5890c0340b8289e6f5a482b4cdac1af7fd1865b2b56c33df14abd

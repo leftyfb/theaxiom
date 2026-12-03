@@ -21,6 +21,8 @@ See [NOTICE](../NOTICE) for the upstream licenses and artwork attribution.
 | Wikiquote | [Wikiquote vector](https://commons.wikimedia.org/wiki/File:Wikiquote-logo.svg) by Neolux; SVG by Rei-artur and -xfi-; proportionally rendered on a 96 × 96 canvas; original SVG SHA-256 `5fba157de4a2006d667e56b8cafeed5ba2c2d8fb9e928bf25eac52b8785fb292` |
 | Wikiversity | [Wikiversity vector](https://commons.wikimedia.org/wiki/File:Wikiversity_logo_2017.svg) by Julian Herzog, based on Snorky; proportionally rendered on a 96 × 96 canvas; original SVG SHA-256 `6541262f591e50e0c465b0862298af0c84b1df7b6110d50aab4f4ca19a008bb0` |
 | Wikimedia Commons | [Wikimedia Commons vector](https://commons.wikimedia.org/wiki/File:Commons-logo.svg) by Reidab, Grunt, 3247 and Pumbaa; proportionally rendered on a 96 × 96 canvas; original SVG SHA-256 `237a16a3b700df34ca0f1ec20489250da236a2b709e4aafe098d77ddb4c0f34b` |
+| Practical Action | [Publisher-hosted 192 × 192 PNG](https://practicalaction.org/wp-content/uploads/2022/09/cropped-pA-Logo-192x192.png), proportionally downsampled to 96 × 96; original SHA-256 `21fdb2704be1b46bb9323ae0a52356609c6538aae94521d4c73938ed0de0a6ab`; standalone mark reuse permission unconfirmed |
+| Internet Archive | [Publisher-hosted 180 × 180 PNG](https://archive.org/offshoot_assets/apple-touch-icon.png), proportionally downsampled to 96 × 96; original SHA-256 `ad5f8f1006f3c186969509a1c4fab0b9c1284af4bfb7842b7b5e4f008ae2ec5d`; standalone mark reuse permission unconfirmed |
 | CDC | [Original blue-and-white CDC vector with agency name](https://commons.wikimedia.org/wiki/File:United_States_Centers_for_Disease_Control_and_Prevention_logo.svg), rendered proportionally on a transparent 96 × 96 canvas; original SVG SHA-256 `aa6fb688094602d7051f3e2b9bb2dded86aa8ce2a804df43d954d8a62b2c9d06` (U.S. public domain for copyright purposes per Commons; separate written agency permission not obtained) |
 | EPA | [Intact blue EPA wordmark](https://commons.wikimedia.org/wiki/File:EPA_logo.svg), rendered proportionally and centered on a transparent 96 × 96 canvas; original SVG SHA-256 `d6fdb0b9833096a4b4a820621c6735f4ac432744f5339588ae1cf7ef3b5486cf` (U.S. public domain per Commons; separate agency permission not obtained) |
 | FEMA / Ready.gov | [Original agency green campaign wordmark](https://commons.wikimedia.org/wiki/File:Ready.gov_logo.png), 300 × 171 PNG proportionally downsampled and centered on a transparent 96 × 96 canvas (U.S. public domain per Commons; standalone mark permission unconfirmed) |
@@ -110,6 +112,13 @@ retained; see NOTICE. Wikimedia Commons has no configured archive endpoint,
 so its seeded record is upgraded by its canonical ID rather than assuming
 an imported source's identity from its title.
 
+Practical Action (#223) and Internet Archive (#227) restore their publisher-hosted
+favicon marks from native 192 × 192 and 180 × 180 PNGs, respectively.
+Both retain the original shapes, colors and backgrounds without redraw or
+upscaling. The source and archive providers remain credited separately from
+publication authors. No separate mark redistribution permission has been
+established; visible non-endorsement notices accompany both. See NOTICE.
+
 ## Publisher marks pending review
 
 The catalog at `87957e4b8f86d69db1a91283df1c63561a8defb7` used publisher
@@ -117,7 +126,7 @@ marks for the following sources. Their deployed glyphs are retained pending
 review of the original artwork and permission to bundle it with offline cards.
 
 - [OpenStax](https://d3bxy9euw4e147.cloudfront.net/oscms-prodcms/media/documents/instructor_quick_start_guide_1.pdf#page=2) has specific requirements for reproduction of its marks.
-- Hesperian, Practical Action, Internet Archive, HearHam and Kolibri/Khan Academy require
+- Hesperian, HearHam and Kolibri/Khan Academy require
   confirmation of artwork provenance or reuse terms.
 - Open Food Facts publishes [official vectors and a graphic charter](https://openfoodfacts.github.io/openfoodfacts-design/).
   Redistribution terms for the mark remain unverified. The earlier catalog
@@ -148,11 +157,9 @@ license, not any publisher's logo license.
 | `openstax` | `notebook` |
 | `stack-exchange` | `messages-square` |
 | `linux-docs` | `terminal` |
-| `practical-action` | `settings` |
 | `noaa` | `cloud-sun` |
 | `amateur-radio` | `radio` |
 | `food-reference` | `utensils` |
-| `internet-archive` | `archive` |
 | `open-food-facts` | `scan-barcode` |
 | `hearham` | `antenna` |
 
