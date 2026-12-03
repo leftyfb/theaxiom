@@ -10,37 +10,38 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Retrieve publisher original logo and icon
+      - name: Extract original shield used by publisher favicon
         run: |
           curl -LfsS --proto '=https' --max-time 30 --max-filesize 1000000 'https://nchfp.uga.edu/assets/build/assets/images/temp/logo@2x.png' -o /tmp/logo.png
-          curl -LfsS --proto '=https' --max-time 30 --max-filesize 1000000 'https://nchfp.uga.edu/assets/build/assets/images/favicon.ico' -o /tmp/logo.ico
           python3 -m pip install --quiet pillow
           python3 - <<'PY'
           from PIL import Image
           from pathlib import Path
           import hashlib, base64, io
-          for kind, filename in [('HEADER','/tmp/logo.png'),('ICON','/tmp/logo.ico')]:
-              raw = Path(filename).read_bytes()
-              with Image.open(io.BytesIO(raw)) as im:
-                  sizes = sorted(im.ico.sizes()) if kind == 'ICON' else [im.size]
-                  if kind == 'ICON':
-                      im = im.ico.getimage(max(sizes))
-                  print(kind+'_SIZE='+str(im.size), 'available='+str(sizes))
-                  print(kind+'_ORIGINAL_SHA256='+hashlib.sha256(raw).hexdigest())
-                  im = im.convert('RGBA')
-                  preview = im.copy()
-                  preview.thumbnail((380,380), Image.Resampling.LANCZOS)
-                  buf = io.BytesIO()
-                  preview.save(buf,format='PNG',optimize=True)
-                  print(kind+'_PREVIEW='+base64.b64encode(buf.getvalue()).decode('ascii'))
-                  if max(im.size) >= 96:
-                      im.thumbnail((96,96), Image.Resampling.LANCZOS)
-                      canvas = Image.new('RGBA',(96,96))
-                      canvas.paste(im,((96-im.width)//2,(96-im.height)//2))
-                      buf = io.BytesIO()
-                      canvas.save(buf,format='PNG',optimize=True)
-                      encoded=base64.b64encode(buf.getvalue()).decode('ascii')
-                      if len(encoded) <= 12*1024:
-                          print(kind+'_ARTWORK='+encoded)
-                          print(kind+'_ARTWORK_SHA256='+hashlib.sha256(encoded.encode('ascii')).hexdigest())
+          raw=Path('/tmp/logo.png').read_bytes()
+          assert hashlib.sha256(raw).hexdigest() == '56ebe984902d244f146a411959d0c71d19eeebda3e808735037b1771f7d7bcc5'
+          im=Image.open(io.BytesIO(raw)).convert('RGBA')
+          assert im.size == (744,190)
+          # Locate the blank vertical gutter between the shield and the wordmark.
+          alpha=im.getchannel('A')
+          runs=[]
+          for x in range(im.width):
+              if alpha.crop((x,0,x+1,im.height)).getbbox() is None:
+                  if runs and runs[-1][-1] == x-1: runs[-1].append(x)
+                  else: runs.append([x])
+          gutter=next(g for g in runs if g[0]>=100 and g[0]<=180 and len(g)>=4)
+          shield=im.crop((0,0,gutter[0],im.height))
+          shield=shield.crop(shield.getbbox())
+          assert shield.width>=96 and shield.height>=96, shield.size
+          print('SHIELD_NATIVE_SIZE='+str(shield.size))
+          print('ORIGINAL_SHA256='+hashlib.sha256(raw).hexdigest())
+          shield.thumbnail((96,96),Image.Resampling.LANCZOS)
+          canvas=Image.new('RGBA',(96,96))
+          canvas.paste(shield,((96-shield.width)//2,(96-shield.height)//2))
+          buf=io.BytesIO()
+          canvas.save(buf,format='PNG',optimize=True)
+          encoded=base64.b64encode(buf.getvalue()).decode('ascii')
+          assert len(encoded)<=12*1024
+          print('ARTWORK_BASE64='+encoded)
+          print('ARTWORK_SHA256='+hashlib.sha256(encoded.encode('ascii')).hexdigest())
           PY
