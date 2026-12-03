@@ -1113,7 +1113,7 @@ def test_mdwiki_restored_vector_artwork_upgrade_preserves_source_identity(tmp_pa
         saved = json.loads(store.path.read_bytes())
         saved["seed_version"] = 22
         row = next(r for r in saved["sources"] if r["source_id"] == sid)
-        imported = "mdwiki_en_all_maxi_2025-11"
+        imported = "mdwiki-en-all-maxi-2025-11"
         row["source_id"] = imported
         for group in saved["groups"]:
             group["source_ids"] = [imported if member == sid else member for member in group["source_ids"]]
