@@ -16,6 +16,11 @@ See [NOTICE](../NOTICE) for the upstream licenses and artwork attribution.
 | NCHFP freezing and drying | [Original NCHFP website header](https://nchfp.uga.edu/assets/build/assets/images/temp/logo@2x.png), intact 132 × 190 UGA shield component matching the [publisher favicon](https://nchfp.uga.edu/assets/build/assets/images/favicon.ico) and previous catalog mark, proportionally downsampled to a transparent 96 × 96 canvas; original SHA-256 `56ebe984902d244f146a411959d0c71d19eeebda3e808735037b1771f7d7bcc5` (UGA rights reserved, permission unconfirmed) |
 | FoodSafety.gov (cold storage and power outage) | [Official HHS wordmark reference](https://www.hhs.gov/programs/topic-sites/index.html); matching mark extracted from a [native website-header capture](https://www.werfoodsafety.com/about-6), 217 × 41 crop from 308 × 82 PNG, proportionally downsampled to a transparent-padded 96 × 96 canvas; capture SHA-256 `1e058d2fcbd4e32ef180e4ca495dabd00f85984e709782ddead811fe292421bb` (original publisher binary unavailable, redistribution permission unconfirmed) |
 | WikiMed / MDWiki | [Wiki Project Med Foundation original vector by Isarra](https://commons.wikimedia.org/wiki/File:Wiki_Project_Med_Foundation_logo.svg), rendered proportionally on a transparent 96 × 96 canvas under CC BY-SA 3.0; original SVG SHA-256 `471debdab839c66a1a9bce0031571a12cf367dee41f5f602727051c2a56f5308` |
+| Wiktionary | [Wiktionary vector](https://commons.wikimedia.org/wiki/File:Wiktionary-logo.svg) by Smurrayinchester; proportionally rendered on a 96 × 96 canvas; original SVG SHA-256 `30248be402c5890c0340b8289e6f5a482b4cdac1af7fd1865b2b56c33df14abd` |
+| Wikisource | [Wikisource vector](https://commons.wikimedia.org/wiki/File:Wikisource-logo.svg) by Nicholas Moreau (Zanimum), Kils, and Rei-artur; proportionally rendered on a 96 × 96 canvas; original SVG SHA-256 `211b332af6138a7c2d5fce0b58586c63e03ea418060539dd315e61c0c0e49e95` |
+| Wikiquote | [Wikiquote vector](https://commons.wikimedia.org/wiki/File:Wikiquote-logo.svg) by Neolux; SVG by Rei-artur and -xfi-; proportionally rendered on a 96 × 96 canvas; original SVG SHA-256 `5fba157de4a2006d667e56b8cafeed5ba2c2d8fb9e928bf25eac52b8785fb292` |
+| Wikiversity | [Wikiversity vector](https://commons.wikimedia.org/wiki/File:Wikiversity_logo_2017.svg) by Julian Herzog, based on Snorky; proportionally rendered on a 96 × 96 canvas; original SVG SHA-256 `6541262f591e50e0c465b0862298af0c84b1df7b6110d50aab4f4ca19a008bb0` |
+| Wikimedia Commons | [Wikimedia Commons vector](https://commons.wikimedia.org/wiki/File:Commons-logo.svg) by Reidab, Grunt, 3247 and Pumbaa; proportionally rendered on a 96 × 96 canvas; original SVG SHA-256 `237a16a3b700df34ca0f1ec20489250da236a2b709e4aafe098d77ddb4c0f34b` |
 | CDC | [Original blue-and-white CDC vector with agency name](https://commons.wikimedia.org/wiki/File:United_States_Centers_for_Disease_Control_and_Prevention_logo.svg), rendered proportionally on a transparent 96 × 96 canvas; original SVG SHA-256 `aa6fb688094602d7051f3e2b9bb2dded86aa8ce2a804df43d954d8a62b2c9d06` (U.S. public domain for copyright purposes per Commons; separate written agency permission not obtained) |
 | EPA | [Intact blue EPA wordmark](https://commons.wikimedia.org/wiki/File:EPA_logo.svg), rendered proportionally and centered on a transparent 96 × 96 canvas; original SVG SHA-256 `d6fdb0b9833096a4b4a820621c6735f4ac432744f5339588ae1cf7ef3b5486cf` (U.S. public domain per Commons; separate agency permission not obtained) |
 | FEMA / Ready.gov | [Original agency green campaign wordmark](https://commons.wikimedia.org/wiki/File:Ready.gov_logo.png), 300 × 171 PNG proportionally downsampled and centered on a transparent 96 × 96 canvas (U.S. public domain per Commons; standalone mark permission unconfirmed) |
@@ -89,14 +94,28 @@ without redrawing or upscaling a bitmap. The 96 × 96 PNG remains under
 licensing. Separate trademark permission has not been established. A visible
 attribution and non-endorsement statement accompanies the mark in the library.
 
+The five Wikimedia sources (#213–217) each use a distinct existing vector,
+not a shared logo. Wikisource, Wikiquote, Wikiversity and Wikimedia Commons
+restore the corresponding former marks. Wiktionary's former bracketed-W
+favicon lacks a verified publisher-original high-resolution version; the
+[official multilingual tile mark](https://commons.wikimedia.org/wiki/File:Wiktionary-logo.svg) is used instead, as listed
+in the [Wikimedia trademark directory](https://foundation.wikimedia.org/wiki/Legal:Wikimedia_trademarks). No raster upscaling or newly
+drawn substitutes are used. Attribution and CC BY-SA 3.0 treatment follow that
+directory (the Wikiquote SVG file page independently describes the work as
+public domain). The Wikimedia Foundation trademark policy, including sections
+5.1 and 5.2 concerning mirrors and links, applies separately. Permission for
+these offline source cards has not been established. The same attribution and
+non-affiliation approach as the restored Wikibooks and Wikivoyage marks is
+retained; see NOTICE. Wikimedia Commons has no configured archive endpoint,
+so its seeded record is upgraded by its canonical ID rather than assuming
+an imported source's identity from its title.
+
 ## Publisher marks pending review
 
 The catalog at `87957e4b8f86d69db1a91283df1c63561a8defb7` used publisher
 marks for the following sources. Their deployed glyphs are retained pending
 review of the original artwork and permission to bundle it with offline cards.
 
-- Wiktionary, Wikisource, Wikiquote, Wikiversity and
-  Wikimedia Commons fall under the Wikimedia policy linked above.
 - [OpenStax](https://d3bxy9euw4e147.cloudfront.net/oscms-prodcms/media/documents/instructor_quick_start_guide_1.pdf#page=2) has specific requirements for reproduction of its marks.
 - Hesperian, Practical Action, Internet Archive, HearHam and Kolibri/Khan Academy require
   confirmation of artwork provenance or reuse terms.
@@ -124,11 +143,6 @@ license, not any publisher's logo license.
 | Source ID | Lucide glyph |
 | --- | --- |
 | `hesperian` | `stethoscope` |
-| `wiktionary` | `languages` |
-| `wikisource` | `scroll-text` |
-| `wikiquote` | `quote` |
-| `wikiversity` | `graduation-cap` |
-| `wikimedia-commons` | `images` |
 | `gutenberg` | `book-open` |
 | `kolibri` | `school` |
 | `openstax` | `notebook` |

@@ -27,6 +27,36 @@ in the current catalog. See 18 U.S.C. § 706 and the publisher's mark terms.
 
 Bundled publisher artwork in src/theaxiom/config.json:
 
+- Wiktionary: Smurrayinchester.
+  https://commons.wikimedia.org/wiki/File:Wiktionary-logo.svg
+  Original SVG SHA-256: 30248be402c5890c0340b8289e6f5a482b4cdac1af7fd1865b2b56c33df14abd
+  Multilingual tile mark; former bracketed-W favicon has no verified publisher-original high-resolution version.
+- Wikisource: Nicholas Moreau (Zanimum), Kils, and Rei-artur.
+  https://commons.wikimedia.org/wiki/File:Wikisource-logo.svg
+  Original SVG SHA-256: 211b332af6138a7c2d5fce0b58586c63e03ea418060539dd315e61c0c0e49e95
+  Textless iceberg mark.
+- Wikiquote: Neolux; SVG by Rei-artur and -xfi-.
+  https://commons.wikimedia.org/wiki/File:Wikiquote-logo.svg
+  Original SVG SHA-256: 5fba157de4a2006d667e56b8cafeed5ba2c2d8fb9e928bf25eac52b8785fb292
+  Blue quotation mark; Commons labels this SVG public domain, while the Foundation's trademark directory lists CC BY-SA 3.0 for the project artwork; retain attribution and the more conservative CC BY-SA treatment.
+- Wikiversity: Julian Herzog, based on Snorky.
+  https://commons.wikimedia.org/wiki/File:Wikiversity_logo_2017.svg
+  Original SVG SHA-256: 6541262f591e50e0c465b0862298af0c84b1df7b6110d50aab4f4ca19a008bb0
+  2017 textless blue building mark.
+- Wikimedia Commons: Reidab, Grunt, 3247 and Pumbaa.
+  https://commons.wikimedia.org/wiki/File:Commons-logo.svg
+  Original SVG SHA-256: 237a16a3b700df34ca0f1ec20489250da236a2b709e4aafe098d77ddb4c0f34b
+  Red and blue Commons emblem.
+  All five are rendered proportionally from the listed vectors to 96 x 96 PNGs
+  with transparent padding as appropriate, without bitmap enlargement or
+  redrawing. Copyright attribution and CC BY-SA 3.0 treatment follow the
+  Wikimedia Foundation's trademark directory (https://foundation.wikimedia.org/wiki/Legal:Wikimedia_trademarks); see https://creativecommons.org/licenses/by-sa/3.0/.
+  The trademarks remain the property of the Wikimedia Foundation. Sections
+  5.1 and 5.2 of its trademark policy restrict mirrors and links to non-Wikimedia
+  sites (https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_Trademark_Policy/en). Separate permission for these offline cards has not been
+  established; source identification is not endorsement.
+
+
 - Wiki Project Med Foundation logo by Isarra (28 January 2013).
   https://commons.wikimedia.org/wiki/File:Wiki_Project_Med_Foundation_logo.svg
   Publisher reference: https://mdwiki.org/wiki/File:Wiki_Project_Med_Foundation_logo.svg

@@ -182,7 +182,8 @@ def exercise_artwork_rendering(browser, base, viewport):
              category="ZIM", language="English", description="Offline reference",
              icon_png=defaults[source_id]["icon_png"])
         for source_id in (sid, "ifixit", "openstreetmap", "openstreetmap-world", "standard-ebooks", "fema-ready", "wikivoyage", "wikibooks", "epa-water", "cdc",
-                          "usda-preservation", "usda-canning-introduction", "usda-canning-fruit", "usda-canning-tomatoes", "usda-canning-vegetables", "usda-canning-meat", "usda-canning-pickles", "usda-canning-jams", "nchfp-freezing", "nchfp-drying", "usda-extension", "usda-fooddata-central", "food-safety-cold-storage", "food-safety-power-outage", "mdwiki", "red-cross")
+                          "usda-preservation", "usda-canning-introduction", "usda-canning-fruit", "usda-canning-tomatoes", "usda-canning-vegetables", "usda-canning-meat", "usda-canning-pickles", "usda-canning-jams", "nchfp-freezing", "nchfp-drying", "usda-extension", "usda-fooddata-central", "food-safety-cold-storage", "food-safety-power-outage", "mdwiki", "red-cross",
+                          "wiktionary", "wikisource", "wikiquote", "wikiversity", "wikimedia-commons")
     ]
     groups = [
         dict(kind="collections", group_id="wiki-library", name="Starter group", source_ids=[sid]),
