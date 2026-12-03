@@ -1,0 +1,25 @@
+name: NCHFP artwork retrieval
+on:
+  push:
+    branches: [asset-nchfp-208-209]
+    paths: ['.github/workflows/nchfp-artwork-retrieval.yml']
+permissions:
+  contents: read
+jobs:
+  artwork:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Inspect publisher website artwork
+        run: |
+          curl -LfsS --proto '=https' --max-time 30 --max-filesize 1500000 'https://nchfp.uga.edu/' -o /tmp/nchfp.html
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          class Parser(HTMLParser):
+              def handle_starttag(self, tag, attrs):
+                  a = dict(attrs)
+                  if tag in ('img', 'use', 'svg', 'link') or (tag in ('a', 'div') and 'logo' in str(a).lower()):
+                      print(tag, str(a)[:1000])
+          Parser().feed(Path('/tmp/nchfp.html').read_text())
+          PY
