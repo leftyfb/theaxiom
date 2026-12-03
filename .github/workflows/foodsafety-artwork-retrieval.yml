@@ -10,37 +10,29 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Compare copies of the government wordmark against HHS original
+      - name: Extract intact wordmark from native-resolution website header
         run: |
-          curl -LfsS --proto '=https' --max-time 25 --max-filesize 1000000 'https://s3.amazonaws.com/assets.cce.cornell.edu/images/710/inline/food-safety-gov.gif?1393256394=' -o /tmp/cornell.gif || true
-          curl -LfsS --proto '=https' --max-time 25 --max-filesize 1000000 'https://static.wixstatic.com/media/54d3d8_fd2b40704e8442d094cf1b9e5c80df14~mv2.png' -o /tmp/copied.png || true
+          curl -LfsS --proto '=https' --max-time 25 --max-filesize 1000000 'https://static.wixstatic.com/media/54d3d8_fd2b40704e8442d094cf1b9e5c80df14~mv2.png' -o /tmp/header.png
           python3 -m pip install --quiet pillow
           python3 - <<'PY'
           from PIL import Image
           from pathlib import Path
           import hashlib, base64, io
-          for kind, filename in [('CORNELL','/tmp/cornell.gif'),('COPY','/tmp/copied.png')]:
-              if not Path(filename).exists():
-                  continue
-              raw=Path(filename).read_bytes()
-              im=Image.open(io.BytesIO(raw))
-              print(kind+'_SIZE='+str(im.size))
-              print(kind+'_ORIGINAL_SHA256='+hashlib.sha256(raw).hexdigest())
-              im=im.convert('RGBA')
-              preview=im.copy()
-              preview.thumbnail((380,380),Image.Resampling.LANCZOS)
-              buf=io.BytesIO()
-              preview.save(buf,format='PNG',optimize=True)
-              print(kind+'_PREVIEW='+base64.b64encode(buf.getvalue()).decode('ascii'))
-              if im.width<96:
-                  continue
-              im.thumbnail((96,96),Image.Resampling.LANCZOS)
-              canvas=Image.new('RGBA',(96,96))
-              canvas.paste(im,((96-im.width)//2,(96-im.height)//2))
-              buf=io.BytesIO()
-              canvas.save(buf,format='PNG',optimize=True)
-              encoded=base64.b64encode(buf.getvalue()).decode('ascii')
-              assert len(encoded)<=12*1024
-              print(kind+'_ARTWORK='+encoded)
-              print(kind+'_ARTWORK_SHA256='+hashlib.sha256(encoded.encode('ascii')).hexdigest())
+          raw=Path('/tmp/header.png').read_bytes()
+          assert hashlib.sha256(raw).hexdigest() == '1e058d2fcbd4e32ef180e4ca495dabd00f85984e709782ddead811fe292421bb'
+          im=Image.open(io.BytesIO(raw)).convert('RGBA')
+          assert im.size == (308,82)
+          # The government banner is separate from the complete publisher wordmark.
+          logo=im.crop((5,38,222,79))
+          print('NATIVE_SIZE='+str(logo.size))
+          print('ORIGINAL_SHA256='+hashlib.sha256(raw).hexdigest())
+          logo.thumbnail((96,96),Image.Resampling.LANCZOS)
+          canvas=Image.new('RGBA',(96,96))
+          canvas.paste(logo,((96-logo.width)//2,(96-logo.height)//2))
+          buf=io.BytesIO()
+          canvas.save(buf,format='PNG',optimize=True)
+          encoded=base64.b64encode(buf.getvalue()).decode('ascii')
+          assert len(encoded)<=12*1024
+          print('ARTWORK_BASE64='+encoded)
+          print('ARTWORK_SHA256='+hashlib.sha256(encoded.encode('ascii')).hexdigest())
           PY
