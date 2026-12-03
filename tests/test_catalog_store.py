@@ -1314,3 +1314,36 @@ def test_archwiki_artwork_upgrade_preserves_source_identity(tmp_path):
         assert upgraded["sources"] == saved["sources"]
         assert upgraded["groups"] == saved["groups"]
         assert store.get() == upgraded
+
+
+
+def test_open_food_facts_artwork_upgrade_preserves_identity(tmp_path):
+    from hashlib import sha256
+    sid = "open-food-facts"
+    previous = "iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAsTAAALEwEAmpwYAAADSklEQVR4nO2dy24TMRSG/QKUywpoYqslghdBJfaI0Iui2skCiR0ExOtwfYTuuLwJFB4CQcuuINBJNlAp42l8nJN4/k+a5cwcn2/G9oxkH6UAAAAAAAAA4ALcOtzp6mCf6mA/au+OjXc/TXB/6g7t7Yn29mjr0N5elWRTLBQTxRaLn9pIbZ212U4oB0sPeHPc7+jg3ppgf0UDntsQ+20VJFAMFMvC7aAcePe66wc3lxKwCXbXBHe6eMD/vQ1HShiKgaktJ11fDbIG2w32ufH2N0fAs6DdDyUMxcDVHsqN9u5ZviefMflFCggzCd3Qv8/e53N1O6V2Qebcg8U6Jhhv33AHWc4g7OYdr1gCpGlW0myntGloaHycdYbVZnJwNM9vkNTPNEbceTS4pAqnN+5vGF/tTb974hKeJN+QPjiiyX/44IpqGXpUXdXBfakXYN+l3yh+k13VUszI7ccezuSbxPpFeiVVS+lRdxQZ75JvEuvnVMsxufMDAfVAgDAQIMxaCvj3w0cv8GGWej7n9dZOwNxPf9/s10Tq+dzXWzsBdT+/dIOfc6nnc19vDQXM//2rG/yeTj2f+3rZBXA3ODVgw9zg1Otx5yf7K1+eAMuan+yDXmkCtpjzk33aV5qAHNPirJQoYK2AAGEgQBgIEAYChIEAYSBAGAgQBgKEgQBhIEAYCBAGAoSBAGEgQBgIEAYChIEAYSBAGAgQBgKEgQBhIEAYCBAGAoSBAGEgQBgIEAYChIEAYSBAGAhYACzQEFyggSVKwkuUsEhPeJEelqkKL1PlXkOFhdriArBVgagAbNaxAss4sV3NBWjdOtpVyw8E1AMBwkBA6QKwcet8tod3L2ffuDW6dbGv9lRL0cEe1Atwxww3cR9iN6GNrFXL6Ax3rmlvv+bfvNvbSayfm74lI7ffhn2ke+P+Bj358eTT0X/MVL4EBRyMVAEHgupkLRBAu0uYePuSLUgyyVzeo+wiPsF91+N7N1gDpSJlKGPlmtYSq1QOqEgZCrm5SPLtROWEipRxdUe6oC5o2u3kevLPQ0XKqE4WjfQYhN2Z9vaFGbrratnQ4EylmrR372elrOLV9gqoI3aqg/1EH1k0z2ebagIAAAAAAABUW/gL1ayTWpYSgu8AAAAASUVORK5CYII="
+    default = source_catalog.source_defaults()[sid]
+    artwork = default["icon_png"]
+    assert sha256(previous.encode("ascii")).hexdigest() == default["icon_update"]["previous_sha256"]
+    assert sha256(artwork.encode("ascii")).hexdigest() == "523522a1b3ffcfd3269301fa2bc9199581a47c97bb0c19e8f01a3ca47c8033b0"
+    assert "f3917a39506266e81375165afc9c193987de0de2ea01644a07ca8fc75c21f062" in default["icon_update"]["additional_previous_sha256s"]
+    for index, scenario in enumerate(("previous", "imported", "custom", "empty", "missing")):
+        store = catalog_store.CatalogStore(tmp_path / str(index) / "sources.json")
+        store.get()
+        saved = json.loads(store.path.read_bytes())
+        saved["seed_version"] = 27
+        row = next(row for row in saved["sources"] if row["source_id"] == sid)
+        if scenario == "imported":
+            row["source_id"] = "imported-open-food-facts"
+            for group in saved["groups"]:
+                group["source_ids"] = [row["source_id"] if member == sid else member for member in group["source_ids"]]
+        if scenario == "missing":
+            row["profile"].pop("icon_png")
+        else:
+            row["profile"]["icon_png"] = {"previous": previous, "imported": previous, "custom": source_catalog.WIKIPEDIA_SOURCE["icon_png"], "empty": ""}[scenario]
+        store.path.write_text(json.dumps(saved))
+        upgraded = store.get()
+        if scenario in ("previous", "imported", "missing"):
+            row["profile"]["icon_png"] = artwork
+        assert upgraded["sources"] == saved["sources"]
+        assert upgraded["groups"] == saved["groups"]
+        assert store.get() == upgraded

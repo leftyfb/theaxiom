@@ -27,6 +27,18 @@ in the current catalog. See 18 U.S.C. § 706 and the publisher's mark terms.
 
 Bundled publisher artwork in src/theaxiom/config.json:
 
+- Open Food Facts (#228): original small-context color icon by Quentin Lagrange,
+  https://github.com/openfoodfacts/openfoodfacts-server/blob/main/html/images/logos/off-logo-icon-light.svg
+  SVG Git blob f32149e7d503ee94e209f17c01479f12a8bac70a; original SVG SHA-256
+  3ebfc09ac4e4c30e58fb6e5333a902aeca97be4983e905ae356aec19f82e4661.
+  Unchanged vector retained in docs/artwork/open-food-facts-icon.svg;
+  transparent 96 x 96 render preserves the original proportions and colors.
+  Upstream server repository AGPL-3.0 license retained in
+  docs/artwork/open-food-facts-AGPL-3.0.txt; artwork is not relicensed under
+  Apache-2.0. See https://openfoodfacts.github.io/openfoodfacts-design/ for
+  brand guidance. Separate trademark permission has not been established;
+  mark identifies data provenance only, without affiliation or endorsement.
+
 - Arch Linux / ArchWiki (#222): original square vector from the publisher's
   archweb repository, https://github.com/archlinux/archweb/blob/master/public/static/logos/archlinux-logo-only.svg
   Copyright Judd Vinet, Aaron Griffin and Levente Polyák. Original SVG SHA-256:

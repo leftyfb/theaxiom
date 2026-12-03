@@ -21,6 +21,7 @@ See [NOTICE](../NOTICE) for the upstream licenses and artwork attribution.
 | Wikiquote | [Wikiquote vector](https://commons.wikimedia.org/wiki/File:Wikiquote-logo.svg) by Neolux; SVG by Rei-artur and -xfi-; proportionally rendered on a 96 × 96 canvas; original SVG SHA-256 `5fba157de4a2006d667e56b8cafeed5ba2c2d8fb9e928bf25eac52b8785fb292` |
 | Wikiversity | [Wikiversity vector](https://commons.wikimedia.org/wiki/File:Wikiversity_logo_2017.svg) by Julian Herzog, based on Snorky; proportionally rendered on a 96 × 96 canvas; original SVG SHA-256 `6541262f591e50e0c465b0862298af0c84b1df7b6110d50aab4f4ca19a008bb0` |
 | Wikimedia Commons | [Wikimedia Commons vector](https://commons.wikimedia.org/wiki/File:Commons-logo.svg) by Reidab, Grunt, 3247 and Pumbaa; proportionally rendered on a 96 × 96 canvas; original SVG SHA-256 `237a16a3b700df34ca0f1ec20489250da236a2b709e4aafe098d77ddb4c0f34b` |
+| Open Food Facts | [Original publisher color icon vector](https://github.com/openfoodfacts/openfoodfacts-server/blob/main/html/images/logos/off-logo-icon-light.svg), transparent 96 × 96 render; original SVG SHA-256 `3ebfc09ac4e4c30e58fb6e5333a902aeca97be4983e905ae356aec19f82e4661` |
 | ArchWiki (Linux documentation) | [Original square Arch Linux vector](https://github.com/archlinux/archweb/blob/master/public/static/logos/archlinux-logo-only.svg), rendered unchanged on a transparent 96 × 96 canvas, including the TM indicator; original SVG SHA-256 `667382ec1ba3acea1831adb8f2b55138dc239feabe825b98057fe4bd9b1c0aee` |
 | Practical Action | [Publisher-hosted 192 × 192 PNG](https://practicalaction.org/wp-content/uploads/2022/09/cropped-pA-Logo-192x192.png), proportionally downsampled to 96 × 96; original SHA-256 `21fdb2704be1b46bb9323ae0a52356609c6538aae94521d4c73938ed0de0a6ab`; standalone mark reuse permission unconfirmed |
 | Internet Archive | [Publisher-hosted 180 × 180 PNG](https://archive.org/offshoot_assets/apple-touch-icon.png), proportionally downsampled to 96 × 96; original SHA-256 `ad5f8f1006f3c186969509a1c4fab0b9c1284af4bfb7842b7b5e4f008ae2ec5d`; standalone mark reuse permission unconfirmed |
@@ -132,6 +133,16 @@ GPL-2.0 license are retained under `docs/artwork/`; the PNG is rendered from
 that vector, not a redraw or enlarged bitmap. A visible non-endorsement notice
 accompanies the source. See NOTICE.
 
+Open Food Facts (#228) uses the publisher's current color fruit-and-magnifier
+single-icon vector, the variant designated for small UI contexts in the
+[official graphic charter](https://openfoodfacts.github.io/openfoodfacts-design/).
+This replaces the old green OF favicon rather than enlarging its low-resolution
+pixels. The original publisher vector and server repository AGPL-3.0 license
+are retained under `docs/artwork/`. The 96 × 96 PNG is a direct transparent
+vector render; no redraw or recoloring. Trademark permission is not established;
+visible non-endorsement identifies the data source. The obsolete combined food
+reference is unchanged and is not reintroduced. See NOTICE.
+
 ## Publisher marks pending review
 
 The catalog at `87957e4b8f86d69db1a91283df1c63561a8defb7` used publisher
@@ -141,9 +152,6 @@ review of the original artwork and permission to bundle it with offline cards.
 - [OpenStax](https://d3bxy9euw4e147.cloudfront.net/oscms-prodcms/media/documents/instructor_quick_start_guide_1.pdf#page=2) has specific requirements for reproduction of its marks.
 - Hesperian, HearHam and Kolibri/Khan Academy require
   confirmation of artwork provenance or reuse terms.
-- Open Food Facts publishes [official vectors and a graphic charter](https://openfoodfacts.github.io/openfoodfacts-design/).
-  Redistribution terms for the mark remain unverified. The earlier catalog
-  used Open Food Facts artwork for the combined food reference and the dedicated dataset.
 
 For sources that lacked a previous publisher mark, NOAA, Project
 Gutenberg and Stack Exchange publish mark-specific terms whose
@@ -172,7 +180,6 @@ license, not any publisher's logo license.
 | `noaa` | `cloud-sun` |
 | `amateur-radio` | `radio` |
 | `food-reference` | `utensils` |
-| `open-food-facts` | `scan-barcode` |
 | `hearham` | `antenna` |
 
 ## Group artwork
