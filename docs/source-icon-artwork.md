@@ -4,12 +4,11 @@ The Axiom bundles publisher marks, Lucide illustrations and original project art
 application makes no external artwork requests. Lucide illustrations use
 [Lucide Static 0.468.0](https://www.npmjs.com/package/lucide-static/v/0.468.0).
 See [NOTICE](../NOTICE) for the upstream licenses and artwork attribution.
-Public library cards displaying bundled marks with runtime notices expose their existing
-notice text in a keyboard-accessible, collapsed Logo credits control, matched by actual
-image rather than source name. Notices that need to appear near first use are instead
-shown visibly adjacent to the card, configured by bundled artwork identity. The controls are separate from the reader links and do
-not require network access. This changes placement only, not permission status; the
-editable admin licensing metadata is tracked separately in #254.
+The public library footer links to an offline Notices document containing the bundled
+NOTICE and publisher artwork notices, without a separate disclosure on each card.
+Notices that need to appear near first use remain visible adjacent to matching cards,
+configured by bundled artwork identity. This changes placement only, not permission
+status; the editable admin licensing metadata is tracked separately in #254.
 
 ## Publisher marks
 
@@ -56,15 +55,14 @@ The EPA wordmark is the complete blue flower and initials, without alterations t
 its colors or proportions. The [EPA logo policy](https://www.epa.gov/aboutepa/using-epa-seal-and-logo)
 requires external reproduction permission. Permission has not been obtained;
 the copyright status does not establish permission under that policy. At the
-repository owner's direction the mark identifies an EPA publication. A visible
-non-endorsement statement appears when the artwork is displayed on the library.
+repository owner's direction the mark identifies an EPA publication. The non-endorsement statement is retained in the offline Notices document.
 
 The CDC artwork restores the previous blue-and-white agency mark without altering
 its colors or proportions. The [CDC agency-material policy](https://www.cdc.gov/other/agencymaterials.html)
 requires express written permission to use its logo. Permission has not been
 obtained; public-domain copyright status does not establish permission under
 that policy. The artwork identifies a CDC publication available free of charge
-from CDC, and a visible non-endorsement statement accompanies it in the library.
+from CDC, and its non-endorsement statement is retained in the offline Notices document.
 
 The USDA symbol is identical across the eight USDA canning/preservation cards,
 the USDA Extension card and USDA FoodData Central (#200–207, #212, #229).
@@ -73,8 +71,7 @@ Texas A&M AgriLife Extension retains its actual publisher attribution; the
 shared logo identifies the reference collection, not exclusive USDA authorship.
 The two multi-agency FoodSafety.gov cards use their own shared publisher wordmark instead.
 The [USDA logo policy](https://www.usda.gov/about-usda/general-information/staff-offices/office-communications/forms-and-guidelines)
-requires external permission, which has not been obtained. The non-endorsement notice is accessible through Logo credits on every card
-that displays the shared artwork.
+requires external permission, which has not been obtained. The non-endorsement notice is retained in the offline Notices document.
 
 The NCHFP freezing and drying cards (#208–209) instead use the same University
 of Georgia shield as the official NCHFP favicon and the pre-#179 catalog. The
@@ -83,7 +80,7 @@ separated from the wordmark by a transparent gutter. The entire shield is
 extracted unchanged, downsampled proportionally, and centered on the 96 × 96
 canvas. This is not a claim that NCHFP is USDA. The [UGA trademark policy](https://brand.uga.edu/trademarks/)
 applies; permission to redistribute the mark has not been established.
-The non-endorsement notice is available in each displaying card's Logo credits.
+The non-endorsement notice is retained in the offline Notices document.
 
 Both FoodSafety.gov cards (#210–211) use the current black-and-green wordmark
 shown in the HHS featured topic sites directory. Direct government-hosted image
@@ -92,8 +89,7 @@ from the linked third-party page contains the complete matching wordmark; the
 217 × 41 crop excludes the separate government banner and is downsampled, not
 upscaled or redrawn. Its white background is retained, with transparent canvas
 padding. The standalone mark's redistribution permission is unconfirmed and
-the asset is not claimed to be the original publisher binary. Each card displaying the shared mark exposes the non-endorsement notice
-through Logo credits. Original source metadata
+the asset is not claimed to be the original publisher binary. The non-endorsement notice is retained in the offline Notices document. Original source metadata
 and offline operation are unchanged.
 
 The WikiMed / MDWiki source (#231) restores the same blue Wiki Project Med

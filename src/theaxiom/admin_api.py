@@ -1430,7 +1430,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             return False
         public_paths = set(PUBLIC_ICON_PATHS) | {
             "/", "/index.html", "/health", "/health/", "/api/pdf-reader.mjs", "/api/update-notifications.js",
-            "/api/tools/morse", "/api/tools/morse.js"}
+            "/api/tools/morse", "/api/tools/morse.js", "/api/notices"}
         if not post and (self.path in public_paths or self.path == "/admin/login"
                          or self.path.split("?", 1)[0] in {"/", "/index.html", "/search"}
                          or pdf_source.ROUTE.fullmatch(self.path) or epub_source.ROUTE.fullmatch(self.path)
@@ -1648,6 +1648,21 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(payload)
             return
+        if self.path == "/api/notices":
+            try:
+                notices = (ADMIN_TEMPLATE_DIR.parent / "NOTICE").read_text(encoding="utf-8")
+            except OSError:
+                self._send_json(404, {"error": "notices unavailable"})
+                return
+            artwork = source_catalog.source_artwork_notices(source_catalog.builtin_sources())
+            body = (notices + "\n\nPublisher artwork notices\n\n" + "\n\n".join(artwork) + "\n").encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path in {"/api/tools/morse", "/api/tools/morse.js"}:
             is_script = self.path.endswith(".js")
             filename = "morse.js" if is_script else "morse.html.j2"
@@ -1783,7 +1798,6 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 query=query, error=error, sections=sections, homepage_tiles=homepage_tiles, search_source=search_source,
                 artwork_credits={} if search_page else {
                     card["source_id"]: {
-                        "collapsed": source_catalog.source_artwork_notices([card], visible=False),
                         "visible": source_catalog.source_artwork_notices([card], visible=True),
                     }
                     for card in sources

@@ -214,13 +214,11 @@ def exercise_artwork_rendering(browser, base, viewport):
                 page.goto(base + "/")
             def check_credits(visible_sources):
                 expect(page.locator(".artwork-notice")).to_have_count(0)
-                expected_count = 0
+                expect(page.locator(".source-credits")).to_have_count(0)
                 for source in visible_sources:
                     tile = page.locator(".grid > .source-tile").filter(
                         has=page.locator(f'a[href="{source["entry_path"]}"]'))
                     expect(tile).to_have_count(1)
-                    credits = tile.locator(".source-credits")
-                    notices = source_catalog.source_artwork_notices([source], visible=False)
                     visible = source_catalog.source_artwork_notices([source], visible=True)
                     visible_credits = tile.locator(".source-credit-visible")
                     expect(visible_credits).to_have_count(len(visible))
@@ -228,31 +226,21 @@ def exercise_artwork_rendering(browser, base, viewport):
                         expect(visible_credits).to_have_text(visible)
                         for credit in visible_credits.all():
                             expect(credit).to_be_visible()
-                    expect(credits).to_have_count(int(bool(notices)))
-                    if not notices:
-                        continue
-                    expected_count += 1
-                    summary = credits.locator("summary")
-                    expect(summary).to_be_visible()
-                    expect(summary).to_have_accessible_name("Logo credits for " + source["name"])
-                    expect(credits.locator("p")).to_have_text(notices)
-                    expect(credits.locator("p").first).to_be_hidden()
-                    summary.focus()
-                    page.keyboard.press("Enter")
-                    expect(credits.locator("p").first).to_be_visible()
-                    page.keyboard.press("Enter")
-                    expect(credits.locator("p").first).to_be_hidden()
-                expect(page.locator(".grid > .source-tile > .source-credits")).to_have_count(expected_count)
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
             assert len(source_catalog.source_artwork_notices(sources)) == 11
             check_credits(sources)
             # A shared mark must retain the same notice on every displaying card.
-            for first, second, selector in (("openstreetmap", "openstreetmap-world", ".source-credit-visible"),
-                                            ("usda-preservation", "usda-canning-fruit", ".source-credits p")):
-                first_text = page.locator(f'.grid > .source-tile > a[href="/fixture/{first}"]').locator("..").locator(selector)
-                second_text = page.locator(f'.grid > .source-tile > a[href="/fixture/{second}"]').locator("..").locator(selector)
-                assert first_text.all_text_contents() == second_text.all_text_contents() != []
+            first_text = page.locator('.grid > .source-tile > a[href="/fixture/openstreetmap"]').locator("..").locator(".source-credit-visible")
+            second_text = page.locator('.grid > .source-tile > a[href="/fixture/openstreetmap-world"]').locator("..").locator(".source-credit-visible")
+            assert first_text.all_text_contents() == second_text.all_text_contents() != []
+            expect(page.get_by_role("link", name="Notices", exact=True)).to_have_attribute("href", "/api/notices")
+            response = page.request.get(base + "/api/notices")
+            assert response.ok and response.headers["content-type"].startswith("text/plain")
+            notices_text = response.text()
+            assert "Apache License" in notices_text
+            for notice in source_catalog.source_artwork_notices(sources):
+                assert notice in notices_text
             expect(page.locator(".grid > .source-tile > .source-credit-visible")).to_have_count(2)
             for selector, png in expected.items():
                 image = page.locator(selector)
@@ -330,11 +318,7 @@ def exercise_inline_collections(browser, base, viewport):
                 "/fixture/" + ids[1], "/fixture/" + ids[0]]
             expect(page.locator('a[href="/fixture/unpublished-fixture"]')).to_have_count(0)
             expect(members.locator(".source-credit-visible")).to_be_visible()
-            credit = members.locator(".source-credits summary")
-            expect(credit).to_be_visible()
-            credit.click()
-            expect(members.locator(".source-credits p")).to_be_visible()
-            credit.click()
+            expect(members.locator(".source-credits")).to_have_count(0)
             expect(first).to_have_attribute("open", "")
             other = second.locator(":scope > summary")
             other.tap() if mobile else other.click()

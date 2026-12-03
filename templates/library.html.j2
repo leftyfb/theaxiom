@@ -46,12 +46,8 @@ main{padding:8px 16px}
 .search-icon::after{content:"";position:absolute;width:8px;height:2px;background:currentColor;left:9px;top:11px;transform:rotate(45deg);transform-origin:left}
  .source-tile{display:flex;flex-direction:column;min-width:0;gap:4px}
  .source-tile>.card{flex:1}
- .source-credits{padding:0 8px;color:#536e61;font-size:.8rem;overflow-wrap:anywhere}
- .source-credits summary{cursor:pointer;color:#176b4d;width:fit-content;min-height:32px;display:list-item;padding:6px 0}
- .source-credits summary:focus-visible{outline:3px solid #c38d32;outline-offset:2px}
- .source-credits p,.source-credit-visible{margin:0 0 8px;padding:8px;background:white;border:1px solid #cfdfd6;border-radius:8px}
+ .source-credit-visible{margin:0 0 8px;padding:8px;background:white;border:1px solid #cfdfd6;border-radius:8px}
  .source-credit-visible{color:#536e61;font-size:.75rem;overflow-wrap:anywhere}
- @media(max-width:767px){.source-credits summary{min-height:44px;padding:12px 0}}
  .collection-tile{min-width:0}
  .collection-tile[open]{grid-column:1/-1;align-self:start}
  .collection-tile>summary{list-style:none;cursor:pointer}
@@ -67,7 +63,6 @@ main{padding:8px 16px}
  .member-tile .body h3{font-size:1rem;line-height:1.3;margin:2px 0;color:#176b4d}
  .member-tile .eyebrow{font-size:.68rem;letter-spacing:.04em}
  .member-tile .member-arrow{color:#176b4d;font-weight:700}
- .member-tile .source-credits{padding:0 6px}
  @media(max-width:767px){.collection-members{margin-left:6px;padding-left:7px}.collection-tile .disclosure{margin-top:0}}
 </style></head><body><header><h1>{{ product_name }}</h1><a href="/admin">Administration</a></header>
 <main>
@@ -82,7 +77,7 @@ main{padding:8px 16px}
 <section class="collection" id="collection-title" aria-label="Library sources">
 
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}
-{% macro source_card(source, compact=false) %}<div class="source-tile{% if compact %} member-tile{% endif %}"><a class="card" href="{{ source.entry_path }}"><span class="art">{% from 'source-icon.html.j2' import source_icon %}{{ source_icon(source.name, source.icon_png|default(''), source.source_id|default('')) }}</span><div class="body"><span class="eyebrow">{{ source.category }} · {{ source.language }}</span><h3>{{ source.name }}</h3>{% if not compact %}<p>{{ source.description }}</p>{% if source.memberships %}<p class="memberships">{{ source.memberships|join(" · ") }}</p>{% endif %}<span class="action">{{ "Open PDF" if source.category == "PDF" else "Open EPUB" if source.category == "EPUB" else "Explore collection" }} →</span>{% endif %}</div>{% if compact %}<span class="member-arrow" aria-hidden="true">→</span>{% endif %}</a>{% set credits = (artwork_credits|default({})).get(source.source_id, {}) %}{% for credit in credits.get("visible", []) %}<p class="source-credit-visible">{{ credit }}</p>{% endfor %}{% if credits.get("collapsed") %}<details class="source-credits"><summary aria-label="Logo credits for {{ source.name }}">Logo credits</summary>{% for credit in credits.collapsed %}<p>{{ credit }}</p>{% endfor %}</details>{% endif %}</div>{% endmacro %}
+{% macro source_card(source, compact=false) %}<div class="source-tile{% if compact %} member-tile{% endif %}"><a class="card" href="{{ source.entry_path }}"><span class="art">{% from 'source-icon.html.j2' import source_icon %}{{ source_icon(source.name, source.icon_png|default(''), source.source_id|default('')) }}</span><div class="body"><span class="eyebrow">{{ source.category }} · {{ source.language }}</span><h3>{{ source.name }}</h3>{% if not compact %}<p>{{ source.description }}</p>{% if source.memberships %}<p class="memberships">{{ source.memberships|join(" · ") }}</p>{% endif %}<span class="action">{{ "Open PDF" if source.category == "PDF" else "Open EPUB" if source.category == "EPUB" else "Explore collection" }} →</span>{% endif %}</div>{% if compact %}<span class="member-arrow" aria-hidden="true">→</span>{% endif %}</a>{% set credits = (artwork_credits|default({})).get(source.source_id, {}) %}{% for credit in credits.get("visible", []) %}<p class="source-credit-visible">{{ credit }}</p>{% endfor %}</div>{% endmacro %}
 {% if homepage_tiles is defined and homepage_tiles is not none %}
 {% if homepage_tiles %}<div class="grid">
 {% for tile in homepage_tiles %}
@@ -98,7 +93,7 @@ main{padding:8px 16px}
 {% endfor %}</div>{% endfor %}{% else %}<div class="empty">{% if selected|default({}) %}No published sources match these filters.{% else %}No collections are currently available. Published collections will appear here when their readers are ready.{% endif %}</div>{% endif %}</section>
 <section class="collection" aria-labelledby="utilities-title"><h2 id="utilities-title">Utilities</h2><div class="grid"><a class="card" href="/api/tools/morse"><span class="art" aria-hidden="true">·−</span><div class="body"><h3>Morse code</h3><p>Offline reference, text translator and optional microphone decoder.</p></div></a></div></section>
 <section class="collection help" id="getting-started" aria-labelledby="help-title" tabindex="-1"><h2 id="help-title">Getting Started</h2><p>This library stores reference material on your local network so you can read it without an internet connection.</p><h3>Explore collections</h3><p>Choose a collection above to reveal its sources, then select a source to open its reader. Individual sources open directly. Use its library navigation to return here. Search within a collection when its reader supports search.</p><h3>What if the library is empty?</h3><p>Collections appear when their content has been downloaded, verified and made available by the library administrator. Reading installed collections does not require internet access; acquiring new content generally does.</p><p><a href="#collection-title">Return to collections</a></p></section>
-<footer>{{ product_name }} · Offline reference library</footer></main><script>
+<footer>{{ product_name }} · Offline reference library · <a href="/api/notices">Notices</a></footer></main><script>
 (() => {
   const controls = [...document.querySelectorAll('.library-tools details')];
   for (const control of controls) {
