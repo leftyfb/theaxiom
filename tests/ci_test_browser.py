@@ -143,10 +143,16 @@ def assert_public_header(page, *, has_filters):
     assert help_box["y"] >= title_box["y"] + title_box["height"] - 1
     controls = [search] + ([header.locator(".library-filters summary")] if has_filters else []) + [admin]
     right = brand_box["x"] + brand_box["width"]
+    admin_icon = admin.locator("svg").bounding_box()
+    icon_center = admin_icon["y"] + admin_icon["height"] / 2
     for control in controls:
         expect(control).to_be_visible()
         box = control.bounding_box()
         assert box["width"] >= 44 and box["height"] >= 44
+        icon = control.locator("svg").bounding_box()
+        assert abs(icon["width"] - 22) <= 1 and abs(icon["height"] - 22) <= 1
+        assert abs(icon["y"] + icon["height"] / 2 - icon_center) <= 1
+        assert abs(icon["y"] + icon["height"] / 2 - box["y"] - box["height"] / 2) <= 1
         assert box["x"] >= right - 1
         assert box["y"] + box["height"] <= header_box["y"] + header_box["height"]
         right = box["x"] + box["width"]
