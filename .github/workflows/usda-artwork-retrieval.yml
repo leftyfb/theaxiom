@@ -1,0 +1,36 @@
+name: USDA artwork retrieval
+on:
+  push:
+    branches: [asset-usda-artwork]
+    paths: ['.github/workflows/usda-artwork-retrieval.yml']
+permissions:
+  contents: read
+jobs:
+  artwork:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Retrieve official USDA symbol and render proportionally
+        run: |
+          curl --fail --silent --show-error --location --proto '=https' --max-time 30 --max-filesize 500000 'https://www.usda.gov/sites/default/files/usda-symbol.svg' -o /tmp/usda.svg
+          python3 -m pip install --quiet cairosvg pillow
+          python3 - <<'PY'
+          import base64, hashlib, io
+          from pathlib import Path
+          import cairosvg
+          from PIL import Image
+          raw = Path('/tmp/usda.svg').read_bytes()
+          print('ORIGINAL_SHA256=' + hashlib.sha256(raw).hexdigest())
+          png = cairosvg.svg2png(bytestring=raw, output_width=80)
+          with Image.open(io.BytesIO(png)) as im:
+              assert im.width == 80 and 53 <= im.height <= 57, im.size
+              canvas = Image.new('RGBA', (96, 96), (0, 0, 0, 0))
+              canvas.paste(im.convert('RGBA'), ((96-im.width)//2, (96-im.height)//2))
+              assert canvas.getchannel('A').getextrema() == (0, 255)
+              buf = io.BytesIO()
+              canvas.save(buf, format='PNG', optimize=True)
+              encoded = base64.b64encode(buf.getvalue()).decode('ascii')
+              assert len(encoded) <= 12 * 1024
+              print('ARTWORK_BASE64=' + encoded)
+              print('ARTWORK_SHA256=' + hashlib.sha256(encoded.encode('ascii')).hexdigest())
+          PY
