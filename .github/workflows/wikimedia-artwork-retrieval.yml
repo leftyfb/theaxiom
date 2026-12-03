@@ -19,7 +19,7 @@ jobs:
           from PIL import Image
           from pathlib import Path
           from urllib.parse import quote
-          files={'wiktionary':'Wiktfavicon_en.svg','wikisource':'Wikisource-logo.svg','wikiquote':'Wikiquote-logo.svg','wikiversity':'Wikiversity_logo_2017.svg','wikimedia-commons':'Commons-logo.svg'}
+          files={'wiktionary':'Wiktionary-logo.svg'}
           for sid,name in files.items():
               h=hashlib.md5(name.encode()).hexdigest()
               url=f'https://upload.wikimedia.org/wikipedia/commons/{h[0]}/{h[:2]}/{quote(name)}'
