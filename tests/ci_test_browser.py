@@ -199,7 +199,7 @@ def exercise_artwork_rendering(browser, base, viewport):
             "collections": {"sort": "alphabetical", "standalone": [source["source_id"] for source in sources], "order": []}}},
     }
     expected = {
-        **{f'a[href="{source["entry_path"]}"] img': source["icon_png"] for source in sources},
+        **{f'.grid > .source-tile > a[href="{source["entry_path"]}"] img': source["icon_png"] for source in sources},
         '[data-library-group="group:wiki-library"] img': source_catalog.default_group_artwork("collections", "wiki-library"),
         '[data-library-group="group:artwork-fixture"] img': icon,
     }
@@ -216,7 +216,7 @@ def exercise_artwork_rendering(browser, base, viewport):
                 expect(page.locator(".artwork-notice")).to_have_count(0)
                 expected_count = 0
                 for source in visible_sources:
-                    tile = page.locator(".source-tile").filter(
+                    tile = page.locator(".grid > .source-tile").filter(
                         has=page.locator(f'a[href="{source["entry_path"]}"]'))
                     expect(tile).to_have_count(1)
                     credits = tile.locator(".source-credits")
@@ -242,7 +242,7 @@ def exercise_artwork_rendering(browser, base, viewport):
                     expect(credits.locator("p").first).to_be_visible()
                     page.keyboard.press("Enter")
                     expect(credits.locator("p").first).to_be_hidden()
-                expect(page.locator(".source-credits")).to_have_count(expected_count)
+                expect(page.locator(".grid > .source-tile > .source-credits")).to_have_count(expected_count)
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
             assert len(source_catalog.source_artwork_notices(sources)) == 11
@@ -250,10 +250,10 @@ def exercise_artwork_rendering(browser, base, viewport):
             # A shared mark must retain the same notice on every displaying card.
             for first, second, selector in (("openstreetmap", "openstreetmap-world", ".source-credit-visible"),
                                             ("usda-preservation", "usda-canning-fruit", ".source-credits p")):
-                first_text = page.locator(f'a[href="/fixture/{first}"]').locator("..").locator(selector)
-                second_text = page.locator(f'a[href="/fixture/{second}"]').locator("..").locator(selector)
+                first_text = page.locator(f'.grid > .source-tile > a[href="/fixture/{first}"]').locator("..").locator(selector)
+                second_text = page.locator(f'.grid > .source-tile > a[href="/fixture/{second}"]').locator("..").locator(selector)
                 assert first_text.all_text_contents() == second_text.all_text_contents() != []
-            expect(page.locator(".source-credit-visible")).to_have_count(2)
+            expect(page.locator(".grid > .source-tile > .source-credit-visible")).to_have_count(2)
             for selector, png in expected.items():
                 image = page.locator(selector)
                 expect(image).to_be_visible()
@@ -279,6 +279,96 @@ def exercise_artwork_rendering(browser, base, viewport):
             assert not foreign
         finally:
             page.close()
+
+
+
+def exercise_inline_collections(browser, base, viewport):
+    catalog = admin_api.SOURCE_CATALOG.get()
+    defaults = source_catalog.source_defaults()
+    ids = ("openstreetmap", "usda-preservation", "wikipedia-en")
+    sources = [
+        dict(source_id=sid, name=defaults[sid]["title"], entry_path="/fixture/" + sid,
+             category="ZIM", language="English", description="Offline reference",
+             icon_png=defaults[sid]["icon_png"])
+        for sid in ids
+    ]
+    groups = [
+        dict(kind="collections", group_id="first-fixture", name="First collection",
+             source_ids=[ids[1], "unpublished-fixture", ids[0]]),
+        dict(kind="collections", group_id="second-fixture", name="Second collection",
+             source_ids=[ids[2]]),
+    ]
+    catalog["library_layout"] = {
+        "group_by": "collections",
+        "homepage": {"mode": "collections", "modes": {"collections": {
+            "sort": "custom", "standalone": [ids[2]],
+            "order": ["group:first-fixture", "source:" + ids[2], "group:second-fixture"]}}},
+    }
+    mobile = viewport["width"] < 768
+    page = browser.new_page(viewport=viewport, has_touch=mobile, is_mobile=mobile)
+    try:
+        with (patch.object(admin_api.AdminAPIHandler, "_public_library", return_value=(sources, groups)),
+              patch.object(admin_api.SOURCE_CATALOG, "get", return_value=catalog)):
+            page.goto(base + "/")
+            first = page.locator(".collection-tile").nth(0)
+            second = page.locator(".collection-tile").nth(1)
+            toggle = first.locator(":scope > summary")
+            members = first.locator(".collection-members")
+            expect(first).not_to_have_attribute("open", "")
+            expect(members).to_be_hidden()
+            expect(page.locator(".grid > .source-tile > a")).to_have_attribute("href", "/fixture/" + ids[2])
+            assert page.locator("#collection-title .grid > *").evaluate_all(
+                """tiles => tiles.map(tile => tile.querySelector('summary')?.dataset.libraryGroup
+                    || tile.querySelector('a').getAttribute('href'))""") == [
+                        "group:first-fixture", "/fixture/" + ids[2], "group:second-fixture"]
+            toggle.focus()
+            page.keyboard.press("Enter")
+            expect(first).to_have_attribute("open", "")
+            expect(members).to_be_visible()
+            expect(page).to_have_url(base + "/")
+            assert members.locator("a.card").evaluate_all("links => links.map(a => a.getAttribute('href'))") == [
+                "/fixture/" + ids[1], "/fixture/" + ids[0]]
+            expect(page.locator('a[href="/fixture/unpublished-fixture"]')).to_have_count(0)
+            expect(members.locator(".source-credit-visible")).to_be_visible()
+            credit = members.locator(".source-credits summary")
+            expect(credit).to_be_visible()
+            credit.click()
+            expect(members.locator(".source-credits p")).to_be_visible()
+            credit.click()
+            expect(first).to_have_attribute("open", "")
+            other = second.locator(":scope > summary")
+            other.tap() if mobile else other.click()
+            expect(second.locator(".collection-members")).to_be_visible()
+            expect(members).to_be_visible()
+            assert page.evaluate("""() => {
+                const tiles = [...document.querySelectorAll('#collection-title .grid > *')];
+                const boxes = tiles.map(tile => tile.getBoundingClientRect());
+                const rows = [...document.querySelectorAll('.collection-members a.card')];
+                return document.documentElement.scrollWidth <= innerWidth
+                    && boxes.every((a, i) => boxes.slice(i + 1).every(b =>
+                        a.bottom <= b.top + 1 || b.bottom <= a.top + 1 ||
+                        a.right <= b.left + 1 || b.right <= a.left + 1))
+                    && rows.every(row => {
+                        const rect = row.getBoundingClientRect();
+                        return rect.left >= 0 && rect.right <= innerWidth + 1 && rect.height >= 44;
+                    });
+            }""")
+            toggle.tap() if mobile else toggle.click()
+            expect(members).to_be_hidden()
+            expect(second.locator(".collection-members")).to_be_visible()
+            toggle.focus()
+            page.keyboard.press("Space")
+            expect(members).to_be_visible()
+            link = members.locator("a.card").first
+            expect(link.locator("img")).to_have_attribute("src", "data:image/png;base64," + sources[1]["icon_png"])
+            page.route("**/fixture/**", lambda route: route.fulfill(status=200, body="Reader fixture"))
+            link.tap() if mobile else link.click()
+            expect(page).to_have_url(base + "/fixture/" + ids[1])
+            page.goto(base + "/?collection=second-fixture")
+            expect(page.locator(".collection-tile")).to_have_count(0)
+            expect(page.locator(".source-tile a.card")).to_have_attribute("href", "/fixture/" + ids[2])
+    finally:
+        page.close()
 
 
 def exercise(browser, base, name, viewport, artifacts):
@@ -2475,6 +2565,8 @@ def main():
                                     timed_case("public-filters", name, exercise_public_filters, browser,
                                                f"http://{host}:{port}", viewport)
                                     timed_case("artwork-rendering", name, exercise_artwork_rendering, browser,
+                                               f"http://{host}:{port}", viewport)
+                                    timed_case("inline-collections", name, exercise_inline_collections, browser,
                                                f"http://{host}:{port}", viewport)
                                     if name == "desktop":
                                         timed_case("desktop-journey", name, exercise, browser,

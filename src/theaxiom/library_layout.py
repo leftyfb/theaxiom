@@ -47,7 +47,9 @@ def tiles(catalog, sources, groups):
                                 date_key=mode + ":" + gid, insertion=group_insertion.get(gid, 0),
                                 name=group["name"], entry_path="/?" + GROUP_QUERY[mode] + "=" + gid,
                                 category=GROUP_QUERY[mode].capitalize(), source_count=len(members),
-                                icon_png=group.get("icon_png") or default_group_artwork(mode, gid)))
+                                icon_png=group.get("icon_png") or default_group_artwork(mode, gid),
+                                **({"members": [sources_by_id[sid] for sid in members]}
+                                   if mode == "collections" else {})))
     def alphabetical(entry):
         return entry["name"].casefold(), entry["tile_key"]
     if sort == "alphabetical":

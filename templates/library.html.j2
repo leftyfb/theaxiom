@@ -52,6 +52,23 @@ main{padding:8px 16px}
  .source-credits p,.source-credit-visible{margin:0 0 8px;padding:8px;background:white;border:1px solid #cfdfd6;border-radius:8px}
  .source-credit-visible{color:#536e61;font-size:.75rem;overflow-wrap:anywhere}
  @media(max-width:767px){.source-credits summary{min-height:44px;padding:12px 0}}
+ .collection-tile{min-width:0}
+ .collection-tile[open]{grid-column:1/-1;align-self:start}
+ .collection-tile>summary{list-style:none;cursor:pointer}
+ .collection-tile>summary::-webkit-details-marker{display:none}
+ .collection-tile>summary:focus-visible{outline:3px solid #c38d32;outline-offset:3px}
+ .collection-tile .disclosure{width:12px;height:12px;flex:0 0 12px;margin:12px 4px 0 0;border-right:2px solid #176b4d;border-bottom:2px solid #176b4d;transform:rotate(45deg)}
+ .collection-tile[open] .disclosure{transform:rotate(225deg)}
+ .collection-members{display:grid;gap:6px;margin:8px 0 0 12px;padding:0 0 0 10px;border-left:2px solid #aac5b7;min-width:0;list-style:none}
+ .collection-members>li{min-width:0}
+ .member-tile>.card{align-items:center;padding:7px 10px;gap:10px;border-radius:9px;min-height:56px}
+ .member-tile .art{width:40px;height:40px;flex:0 0 40px}
+ .member-tile .art img{padding:3px}
+ .member-tile .body h3{font-size:1rem;line-height:1.3;margin:2px 0;color:#176b4d}
+ .member-tile .eyebrow{font-size:.68rem;letter-spacing:.04em}
+ .member-tile .member-arrow{color:#176b4d;font-weight:700}
+ .member-tile .source-credits{padding:0 6px}
+ @media(max-width:767px){.collection-members{margin-left:6px;padding-left:7px}.collection-tile .disclosure{margin-top:0}}
 </style></head><body><header><h1>{{ product_name }}</h1><a href="/admin">Administration</a></header>
 <main>
 <div class="library-tools{% if filter_groups|default([]) or selected|default({}) %} has-filters{% endif %}">
@@ -65,12 +82,12 @@ main{padding:8px 16px}
 <section class="collection" id="collection-title" aria-label="Library sources">
 
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}
-{% macro source_card(source) %}<div class="source-tile"><a class="card" href="{{ source.entry_path }}"><span class="art">{% from 'source-icon.html.j2' import source_icon %}{{ source_icon(source.name, source.icon_png|default(''), source.source_id|default('')) }}</span><div class="body"><span class="eyebrow">{{ source.category }} · {{ source.language }}</span><h3>{{ source.name }}</h3><p>{{ source.description }}</p>{% if source.memberships %}<p class="memberships">{{ source.memberships|join(" · ") }}</p>{% endif %}<span class="action">{{ "Open PDF" if source.category == "PDF" else "Open EPUB" if source.category == "EPUB" else "Explore collection" }} →</span></div></a>{% set credits = (artwork_credits|default({})).get(source.source_id, {}) %}{% for credit in credits.get("visible", []) %}<p class="source-credit-visible">{{ credit }}</p>{% endfor %}{% if credits.get("collapsed") %}<details class="source-credits"><summary aria-label="Logo credits for {{ source.name }}">Logo credits</summary>{% for credit in credits.collapsed %}<p>{{ credit }}</p>{% endfor %}</details>{% endif %}</div>{% endmacro %}
+{% macro source_card(source, compact=false) %}<div class="source-tile{% if compact %} member-tile{% endif %}"><a class="card" href="{{ source.entry_path }}"><span class="art">{% from 'source-icon.html.j2' import source_icon %}{{ source_icon(source.name, source.icon_png|default(''), source.source_id|default('')) }}</span><div class="body"><span class="eyebrow">{{ source.category }} · {{ source.language }}</span><h3>{{ source.name }}</h3>{% if not compact %}<p>{{ source.description }}</p>{% if source.memberships %}<p class="memberships">{{ source.memberships|join(" · ") }}</p>{% endif %}<span class="action">{{ "Open PDF" if source.category == "PDF" else "Open EPUB" if source.category == "EPUB" else "Explore collection" }} →</span>{% endif %}</div>{% if compact %}<span class="member-arrow" aria-hidden="true">→</span>{% endif %}</a>{% set credits = (artwork_credits|default({})).get(source.source_id, {}) %}{% for credit in credits.get("visible", []) %}<p class="source-credit-visible">{{ credit }}</p>{% endfor %}{% if credits.get("collapsed") %}<details class="source-credits"><summary aria-label="Logo credits for {{ source.name }}">Logo credits</summary>{% for credit in credits.collapsed %}<p>{{ credit }}</p>{% endfor %}</details>{% endif %}</div>{% endmacro %}
 {% if homepage_tiles is defined and homepage_tiles is not none %}
 {% if homepage_tiles %}<div class="grid">
 {% for tile in homepage_tiles %}
 {% if tile.tile_kind == "group" %}
-<a class="card" href="{{ tile.entry_path }}" data-library-group="{{ tile.tile_key }}"><span class="art" aria-hidden="true">{% if tile.icon_png %}<img src="data:image/png;base64,{{ tile.icon_png }}" alt="">{% endif %}</span><div class="body"><span class="eyebrow">{{ tile.category }}</span><h3>{{ tile.name }}</h3><p>{{ tile.source_count }} published {{ "source" if tile.source_count == 1 else "sources" }}</p><span class="action">Browse sources →</span></div></a>
+{% if tile.members is defined %}<details class="collection-tile"><summary class="card" data-library-group="{{ tile.tile_key }}">{% else %}<a class="card" href="{{ tile.entry_path }}" data-library-group="{{ tile.tile_key }}">{% endif %}<span class="art" aria-hidden="true">{% if tile.icon_png %}<img src="data:image/png;base64,{{ tile.icon_png }}" alt="">{% endif %}</span><div class="body"><span class="eyebrow">{{ tile.category }}</span><h3>{{ tile.name }}</h3><p>{{ tile.source_count }} published {{ "source" if tile.source_count == 1 else "sources" }}</p><span class="action">{% if tile.members is defined %}Browse sources{% else %}Browse sources →{% endif %}</span></div>{% if tile.members is defined %}<span class="disclosure" aria-hidden="true"></span></summary><ul class="collection-members" aria-label="{{ tile.name }} sources">{% for source in tile.members %}<li>{{ source_card(source, compact=true) }}</li>{% endfor %}</ul></details>{% else %}</a>{% endif %}
 {% else %}{{ source_card(tile) }}{% endif %}
 {% endfor %}</div>
 {% else %}<div class="empty">No published sources or groups are selected for this homepage. Use the filters to browse published content.</div>{% endif %}
@@ -80,7 +97,7 @@ main{padding:8px 16px}
 {{ source_card(source) }}
 {% endfor %}</div>{% endfor %}{% else %}<div class="empty">{% if selected|default({}) %}No published sources match these filters.{% else %}No collections are currently available. Published collections will appear here when their readers are ready.{% endif %}</div>{% endif %}</section>
 <section class="collection" aria-labelledby="utilities-title"><h2 id="utilities-title">Utilities</h2><div class="grid"><a class="card" href="/api/tools/morse"><span class="art" aria-hidden="true">·−</span><div class="body"><h3>Morse code</h3><p>Offline reference, text translator and optional microphone decoder.</p></div></a></div></section>
-<section class="collection help" id="getting-started" aria-labelledby="help-title" tabindex="-1"><h2 id="help-title">Getting Started</h2><p>This library stores reference material on your local network so you can read it without an internet connection.</p><h3>Explore collections</h3><p>Choose a collection above to open its reader. Use its library navigation to return here. Search within a collection when its reader supports search.</p><h3>What if the library is empty?</h3><p>Collections appear when their content has been downloaded, verified and made available by the library administrator. Reading installed collections does not require internet access; acquiring new content generally does.</p><p><a href="#collection-title">Return to collections</a></p></section>
+<section class="collection help" id="getting-started" aria-labelledby="help-title" tabindex="-1"><h2 id="help-title">Getting Started</h2><p>This library stores reference material on your local network so you can read it without an internet connection.</p><h3>Explore collections</h3><p>Choose a collection above to reveal its sources, then select a source to open its reader. Individual sources open directly. Use its library navigation to return here. Search within a collection when its reader supports search.</p><h3>What if the library is empty?</h3><p>Collections appear when their content has been downloaded, verified and made available by the library administrator. Reading installed collections does not require internet access; acquiring new content generally does.</p><p><a href="#collection-title">Return to collections</a></p></section>
 <footer>{{ product_name }} · Offline reference library</footer></main><script>
 (() => {
   const controls = [...document.querySelectorAll('.library-tools details')];

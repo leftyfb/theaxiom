@@ -1786,8 +1786,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                         "collapsed": source_catalog.source_artwork_notices([card], visible=False),
                         "visible": source_catalog.source_artwork_notices([card], visible=True),
                     }
-                    for card in (sources if homepage_tiles is None else homepage_tiles)
-                    if card.get("tile_kind") != "group"
+                    for card in sources
                 },
                 progressive=search_mode == "progressive").encode("utf-8")
             self.send_response(code)
