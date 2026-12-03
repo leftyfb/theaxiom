@@ -12,6 +12,7 @@ See [NOTICE](../NOTICE) for the upstream licenses and artwork attribution.
 | Wikipedia | [Wikimedia Foundation puzzle globe vector](https://commons.wikimedia.org/wiki/File:Wikipedia-logo-v2.svg), rasterized to a transparent 96 × 96 PNG under CC BY-SA 3.0 |
 | Wikibooks | [Official vector logo by Bastique, Ramac et al.](https://commons.wikimedia.org/wiki/File:Wikibooks-logo.svg), rasterized to a transparent 96 × 96 PNG under CC BY-SA 3.0; original SVG SHA-256 `6e5dd42c04bdbecd8332bd76ef5670486aca2bbab26be92bd55a98eaacffa38c` |
 | Wikivoyage | [Official vector logo by AleXXw](https://commons.wikimedia.org/wiki/File:Wikivoyage-logo.svg), rasterized to a transparent 96 × 96 PNG under CC BY-SA 3.0; original SVG SHA-256 `34ea25221c9d0ad28a8fe51c8017a6e223053e34208190e9a98816620bb8e484` |
+| USDA-related reference collection (12 sources) | [Official blue-and-green USDA vector](https://commons.wikimedia.org/wiki/File:Logo_of_the_United_States_Department_of_Agriculture.svg), rendered proportionally on a transparent 96 × 96 canvas; original SVG SHA-256 `86805679a38adb7a908240523f6457b75d4f6ceb28dd34469b9c0d04c46736aa` (U.S. public domain per Commons; separate agency permission not obtained) |
 | CDC | [Original blue-and-white CDC vector with agency name](https://commons.wikimedia.org/wiki/File:United_States_Centers_for_Disease_Control_and_Prevention_logo.svg), rendered proportionally on a transparent 96 × 96 canvas; original SVG SHA-256 `aa6fb688094602d7051f3e2b9bb2dded86aa8ce2a804df43d954d8a62b2c9d06` (U.S. public domain for copyright purposes per Commons; separate written agency permission not obtained) |
 | EPA | [Intact blue EPA wordmark](https://commons.wikimedia.org/wiki/File:EPA_logo.svg), rendered proportionally and centered on a transparent 96 × 96 canvas; original SVG SHA-256 `d6fdb0b9833096a4b4a820621c6735f4ac432744f5339588ae1cf7ef3b5486cf` (U.S. public domain per Commons; separate agency permission not obtained) |
 | FEMA / Ready.gov | [Original agency green campaign wordmark](https://commons.wikimedia.org/wiki/File:Ready.gov_logo.png), 300 × 171 PNG proportionally downsampled and centered on a transparent 96 × 96 canvas (U.S. public domain per Commons; standalone mark permission unconfirmed) |
@@ -46,6 +47,18 @@ obtained; public-domain copyright status does not establish permission under
 that policy. The artwork identifies a CDC publication available free of charge
 from CDC, and a visible non-endorsement statement accompanies it in the library.
 
+The USDA symbol is identical across the eight USDA canning/preservation cards,
+two NCHFP freezing/drying cards, the USDA Extension card and USDA FoodData
+Central (#200–209, #212, #229). The original symbol is used without redrawing,
+distortion or recoloring; the transparent canvas provides clear space. The
+NCHFP and Texas A&M AgriLife Extension publications retain their actual
+publisher attribution; the shared logo identifies the reference collection,
+not exclusive USDA authorship. The two multi-agency FoodSafety.gov cards remain
+outside this artwork change. The [USDA logo policy](https://www.usda.gov/about-usda/general-information/staff-offices/office-communications/forms-and-guidelines)
+requires external permission, which has not been obtained. A single visible
+non-endorsement notice accompanies the shared artwork whenever any matching
+source appears in the public library.
+
 ## Publisher marks pending review
 
 The catalog at `87957e4b8f86d69db1a91283df1c63561a8defb7` used publisher
@@ -54,12 +67,10 @@ review of the original artwork and permission to bundle it with offline cards.
 
 - Wiktionary, Wikisource, Wikiquote, Wikiversity and
   Wikimedia Commons fall under the Wikimedia policy linked above.
-- American Red Cross, USDA Extension and OpenStax have specific
+- American Red Cross and OpenStax have specific
   requirements for reproduction of their marks.
-  [American Red Cross](https://www.redcross.org/content/dam/redcross/enterprise-assets/pdfs/American-Red-Cross-Trademarks-Flyer.pdf) · [USDA](https://www.usda.gov/about-usda/general-information/staff-offices/office-communications/forms-and-guidelines) · [OpenStax](https://d3bxy9euw4e147.cloudfront.net/oscms-prodcms/media/documents/instructor_quick_start_guide_1.pdf#page=2)
-- Hesperian, Practical Action, Internet Archive, the National Center for Home
-  Food Preservation (used across the USDA canning and NCHFP freezing and drying
-  cards), USDA FoodData Central, HearHam and Kolibri/Khan Academy require
+  [American Red Cross](https://www.redcross.org/content/dam/redcross/enterprise-assets/pdfs/American-Red-Cross-Trademarks-Flyer.pdf) · [OpenStax](https://d3bxy9euw4e147.cloudfront.net/oscms-prodcms/media/documents/instructor_quick_start_guide_1.pdf#page=2)
+- Hesperian, Practical Action, Internet Archive, HearHam and Kolibri/Khan Academy require
   confirmation of artwork provenance or reuse terms.
 - Open Food Facts publishes [official vectors and a graphic charter](https://openfoodfacts.github.io/openfoodfacts-design/).
   Redistribution terms for the mark remain unverified. The earlier catalog
@@ -78,19 +89,8 @@ scope still needs confirmation for offline cards.
 | --- | --- |
 | `hesperian` | `stethoscope` |
 | `red-cross` | `heart-pulse` |
-| `usda-preservation` | `cooking-pot` |
-| `usda-canning-introduction` | `book-open-check` |
-| `usda-canning-fruit` | `apple` |
-| `usda-canning-tomatoes` | `soup` |
-| `usda-canning-vegetables` | `carrot` |
-| `usda-canning-meat` | `beef` |
-| `usda-canning-pickles` | `salad` |
-| `usda-canning-jams` | `cherry` |
-| `nchfp-freezing` | `snowflake` |
-| `nchfp-drying` | `sun` |
 | `food-safety-cold-storage` | `refrigerator` |
 | `food-safety-power-outage` | `unplug` |
-| `usda-extension` | `sprout` |
 | `wiktionary` | `languages` |
 | `wikisource` | `scroll-text` |
 | `wikiquote` | `quote` |
@@ -107,7 +107,6 @@ scope still needs confirmation for offline cards.
 | `food-reference` | `utensils` |
 | `internet-archive` | `archive` |
 | `open-food-facts` | `scan-barcode` |
-| `usda-fooddata-central` | `database` |
 | `hearham` | `antenna` |
 | `mdwiki` | `book-heart` |
 
