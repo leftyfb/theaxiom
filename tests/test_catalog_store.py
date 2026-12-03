@@ -871,3 +871,35 @@ def test_wikibooks_artwork_upgrade_preserves_import_identity_and_custom_icons(tm
         assert upgraded["sources"] == saved["sources"]
         assert upgraded["groups"] == saved["groups"]
         assert store.get() == upgraded
+
+
+
+def test_epa_artwork_upgrade_preserves_import_identity_and_custom_icons(tmp_path):
+    from hashlib import sha256
+
+    store = catalog_store.CatalogStore(tmp_path / "sources.json")
+    current = store.get()
+    default = next(r for r in current["sources"] if r["source_id"] == "epa-water")["profile"]["icon_png"]
+    assert sha256(default.encode("ascii")).hexdigest() == "b02f40358872ba3667c5f65ec83a507e7037c0dc057e9f71aafa089a769add71"
+    previous = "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"
+    for index, icon in enumerate((previous, source_catalog.WIKIPEDIA_SOURCE["icon_png"], "", None)):
+        store = catalog_store.CatalogStore(tmp_path / str(index) / "sources.json")
+        store.get()
+        saved = json.loads(store.path.read_bytes())
+        saved["seed_version"] = 17
+        row = next(r for r in saved["sources"] if r["source_id"] == "epa-water")
+        sid = "epa-water-imported-edition"
+        row["source_id"] = sid
+        if icon is None:
+            row["profile"].pop("icon_png")
+        else:
+            row["profile"]["icon_png"] = icon
+        for group in saved["groups"]:
+            group["source_ids"] = [sid if member == "epa-water" else member for member in group["source_ids"]]
+        store.path.write_text(json.dumps(saved))
+        upgraded = store.get()
+        if icon == previous or icon is None:
+            row["profile"]["icon_png"] = default
+        assert upgraded["sources"] == saved["sources"]
+        assert upgraded["groups"] == saved["groups"]
+        assert store.get() == upgraded

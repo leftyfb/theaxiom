@@ -12,6 +12,7 @@ See [NOTICE](../NOTICE) for the upstream licenses and artwork attribution.
 | Wikipedia | [Wikimedia Foundation puzzle globe vector](https://commons.wikimedia.org/wiki/File:Wikipedia-logo-v2.svg), rasterized to a transparent 96 × 96 PNG under CC BY-SA 3.0 |
 | Wikibooks | [Official vector logo by Bastique, Ramac et al.](https://commons.wikimedia.org/wiki/File:Wikibooks-logo.svg), rasterized to a transparent 96 × 96 PNG under CC BY-SA 3.0; original SVG SHA-256 `6e5dd42c04bdbecd8332bd76ef5670486aca2bbab26be92bd55a98eaacffa38c` |
 | Wikivoyage | [Official vector logo by AleXXw](https://commons.wikimedia.org/wiki/File:Wikivoyage-logo.svg), rasterized to a transparent 96 × 96 PNG under CC BY-SA 3.0; original SVG SHA-256 `34ea25221c9d0ad28a8fe51c8017a6e223053e34208190e9a98816620bb8e484` |
+| EPA | [Intact blue EPA wordmark](https://commons.wikimedia.org/wiki/File:EPA_logo.svg), rendered proportionally and centered on a transparent 96 × 96 canvas; original SVG SHA-256 `d6fdb0b9833096a4b4a820621c6735f4ac432744f5339588ae1cf7ef3b5486cf` (U.S. public domain per Commons; separate agency permission not obtained) |
 | FEMA / Ready.gov | [Original agency green campaign wordmark](https://commons.wikimedia.org/wiki/File:Ready.gov_logo.png), 300 × 171 PNG proportionally downsampled and centered on a transparent 96 × 96 canvas (U.S. public domain per Commons; standalone mark permission unconfirmed) |
 | iFixit | [Publisher's original 96 × 96 transparent favicon](https://assets.cdn.ifixit.com/static/icons/ifixit/favicon-96x96.png) |
 | OpenStreetMap and OpenStreetMap — World | [Ken Vermette's OpenStreetMap vector logo](https://commons.wikimedia.org/wiki/File:Openstreetmap_logo.svg), rasterized to a transparent 96 × 96 PNG under CC BY-SA 2.0 |
@@ -29,6 +30,13 @@ addresses this use in section 3.3.6. Its attribution appears above the cards
 when the logo is present.
 
 Ready.gov's original was obtained from the archived publisher file; SHA-256 `191e42d1fccd773ae6f3c049fb7c6495e2e22bc7889bba5c9e2d197c86b564dd`. The original proportions, colors and alpha channel are retained, with no enlargement or redrawing. The standalone campaign-mark permission remains unconfirmed; the artwork identifies the offline source, not an endorsement.
+
+The EPA wordmark is the complete blue flower and initials, without alterations to
+its colors or proportions. The [EPA logo policy](https://www.epa.gov/aboutepa/using-epa-seal-and-logo)
+requires external reproduction permission. Permission has not been obtained;
+the copyright status does not establish permission under that policy. At the
+repository owner's direction the mark identifies an EPA publication. A visible
+non-endorsement statement appears when the artwork is displayed on the library.
 
 ## Publisher marks pending review
 
@@ -51,16 +59,15 @@ review of the original artwork and permission to bundle it with offline cards.
 - The [Wiki Project Med Foundation vector](https://www.mdwiki.org/wiki/File:Wiki_Project_Med_Foundation_logo.svg)
   documents copyright licensing. Trademark permission for this use remains open.
 
-For sources that lacked a previous publisher mark, the EPA, NOAA, Project
+For sources that lacked a previous publisher mark, NOAA, Project
 Gutenberg, Stack Exchange and Arch Linux publish mark-specific terms whose
 scope still needs confirmation for offline cards.
-[EPA](https://www.epa.gov/aboutepa/using-epa-seal-and-logo) · [NOAA](https://www.noaa.gov/office-of-communication/about-noaa-emblem-and-logo) · [Project Gutenberg](https://www.gutenberg.org/policy/terms_of_use) · [Stack Exchange](https://stackoverflow.com/legal/api-terms-of-use) · [Arch Linux](https://terms.archlinux.org/docs/trademark-policy/)
+[NOAA](https://www.noaa.gov/office-of-communication/about-noaa-emblem-and-logo) · [Project Gutenberg](https://www.gutenberg.org/policy/terms_of_use) · [Stack Exchange](https://stackoverflow.com/legal/api-terms-of-use) · [Arch Linux](https://terms.archlinux.org/docs/trademark-policy/)
 
 ## Source illustrations
 
 | Source ID | Lucide glyph |
 | --- | --- |
-| `epa-water` | `droplet` |
 | `cdc` | `shield-check` |
 | `hesperian` | `stethoscope` |
 | `red-cross` | `heart-pulse` |
