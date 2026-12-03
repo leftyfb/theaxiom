@@ -27,6 +27,18 @@ in the current catalog. See 18 U.S.C. § 706 and the publisher's mark terms.
 
 Bundled publisher artwork in src/theaxiom/config.json:
 
+- Arch Linux / ArchWiki (#222): original square vector from the publisher's
+  archweb repository, https://github.com/archlinux/archweb/blob/master/public/static/logos/archlinux-logo-only.svg
+  Copyright Judd Vinet, Aaron Griffin and Levente Polyák. Original SVG SHA-256:
+  667382ec1ba3acea1831adb8f2b55138dc239feabe825b98057fe4bd9b1c0aee
+  Unmodified SVG retained in docs/artwork/archlinux-logo-only.svg; 96 x 96
+  transparent render retains the TM indicator and original proportions.
+  Upstream repository GPL-2.0 license retained in docs/artwork/archlinux-GPL-2.0.txt;
+  third-party artwork is not relicensed under Apache-2.0. See separate
+  https://terms.archlinux.org/docs/trademark-policy/ (sections 2–4): qualifying
+  noncommercial community reference use only, no affiliation or endorsement;
+  commercial or otherwise out-of-scope use requires permission.
+
 - Practical Action: original publisher-hosted 192 x 192 PNG,
   https://practicalaction.org/wp-content/uploads/2022/09/cropped-pA-Logo-192x192.png
   Original SHA-256: 21fdb2704be1b46bb9323ae0a52356609c6538aae94521d4c73938ed0de0a6ab

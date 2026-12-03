@@ -1281,3 +1281,36 @@ def test_practical_action_and_archive_artwork_upgrade_preserves_source_identity(
         assert upgraded["sources"] == saved["sources"]
         assert upgraded["groups"] == saved["groups"]
         assert store.get() == upgraded
+
+
+
+def test_archwiki_artwork_upgrade_preserves_source_identity(tmp_path):
+    from hashlib import sha256
+
+    sid = "linux-docs"
+    previous = "iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAsTAAALEwEAmpwYAAABfUlEQVR4nO3cTW7TUBQF4Kzk2Z6wABiEJdSGMThljVlaq5YNgIwYRFWRjNT43NTfJ71JRtY58Y/k53s4AAAAAAAAvGL4Pn5o83hu8/jz7zovvwlrA0vQ3Tw+dqfp1+Vqp+mpn6fjFsewa8u//WX4SthQm6fnfxXgTChQgBKClyAlBG/CSthQ+/b1Y3eaHtaW0P24+7zl8e2CEgpQQgFKKEAJBSihACUUoIQClFCAEgpQQgFKKEAJBSihACUUoIQClFCAEgro5+n4543Zijdry2tQm7/CJbR5PF/jGHavX1nCsiVm92FdQ6+AnN4l6DbC79yE31a7//LJBq8Q4QcJP0j4QcIPEn6Q8IOEHyT8IOEHCT9I+EHCDxJ+kPCDhB8k/CDhBxlVEGZYR5hxNWEGNoUZWRZmaF8Bxlbu3HAxt3TVrrorrt3NTR3+Y2TapmsvWyfbyqGBobPh/X+/0FaMzcwVsIPvF5oC0gWMLkFJg5tw3uAxFAAAAAAAONyO3yDoa6VKrxS+AAAAAElFTkSuQmCC"
+    default = source_catalog.source_defaults()[sid]
+    artwork = default["icon_png"]
+    assert sha256(previous.encode("ascii")).hexdigest() == default["icon_update"]["previous_sha256"]
+    assert sha256(artwork.encode("ascii")).hexdigest() == "cb43ea88ece3f83152ed0430bf8be3a9c53fb2eded719b0fd265a28bc53f989d"
+    for index, scenario in enumerate(("previous", "imported", "custom", "empty", "missing")):
+        store = catalog_store.CatalogStore(tmp_path / str(index) / "sources.json")
+        store.get()
+        saved = json.loads(store.path.read_bytes())
+        saved["seed_version"] = 26
+        row = next(row for row in saved["sources"] if row["source_id"] == sid)
+        if scenario == "imported":
+            row["source_id"] = "imported-archwiki"
+            for group in saved["groups"]:
+                group["source_ids"] = [row["source_id"] if member == sid else member for member in group["source_ids"]]
+        if scenario == "missing":
+            row["profile"].pop("icon_png")
+        else:
+            row["profile"]["icon_png"] = {"previous": previous, "imported": previous, "custom": source_catalog.WIKIPEDIA_SOURCE["icon_png"], "empty": ""}[scenario]
+        store.path.write_text(json.dumps(saved))
+        upgraded = store.get()
+        if scenario in ("previous", "imported", "missing"):
+            row["profile"]["icon_png"] = artwork
+        assert upgraded["sources"] == saved["sources"]
+        assert upgraded["groups"] == saved["groups"]
+        assert store.get() == upgraded

@@ -21,6 +21,7 @@ See [NOTICE](../NOTICE) for the upstream licenses and artwork attribution.
 | Wikiquote | [Wikiquote vector](https://commons.wikimedia.org/wiki/File:Wikiquote-logo.svg) by Neolux; SVG by Rei-artur and -xfi-; proportionally rendered on a 96 × 96 canvas; original SVG SHA-256 `5fba157de4a2006d667e56b8cafeed5ba2c2d8fb9e928bf25eac52b8785fb292` |
 | Wikiversity | [Wikiversity vector](https://commons.wikimedia.org/wiki/File:Wikiversity_logo_2017.svg) by Julian Herzog, based on Snorky; proportionally rendered on a 96 × 96 canvas; original SVG SHA-256 `6541262f591e50e0c465b0862298af0c84b1df7b6110d50aab4f4ca19a008bb0` |
 | Wikimedia Commons | [Wikimedia Commons vector](https://commons.wikimedia.org/wiki/File:Commons-logo.svg) by Reidab, Grunt, 3247 and Pumbaa; proportionally rendered on a 96 × 96 canvas; original SVG SHA-256 `237a16a3b700df34ca0f1ec20489250da236a2b709e4aafe098d77ddb4c0f34b` |
+| ArchWiki (Linux documentation) | [Original square Arch Linux vector](https://github.com/archlinux/archweb/blob/master/public/static/logos/archlinux-logo-only.svg), rendered unchanged on a transparent 96 × 96 canvas, including the TM indicator; original SVG SHA-256 `667382ec1ba3acea1831adb8f2b55138dc239feabe825b98057fe4bd9b1c0aee` |
 | Practical Action | [Publisher-hosted 192 × 192 PNG](https://practicalaction.org/wp-content/uploads/2022/09/cropped-pA-Logo-192x192.png), proportionally downsampled to 96 × 96; original SHA-256 `21fdb2704be1b46bb9323ae0a52356609c6538aae94521d4c73938ed0de0a6ab`; standalone mark reuse permission unconfirmed |
 | Internet Archive | [Publisher-hosted 180 × 180 PNG](https://archive.org/offshoot_assets/apple-touch-icon.png), proportionally downsampled to 96 × 96; original SHA-256 `ad5f8f1006f3c186969509a1c4fab0b9c1284af4bfb7842b7b5e4f008ae2ec5d`; standalone mark reuse permission unconfirmed |
 | CDC | [Original blue-and-white CDC vector with agency name](https://commons.wikimedia.org/wiki/File:United_States_Centers_for_Disease_Control_and_Prevention_logo.svg), rendered proportionally on a transparent 96 × 96 canvas; original SVG SHA-256 `aa6fb688094602d7051f3e2b9bb2dded86aa8ce2a804df43d954d8a62b2c9d06` (U.S. public domain for copyright purposes per Commons; separate written agency permission not obtained) |
@@ -119,6 +120,18 @@ upscaling. The source and archive providers remain credited separately from
 publication authors. No separate mark redistribution permission has been
 established; visible non-endorsement notices accompany both. See NOTICE.
 
+The Linux documentation source (#222) was generic before #179. Its configured
+archive is specifically English ArchWiki via Kiwix, so the original publisher
+square logo identifies that archive rather than Linux documentation generally.
+The [Arch Linux trademark policy](https://terms.archlinux.org/docs/trademark-policy/)
+permits qualifying noncommercial community discussion, development and advocacy
+without implied affiliation. The TM indicator, original proportions and colors
+remain intact. Commercial or otherwise out-of-scope use requires permission;
+no separate permission was obtained. The upstream vector and its repository's
+GPL-2.0 license are retained under `docs/artwork/`; the PNG is rendered from
+that vector, not a redraw or enlarged bitmap. A visible non-endorsement notice
+accompanies the source. See NOTICE.
+
 ## Publisher marks pending review
 
 The catalog at `87957e4b8f86d69db1a91283df1c63561a8defb7` used publisher
@@ -133,9 +146,9 @@ review of the original artwork and permission to bundle it with offline cards.
   used Open Food Facts artwork for the combined food reference and the dedicated dataset.
 
 For sources that lacked a previous publisher mark, NOAA, Project
-Gutenberg, Stack Exchange and Arch Linux publish mark-specific terms whose
+Gutenberg and Stack Exchange publish mark-specific terms whose
 scope still needs confirmation for offline cards.
-[NOAA](https://www.noaa.gov/office-of-communication/about-noaa-emblem-and-logo) · [Project Gutenberg](https://www.gutenberg.org/policy/terms_of_use) · [Stack Exchange](https://stackoverflow.com/legal/api-terms-of-use) · [Arch Linux](https://terms.archlinux.org/docs/trademark-policy/)
+[NOAA](https://www.noaa.gov/office-of-communication/about-noaa-emblem-and-logo) · [Project Gutenberg](https://www.gutenberg.org/policy/terms_of_use) · [Stack Exchange](https://stackoverflow.com/legal/api-terms-of-use)
 
 ## Source illustrations
 
@@ -156,7 +169,6 @@ license, not any publisher's logo license.
 | `kolibri` | `school` |
 | `openstax` | `notebook` |
 | `stack-exchange` | `messages-square` |
-| `linux-docs` | `terminal` |
 | `noaa` | `cloud-sun` |
 | `amateur-radio` | `radio` |
 | `food-reference` | `utensils` |

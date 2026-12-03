@@ -1,5 +1,5 @@
 {
-  "version": 26,
+  "version": 27,
   "sources": [
     {
       "source_id": "wikipedia-en",
@@ -904,7 +904,11 @@
         "edition": "2026-10",
         "provenance": "Archive listed in the official Kiwix download index."
       },
-      "icon_png": "iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAsTAAALEwEAmpwYAAABfUlEQVR4nO3cTW7TUBQF4Kzk2Z6wABiEJdSGMThljVlaq5YNgIwYRFWRjNT43NTfJ71JRtY58Y/k53s4AAAAAAAAvGL4Pn5o83hu8/jz7zovvwlrA0vQ3Tw+dqfp1+Vqp+mpn6fjFsewa8u//WX4SthQm6fnfxXgTChQgBKClyAlBG/CSthQ+/b1Y3eaHtaW0P24+7zl8e2CEgpQQgFKKEAJBSihACUUoIQClFCAEgpQQgFKKEAJBSihACUUoIQClFCAEgro5+n4543Zijdry2tQm7/CJbR5PF/jGHavX1nCsiVm92FdQ6+AnN4l6DbC79yE31a7//LJBq8Q4QcJP0j4QcIPEn6Q8IOEHyT8IOEHCT9I+EHCDxJ+kPCDhB8k/CDhBxlVEGZYR5hxNWEGNoUZWRZmaF8Bxlbu3HAxt3TVrrorrt3NTR3+Y2TapmsvWyfbyqGBobPh/X+/0FaMzcwVsIPvF5oC0gWMLkFJg5tw3uAxFAAAAAAAONyO3yDoa6VKrxS+AAAAAElFTkSuQmCC"
+      "icon_png": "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",
+      "icon_update": {
+        "introduced_in": 27,
+        "previous_sha256": "2517d9906a758ceecd73785052ba28b6639c72c1b6726e72cced75e31ecf5f07"
+      }
     },
     {
       "source_id": "ifixit",
@@ -1201,6 +1205,7 @@
     "food-safety-cold-storage": "The FoodSafety.gov wordmark identifies publications from the federal food safety information portal. The Axiom is independent of and is not endorsed by FoodSafety.gov or its participating federal agencies.",
     "mdwiki": "Wiki Project Med Foundation logo by Isarra, licensed CC BY-SA 3.0. The Axiom is independent of and is not endorsed by Wiki Project Med Foundation.",
     "practical-action": "The Practical Action mark identifies the source publication. The Axiom is independent of and is not endorsed by Practical Action.",
-    "internet-archive": "The Internet Archive mark identifies the archive provider. The Axiom is independent of and is not endorsed by Internet Archive."
+    "internet-archive": "The Internet Archive mark identifies the archive provider. The Axiom is independent of and is not endorsed by Internet Archive.",
+    "linux-docs": "The Arch Linux logo identifies the bundled ArchWiki reference. The Axiom is independent of and is not endorsed by Arch Linux."
   }
 }
