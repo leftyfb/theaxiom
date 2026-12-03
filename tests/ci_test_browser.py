@@ -734,6 +734,7 @@ def exercise(browser, base, name, viewport, artifacts):
         page.keyboard.press("Escape")
         expect(collections.locator(".membership-picker-content")).to_be_hidden()
         expect(collections.locator("[data-membership-toggle]")).to_be_focused()
+        inline_groups = {}
         for kind in ("categories", "collections", "tags"):
             organization = panel.locator('[data-source-membership="' + kind + '"]')
             organization.locator("[data-membership-toggle]").click()
@@ -744,6 +745,7 @@ def exercise(browser, base, name, viewport, artifacts):
             expect(search).to_have_value("no-such-membership-" + name)
             expect(organization.locator(".membership-picker-content")).to_be_visible()
             inline_name = "Inline " + kind + " " + name + " " + "long-name-" * 4
+            inline_groups[kind] = inline_name
             organization.locator("[data-membership-name]").fill(inline_name)
             with page.expect_navigation(wait_until="domcontentloaded"):
                 organization.get_by_role("button", name="Create and add").click()
@@ -859,10 +861,13 @@ def exercise(browser, base, name, viewport, artifacts):
         page.goto(base + "/admin/organization")
         group_name = "Browser Group " + name
         renamed = "Browser Renamed " + name
+        for kind, inline_name in inline_groups.items():
+            page.get_by_role("tab", name=kind.capitalize()).click()
+            page.once("dialog", lambda dialog: dialog.accept())
+            with page.expect_navigation(wait_until="domcontentloaded"):
+                page.get_by_role("button", name="Delete " + inline_name, exact=True).click()
+            expect(page.get_by_role("button", name="Delete " + inline_name, exact=True)).to_have_count(0)
         page.get_by_role("tab", name="Collections").click()
-        page.once("dialog", lambda dialog: dialog.accept())
-        with page.expect_navigation(wait_until="domcontentloaded"):
-            page.get_by_role("button", name="Delete " + inline_name).click()
         page.locator("#manage-new").fill(group_name)
         create_group = page.locator("#manage-create")
         create_group.focus()
