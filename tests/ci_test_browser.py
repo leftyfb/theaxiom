@@ -307,6 +307,8 @@ def exercise_inline_collections(browser, base, viewport):
             expect(first).not_to_have_attribute("open", "")
             expect(members).to_be_hidden()
             expect(page.locator(".grid > .source-tile > a")).to_have_attribute("href", "/fixture/" + ids[2])
+            expect(page.locator(".grid > .source-tile > a .action")).to_have_count(0)
+            expect(page.locator(".grid > .source-tile > a")).not_to_contain_text("Explore collection")
             assert page.locator("#collection-title .grid > *").evaluate_all(
                 """tiles => tiles.map(tile => tile.querySelector('summary')?.dataset.libraryGroup
                     || tile.querySelector('a').getAttribute('href'))""") == [
