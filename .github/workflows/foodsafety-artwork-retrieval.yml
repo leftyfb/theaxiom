@@ -1,0 +1,25 @@
+name: FoodSafety.gov artwork retrieval
+on:
+  push:
+    branches: [asset-foodsafety-210-211]
+    paths: ['.github/workflows/foodsafety-artwork-retrieval.yml']
+permissions:
+  contents: read
+jobs:
+  artwork:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Inspect official publisher artwork
+        run: |
+          curl -LfsS --proto '=https' --max-time 30 --max-filesize 2000000 'https://www.foodsafety.gov/' -o /tmp/foodsafety.html
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          class Parser(HTMLParser):
+              def handle_starttag(self, tag, attrs):
+                  a = dict(attrs)
+                  if tag in ('img','use','link','svg') or (tag in ('a','div') and 'logo' in str(a).lower()):
+                      print(tag,str(a)[:1100])
+          Parser().feed(Path('/tmp/foodsafety.html').read_text())
+          PY
