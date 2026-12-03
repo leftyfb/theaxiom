@@ -1,0 +1,40 @@
+name: WikiMed artwork retrieval
+on:
+  push:
+    branches: [asset-mdwiki-231]
+    paths: ['.github/workflows/mdwiki-artwork-retrieval.yml']
+permissions:
+  contents: read
+jobs:
+  artwork:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Render original Wiki Project Med vector
+        run: |
+          curl -LfsS --proto '=https' --max-time 30 --max-filesize 500000 -A 'TheAxiomArtwork/1.0 (https://github.com/leftyfb/theaxiom)' 'https://upload.wikimedia.org/wikipedia/commons/5/58/Wiki_Project_Med_Foundation_logo.svg' -o /tmp/mdwiki.svg
+          python3 -m pip install --quiet cairosvg pillow
+          python3 - <<'PY'
+          import base64, hashlib, io
+          from pathlib import Path
+          import cairosvg
+          from PIL import Image
+          raw = Path('/tmp/mdwiki.svg').read_bytes()
+          print('ORIGINAL_SHA256='+hashlib.sha256(raw).hexdigest())
+          png = cairosvg.svg2png(bytestring=raw,output_height=96)
+          im=Image.open(io.BytesIO(png)).convert('RGBA')
+          assert 88<=im.width<=91 and im.height==96, im.size
+          canvas=Image.new('RGBA',(96,96))
+          canvas.paste(im,((96-im.width)//2,0))
+          assert canvas.getchannel('A').getextrema()==(0,255)
+          buf=io.BytesIO()
+          canvas.save(buf,format='PNG',optimize=True)
+          encoded=base64.b64encode(buf.getvalue()).decode('ascii')
+          if len(encoded)>12*1024:
+              buf=io.BytesIO()
+              canvas.quantize(colors=256,method=Image.Quantize.FASTOCTREE).save(buf,format='PNG',optimize=True)
+              encoded=base64.b64encode(buf.getvalue()).decode('ascii')
+          assert len(encoded)<=12*1024
+          print('ARTWORK_BASE64='+encoded)
+          print('ARTWORK_SHA256='+hashlib.sha256(encoded.encode('ascii')).hexdigest())
+          PY
