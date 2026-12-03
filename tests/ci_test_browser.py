@@ -221,7 +221,7 @@ def exercise_artwork_rendering(browser, base, viewport):
                     expect(tile).to_have_count(1)
                     credits = tile.locator(".source-credits")
                     notices = source_catalog.source_artwork_notices([source])
-                    expect(credits).to_have_count(bool(notices))
+                    expect(credits).to_have_count(int(bool(notices)))
                     if not notices:
                         continue
                     expected_count += 1
