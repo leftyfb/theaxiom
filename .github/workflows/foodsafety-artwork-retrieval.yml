@@ -12,7 +12,13 @@ jobs:
     steps:
       - name: Inspect official publisher artwork
         run: |
-          curl -LfsS --proto '=https' --max-time 30 --max-filesize 2000000 'https://www.foodsafety.gov/' -o /tmp/foodsafety.html
+          for host in akaprod-www.foodsafety.gov akastage-www.foodsafety.gov foodsafety.gov www.foodsafety.gov; do
+            if curl -A 'Mozilla/5.0' -LfsS --proto '=https' --max-time 15 --max-filesize 2000000 "https://$host/" -o /tmp/foodsafety.html; then
+              echo "PUBLISHER_HOST=$host"
+              break
+            fi
+          done
+          test -s /tmp/foodsafety.html
           python3 - <<'PY'
           from html.parser import HTMLParser
           from pathlib import Path
