@@ -361,11 +361,11 @@ def exercise_inline_collections(browser, base, viewport):
 
 
 def exercise_desktop_library_layout(browser, base, artifacts):
-    """Exercise real public markup, natural card heights and responsive tracks."""
+    """Exercise full-width single-column rows, natural heights and inline expansion."""
     catalog = admin_api.SOURCE_CATALOG.get()
     icon = source_catalog.WIKIPEDIA_SOURCE["icon_png"]
     long_title = "Complete Guide to Emergency Food Preservation and Safe Household Water Storage"
-    long_description = " ".join(["Detailed offline instructions with practical reference information."] * 5)
+    long_description = " ".join(["Detailed offline instructions with practical reference information."] * 15)
     ids = ["layout-" + str(i) for i in range(6)]
     sources = [
         dict(source_id=sid, name=long_title if i == 0 else "Reference " + str(i),
@@ -386,7 +386,7 @@ def exercise_desktop_library_layout(browser, base, artifacts):
             "order": ["group:layout-group"] + ["source:" + sid for sid in ids]}}},
     }
     artifacts.mkdir(parents=True, exist_ok=True)
-    for width, columns in ((320, 1), (390, 1), (768, 2), (1024, 2), (1366, 3), (1920, 5)):
+    for width in (320, 390, 768, 1024, 1366, 1920):
         mobile = width < 768
         page = browser.new_page(viewport={"width": width, "height": 900},
                                 has_touch=mobile, is_mobile=mobile)
@@ -396,16 +396,24 @@ def exercise_desktop_library_layout(browser, base, artifacts):
                 page.goto(base + "/")
                 grid = page.locator("#collection-title .grid")
                 group = grid.locator(".collection-tile")
-                long_card = grid.locator(f'.source-tile > a[href="/fixture/{ids[0]}"]')
-                short_card = grid.locator(f'.source-tile > a[href="/fixture/{ids[1]}"]')
+                long_card = grid.locator(f':scope > .source-tile > a[href="/fixture/{ids[0]}"]')
+                short_card = grid.locator(f':scope > .source-tile > a[href="/fixture/{ids[1]}"]')
                 expect(long_card.locator("h3")).to_have_text(long_title)
                 expect(long_card.locator(".body p").first).to_have_text(long_description)
                 expect(group.locator("summary .action")).to_have_count(0)
-                assert grid.evaluate("e => getComputedStyle(e).gridTemplateColumns.split(' ').length") == columns
+                assert grid.evaluate("e => getComputedStyle(e).gridTemplateColumns.split(' ').length") == 1
+                assert grid.evaluate("""e => {
+                    const bounds = e.getBoundingClientRect();
+                    const rows = [...e.children].map(row => row.getBoundingClientRect());
+                    return rows.every((r, i) =>
+                        Math.abs(r.left - bounds.left) < 1 &&
+                        Math.abs(r.width - bounds.width) < 1 &&
+                        (!i || r.top >= rows[i - 1].bottom));
+                }""")
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 if not mobile:
                     assert page.locator("main").bounding_box()["width"] >= min(width, 1840) - 2
-                    assert grid.evaluate("e => getComputedStyle(e).gap") == "12px"
+                    assert grid.evaluate("e => getComputedStyle(e).gap") == "10px"
                     assert long_card.bounding_box()["height"] > short_card.bounding_box()["height"]
                     assert short_card.bounding_box()["height"] < 125
                     assert short_card.locator(".art").bounding_box()["width"] == 60
@@ -431,7 +439,7 @@ def exercise_desktop_library_layout(browser, base, artifacts):
                     expect(page.locator("#collection-title .source-tile > a")).to_have_count(2)
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                     assert page.locator("#collection-title .grid").evaluate(
-                        "e => getComputedStyle(e).gridTemplateColumns.split(' ').length") == columns
+                        "e => getComputedStyle(e).gridTemplateColumns.split(' ').length") == 1
                 page.screenshot(path=str(artifacts / f"library-layout-{width}-filtered.png"))
         except Exception:
             page.screenshot(path=str(artifacts / f"library-layout-{width}-failure.png"), full_page=True)

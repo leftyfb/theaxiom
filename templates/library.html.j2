@@ -64,12 +64,12 @@ main{padding:8px 16px}
  .member-tile .eyebrow{font-size:.68rem;letter-spacing:.04em}
  .member-tile .member-arrow{color:#176b4d;font-weight:700}
  @media(max-width:767px){.collection-members{margin-left:6px;padding-left:7px}.collection-tile .disclosure{margin-top:0}}
-/* Desktop library only: use the available width without stretching sparse rows. */
+/* Desktop uses the same single-column list as mobile, with wider rows. */
  @media(min-width:768px){
   header{padding:12px max(20px,calc((100% - 1800px)/2))}
   main{max-width:1840px;padding:12px 20px}
-  .grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:12px;align-items:start}
-  .grid > .card,.grid > .source-tile > .card,.collection-tile > summary.card{padding:12px;gap:10px;border-radius:12px;align-items:flex-start}
+  .grid{grid-template-columns:minmax(0,1fr);gap:10px;align-items:start}
+  .grid > .card,.grid > .source-tile > .card,.collection-tile > summary.card{padding:10px 12px;gap:12px;border-radius:10px;align-items:center}
   .grid > .source-tile > .card{flex:none}
   .grid > .card .art,.grid > .source-tile > .card .art,.collection-tile > summary .art{width:60px;height:60px;flex:0 0 60px}
   .grid > .card .art img,.grid > .source-tile > .card .art img,.collection-tile > summary .art img{padding:2px}
@@ -78,6 +78,7 @@ main{padding:8px 16px}
   .grid > .source-tile > .card .body p.memberships{font-size:.8rem;margin-top:4px}
   .grid > .source-tile > .card .action{border:0;padding:0;margin:4px 0 0;font-size:.8rem}
   .grid > .card[data-library-group],.collection-tile > summary.card{background:#f7faf8}
+  .collection-tile .disclosure{margin-top:0}
   footer{margin-top:28px}
  }
  /* Bundled 96px originals stay sharp on high-density displays. */
