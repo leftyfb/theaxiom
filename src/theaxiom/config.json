@@ -1225,7 +1225,8 @@
       "artwork_provenance": "https://commons.wikimedia.org/wiki/File:Wikipedia-logo-v2.svg",
       "artwork_policy_url": "https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_Trademark_Policy/en",
       "permission_status": "unknown",
-      "artwork_restrictions": "Separate permission for offline mirror/link use not established; retain attribution and no implied affiliation or endorsement."
+      "artwork_restrictions": "Separate permission for offline mirror/link use not established; retain attribution and no implied affiliation or endorsement.",
+      "artwork_license_url": "https://creativecommons.org/licenses/by-sa/3.0/"
     },
     "wikibooks": {
       "artwork_holder": "Wikimedia Foundation",
@@ -1234,7 +1235,8 @@
       "artwork_provenance": "https://commons.wikimedia.org/wiki/File:Wikibooks-logo.svg",
       "artwork_policy_url": "https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_Trademark_Policy/en",
       "permission_status": "unknown",
-      "artwork_restrictions": "Separate permission for offline mirror/link use not established; retain attribution and no implied affiliation or endorsement."
+      "artwork_restrictions": "Separate permission for offline mirror/link use not established; retain attribution and no implied affiliation or endorsement.",
+      "artwork_license_url": "https://creativecommons.org/licenses/by-sa/3.0/"
     },
     "wikivoyage": {
       "artwork_holder": "Wikimedia Foundation",
@@ -1243,7 +1245,8 @@
       "artwork_provenance": "https://commons.wikimedia.org/wiki/File:Wikivoyage-logo.svg",
       "artwork_policy_url": "https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_Trademark_Policy/en",
       "permission_status": "unknown",
-      "artwork_restrictions": "Separate permission for offline mirror/link use not established; retain attribution and no implied affiliation or endorsement."
+      "artwork_restrictions": "Separate permission for offline mirror/link use not established; retain attribution and no implied affiliation or endorsement.",
+      "artwork_license_url": "https://creativecommons.org/licenses/by-sa/3.0/"
     },
     "wiktionary": {
       "artwork_holder": "Wikimedia Foundation",
@@ -1252,7 +1255,8 @@
       "artwork_provenance": "https://commons.wikimedia.org/wiki/File:Wiktionary-logo.svg",
       "artwork_policy_url": "https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_Trademark_Policy/en",
       "permission_status": "unknown",
-      "artwork_restrictions": "Separate permission for offline mirror/link use not established; retain attribution and no implied affiliation or endorsement."
+      "artwork_restrictions": "Separate permission for offline mirror/link use not established; retain attribution and no implied affiliation or endorsement.",
+      "artwork_license_url": "https://creativecommons.org/licenses/by-sa/3.0/"
     },
     "wikisource": {
       "artwork_holder": "Wikimedia Foundation",
@@ -1261,7 +1265,8 @@
       "artwork_provenance": "https://commons.wikimedia.org/wiki/File:Wikisource-logo.svg",
       "artwork_policy_url": "https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_Trademark_Policy/en",
       "permission_status": "unknown",
-      "artwork_restrictions": "Separate permission for offline mirror/link use not established; retain attribution and no implied affiliation or endorsement."
+      "artwork_restrictions": "Separate permission for offline mirror/link use not established; retain attribution and no implied affiliation or endorsement.",
+      "artwork_license_url": "https://creativecommons.org/licenses/by-sa/3.0/"
     },
     "wikiquote": {
       "artwork_holder": "Wikimedia Foundation",
@@ -1270,7 +1275,8 @@
       "artwork_provenance": "https://commons.wikimedia.org/wiki/File:Wikiquote-logo.svg",
       "artwork_policy_url": "https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_Trademark_Policy/en",
       "permission_status": "unknown",
-      "artwork_restrictions": "Separate permission for offline mirror/link use not established; retain attribution and no implied affiliation or endorsement."
+      "artwork_restrictions": "Separate permission for offline mirror/link use not established; retain attribution and no implied affiliation or endorsement.",
+      "artwork_license_url": "https://creativecommons.org/licenses/by-sa/3.0/"
     },
     "wikiversity": {
       "artwork_holder": "Wikimedia Foundation",
@@ -1279,7 +1285,8 @@
       "artwork_provenance": "https://commons.wikimedia.org/wiki/File:Wikiversity_logo_2017.svg",
       "artwork_policy_url": "https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_Trademark_Policy/en",
       "permission_status": "unknown",
-      "artwork_restrictions": "Separate permission for offline mirror/link use not established; retain attribution and no implied affiliation or endorsement."
+      "artwork_restrictions": "Separate permission for offline mirror/link use not established; retain attribution and no implied affiliation or endorsement.",
+      "artwork_license_url": "https://creativecommons.org/licenses/by-sa/3.0/"
     },
     "wikimedia-commons": {
       "artwork_holder": "Wikimedia Foundation",
@@ -1288,7 +1295,8 @@
       "artwork_provenance": "https://commons.wikimedia.org/wiki/File:Commons-logo.svg",
       "artwork_policy_url": "https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_Trademark_Policy/en",
       "permission_status": "unknown",
-      "artwork_restrictions": "Separate permission for offline mirror/link use not established; retain attribution and no implied affiliation or endorsement."
+      "artwork_restrictions": "Separate permission for offline mirror/link use not established; retain attribution and no implied affiliation or endorsement.",
+      "artwork_license_url": "https://creativecommons.org/licenses/by-sa/3.0/"
     },
     "ifixit": {
       "artwork_holder": "iFixit",
@@ -1459,7 +1467,8 @@
       "artwork_provenance": "https://commons.wikimedia.org/wiki/File:Wiki_Project_Med_Foundation_logo.svg",
       "artwork_policy_url": "https://mdwiki.org/wiki/WikiProjectMed:General_disclaimer",
       "permission_status": "unknown",
-      "artwork_restrictions": "Separate trademark permission not established; no endorsement."
+      "artwork_restrictions": "Separate trademark permission not established; no endorsement.",
+      "artwork_license_url": "https://creativecommons.org/licenses/by-sa/3.0/"
     },
     "practical-action": {
       "artwork_holder": "Practical Action",
@@ -1486,7 +1495,8 @@
       "artwork_provenance": "https://github.com/openfoodfacts/openfoodfacts-server/blob/main/html/images/logos/off-logo-icon-light.svg",
       "artwork_policy_url": "https://openfoodfacts.github.io/openfoodfacts-design/",
       "permission_status": "unknown",
-      "artwork_restrictions": "Separate trademark permission not established; graphic charter applies; no endorsement."
+      "artwork_restrictions": "Separate trademark permission not established; graphic charter applies; no endorsement.",
+      "artwork_license_url": "https://github.com/openfoodfacts/openfoodfacts-server/blob/main/LICENSE"
     },
     "linux-docs": {
       "artwork_holder": "Arch Linux",
@@ -1495,7 +1505,8 @@
       "artwork_provenance": "https://github.com/archlinux/archweb/blob/master/public/static/logos/archlinux-logo-only.svg",
       "artwork_policy_url": "https://terms.archlinux.org/docs/trademark-policy/",
       "permission_status": "conditional",
-      "artwork_restrictions": "Qualifying noncommercial community use only; commercial/out-of-scope use requires permission; no affiliation or endorsement."
+      "artwork_restrictions": "Qualifying noncommercial community use only; commercial/out-of-scope use requires permission; no affiliation or endorsement.",
+      "artwork_license_url": "https://www.gnu.org/licenses/old-licenses/gpl-2.0.html"
     },
     "openstreetmap": {
       "artwork_holder": "OpenStreetMap Foundation",
@@ -1504,7 +1515,8 @@
       "artwork_provenance": "https://commons.wikimedia.org/wiki/File:Openstreetmap_logo.svg",
       "artwork_policy_url": "https://osmfoundation.org/wiki/Trademark_Policy",
       "permission_status": "conditional",
-      "artwork_restrictions": "Policy sections 2.2 and 3.3.6; preserve near-first-use notice and separate map data attribution. No endorsement."
+      "artwork_restrictions": "Policy sections 2.2 and 3.3.6; preserve near-first-use notice and separate map data attribution. No endorsement.",
+      "artwork_license_url": "https://creativecommons.org/licenses/by-sa/2.0/"
     },
     "openstreetmap-world": {
       "artwork_holder": "OpenStreetMap Foundation",
@@ -1513,7 +1525,8 @@
       "artwork_provenance": "https://commons.wikimedia.org/wiki/File:Openstreetmap_logo.svg",
       "artwork_policy_url": "https://osmfoundation.org/wiki/Trademark_Policy",
       "permission_status": "conditional",
-      "artwork_restrictions": "Policy sections 2.2 and 3.3.6; preserve near-first-use notice and separate map data attribution. No endorsement."
+      "artwork_restrictions": "Policy sections 2.2 and 3.3.6; preserve near-first-use notice and separate map data attribution. No endorsement.",
+      "artwork_license_url": "https://creativecommons.org/licenses/by-sa/2.0/"
     },
     "standard-ebooks": {
       "artwork_holder": "Standard Ebooks",
@@ -1522,7 +1535,8 @@
       "artwork_provenance": "https://commons.wikimedia.org/wiki/File:The_Standard_Ebooks_logo.svg",
       "artwork_policy_url": "https://creativecommons.org/publicdomain/zero/1.0/",
       "permission_status": "unknown",
-      "artwork_restrictions": "CC0 describes copyright; separate trademark permission not independently verified."
+      "artwork_restrictions": "CC0 describes copyright; separate trademark permission not independently verified.",
+      "artwork_license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
     },
     "amateur-radio": {
       "artwork_holder": "Denelson83",
@@ -1540,7 +1554,8 @@
       "artwork_provenance": "docs/artwork/first-aid-heart.svg",
       "artwork_policy_url": "",
       "permission_status": "not_applicable",
-      "artwork_restrictions": "Project illustration, not American Red Cross or IFRC emblem; no endorsement."
+      "artwork_restrictions": "Project illustration, not American Red Cross or IFRC emblem; no endorsement.",
+      "artwork_license_url": "https://www.apache.org/licenses/LICENSE-2.0"
     },
     "hesperian": {
       "artwork_holder": "Lucide contributors / Feather",
@@ -1549,7 +1564,8 @@
       "artwork_provenance": "https://www.npmjs.com/package/lucide-static/v/0.468.0",
       "artwork_policy_url": "",
       "permission_status": "not_applicable",
-      "artwork_restrictions": "Generic illustration, not a publisher mark. Publisher logo permission tracked separately where applicable."
+      "artwork_restrictions": "Generic illustration, not a publisher mark. Publisher logo permission tracked separately where applicable.",
+      "artwork_license_url": "https://lucide.dev/license"
     },
     "gutenberg": {
       "artwork_holder": "Lucide contributors / Feather",
@@ -1558,7 +1574,8 @@
       "artwork_provenance": "https://www.npmjs.com/package/lucide-static/v/0.468.0",
       "artwork_policy_url": "",
       "permission_status": "not_applicable",
-      "artwork_restrictions": "Generic illustration, not a publisher mark. Publisher logo permission tracked separately where applicable."
+      "artwork_restrictions": "Generic illustration, not a publisher mark. Publisher logo permission tracked separately where applicable.",
+      "artwork_license_url": "https://lucide.dev/license"
     },
     "kolibri": {
       "artwork_holder": "Lucide contributors / Feather",
@@ -1567,7 +1584,8 @@
       "artwork_provenance": "https://www.npmjs.com/package/lucide-static/v/0.468.0",
       "artwork_policy_url": "",
       "permission_status": "not_applicable",
-      "artwork_restrictions": "Generic illustration, not a publisher mark. Publisher logo permission tracked separately where applicable."
+      "artwork_restrictions": "Generic illustration, not a publisher mark. Publisher logo permission tracked separately where applicable.",
+      "artwork_license_url": "https://lucide.dev/license"
     },
     "openstax": {
       "artwork_holder": "Lucide contributors / Feather",
@@ -1576,7 +1594,8 @@
       "artwork_provenance": "https://www.npmjs.com/package/lucide-static/v/0.468.0",
       "artwork_policy_url": "",
       "permission_status": "not_applicable",
-      "artwork_restrictions": "Generic illustration, not a publisher mark. Publisher logo permission tracked separately where applicable."
+      "artwork_restrictions": "Generic illustration, not a publisher mark. Publisher logo permission tracked separately where applicable.",
+      "artwork_license_url": "https://lucide.dev/license"
     },
     "stack-exchange": {
       "artwork_holder": "Lucide contributors / Feather",
@@ -1585,7 +1604,8 @@
       "artwork_provenance": "https://www.npmjs.com/package/lucide-static/v/0.468.0",
       "artwork_policy_url": "",
       "permission_status": "not_applicable",
-      "artwork_restrictions": "Generic illustration, not a publisher mark. Publisher logo permission tracked separately where applicable."
+      "artwork_restrictions": "Generic illustration, not a publisher mark. Publisher logo permission tracked separately where applicable.",
+      "artwork_license_url": "https://lucide.dev/license"
     },
     "noaa": {
       "artwork_holder": "Lucide contributors / Feather",
@@ -1594,7 +1614,8 @@
       "artwork_provenance": "https://www.npmjs.com/package/lucide-static/v/0.468.0",
       "artwork_policy_url": "",
       "permission_status": "not_applicable",
-      "artwork_restrictions": "Generic illustration, not a publisher mark. Publisher logo permission tracked separately where applicable."
+      "artwork_restrictions": "Generic illustration, not a publisher mark. Publisher logo permission tracked separately where applicable.",
+      "artwork_license_url": "https://lucide.dev/license"
     },
     "food-reference": {
       "artwork_holder": "Lucide contributors / Feather",
@@ -1603,7 +1624,8 @@
       "artwork_provenance": "https://www.npmjs.com/package/lucide-static/v/0.468.0",
       "artwork_policy_url": "",
       "permission_status": "not_applicable",
-      "artwork_restrictions": "Generic illustration, not a publisher mark. Publisher logo permission tracked separately where applicable."
+      "artwork_restrictions": "Generic illustration, not a publisher mark. Publisher logo permission tracked separately where applicable.",
+      "artwork_license_url": "https://lucide.dev/license"
     },
     "hearham": {
       "artwork_holder": "Lucide contributors / Feather",
@@ -1612,7 +1634,8 @@
       "artwork_provenance": "https://www.npmjs.com/package/lucide-static/v/0.468.0",
       "artwork_policy_url": "",
       "permission_status": "not_applicable",
-      "artwork_restrictions": "Generic illustration, not a publisher mark. Publisher logo permission tracked separately where applicable."
+      "artwork_restrictions": "Generic illustration, not a publisher mark. Publisher logo permission tracked separately where applicable.",
+      "artwork_license_url": "https://lucide.dev/license"
     }
   },
   "artwork_outreach": {

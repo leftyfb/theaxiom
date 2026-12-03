@@ -21,6 +21,7 @@ LABELS = {
     "content_attribution": "Content attribution / restrictions",
     "artwork_holder": "Artwork rights holder",
     "artwork_license": "Artwork copyright license",
+    "artwork_license_url": "Artwork copyright license URL",
     "artwork_attribution": "Artwork attribution",
     "artwork_provenance": "Artwork provenance",
     "artwork_policy_url": "Artwork policy / license URL",

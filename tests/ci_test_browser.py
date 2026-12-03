@@ -160,6 +160,85 @@ def assert_public_header(page, *, has_filters):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
+def exercise_source_permissions(browser, base, viewport):
+    """Real authenticated handler, private evidence edit and portable JSON round trip."""
+    with tempfile.TemporaryDirectory(prefix="axiom-rights-") as tmp:
+        store = catalog_store.CatalogStore(Path(tmp) / "sources.json")
+        state = store.get()
+        # Keep the fixture isolated and small without changing production data.
+        for source in state["sources"]:
+            if source["source_id"] != "wikipedia-en":
+                current = store.get()
+                store.mutate("remove", source["source_id"], {}, current["revision"])
+        current = store.get()
+        store.mutate("add", "custom-rights-fixture", {"title": "Custom reference"}, current["revision"])
+        with patch.object(admin_api, "SOURCE_CATALOG", store):
+            mobile = viewport["width"] < 768
+            context = browser.new_context(viewport=viewport, has_touch=mobile,
+                                          is_mobile=mobile, accept_downloads=True)
+            page = context.new_page()
+            try:
+                page.goto(base + "/admin")
+                page.locator("#username").fill("admin")
+                page.locator("#password").fill("browser-only-fixture-password")
+                page.locator("#submit").click()
+                expect(page).to_have_url(base + "/admin")
+                card = page.locator("#source-wikipedia-en")
+                panel = card.locator("[data-source-rights]")
+                expect(panel).to_be_hidden()
+                card.locator("summary.source-header").click()
+                technical = card.locator(".source-technical")
+                technical.locator(":scope > summary").click()
+                expect(panel).to_be_visible()
+                expect(panel.locator('[data-rights-value="permission_status"]')).to_have_text("Unknown / not verified")
+                expect(panel.locator('[data-rights-value="artwork_license"]')).to_contain_text("CC BY-SA 3.0")
+                expect(panel.locator('[data-rights-value="outreach_issue"] a')).to_have_attribute(
+                    "href", "https://github.com/leftyfb/theaxiom/issues/233")
+                edit = panel.locator("[data-rights-edit]")
+                edit.focus()
+                page.keyboard.press("Enter")
+                editor = panel.locator("[data-rights-editor]")
+                expect(editor).to_be_visible()
+                expect(editor.locator('[name="content_license"]')).to_be_focused()
+                editor.locator('[name="permission_status"]').select_option("pending")
+                editor.locator('[name="artwork_restrictions"]').fill("Fixture: awaiting response")
+                editor.get_by_role("button", name="Save permissions").click()
+                expect(panel.locator("[data-rights-feedback]")).to_have_text("License / permissions saved.", timeout=15000)
+                expect(panel.locator('[data-rights-value="permission_status"]')).to_have_text("Requested / pending")
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+                with page.expect_download() as download:
+                    panel.locator("[data-rights-export]").click()
+                exported = json.loads(Path(download.value.path()).read_text())
+                assert exported["source_id"] == "wikipedia-en"
+                assert exported["permissions"]["values"]["permission_status"] == "pending"
+                exported["permissions"]["values"]["permission_status"] = "denied"
+                exported["permissions"]["values"]["artwork_restrictions"] = "Fixture: permission declined"
+                edit.click()
+                expect(editor).to_be_visible()
+                editor.locator("[data-rights-import]").set_input_files({
+                    "name": "permissions.json", "mimeType": "application/json",
+                    "buffer": json.dumps(exported).encode()})
+                expect(panel.locator("[data-rights-feedback]")).to_contain_text("Imported into editor")
+                expect(editor.locator('[name="permission_status"]')).to_have_value("denied")
+                expect(panel.locator('[data-rights-value="permission_status"]')).to_have_text("Requested / pending")
+                editor.get_by_role("button", name="Save permissions").click()
+                expect(panel.locator('[data-rights-value="permission_status"]')).to_have_text("Denied", timeout=15000)
+                page.reload()
+                card.locator("summary.source-header").click()
+                technical.locator(":scope > summary").click()
+                expect(panel.locator('[data-rights-value="permission_status"]')).to_have_text("Denied")
+                custom = page.locator("#source-custom-rights-fixture")
+                custom.locator("summary.source-header").click()
+                custom.locator(".source-technical > summary").click()
+                expect(custom.locator('[data-rights-value="content_license"]')).to_have_text("Unknown / not recorded")
+                expect(custom.locator('[data-rights-value="permission_status"]')).to_contain_text("Not applicable")
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+                page.goto(base + "/")
+                expect(page.get_by_text("Fixture: permission declined")).to_have_count(0)
+            finally:
+                context.close()
+
+
 def exercise_public_filters(browser, base, viewport):
     page = browser.new_page(viewport=viewport, has_touch=viewport["width"] < 768)
     try:
@@ -2699,6 +2778,8 @@ def main():
                                     ("narrow", {"width": 320, "height": 640}),
                                 ):
                                     timed_case("public-filters", name, exercise_public_filters, browser,
+                                               f"http://{host}:{port}", viewport)
+                                    timed_case("source-permissions", name, exercise_source_permissions, browser,
                                                f"http://{host}:{port}", viewport)
                                     timed_case("artwork-rendering", name, exercise_artwork_rendering, browser,
                                                f"http://{host}:{port}", viewport)

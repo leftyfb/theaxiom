@@ -95,6 +95,34 @@ def source(catalog, sid=SID):
     return next(item for item in catalog["sources"] if item["source_id"] == sid)
 
 
+def test_permission_metadata_http_is_private_and_does_not_change_publication(app):
+    request, snapshot = app
+    publication.save(SID, True)
+    catalog = request("/api/sources")
+    before = source(catalog)
+    rights = before["rights"]
+    note = "Private fixture permission evidence"
+    payload = {"source_id": SID, "revision": catalog["revision"], "permissions": {
+        "artwork_sha256": rights["artwork_sha256"], "values": {
+            "permission_status": "pending", "artwork_restrictions": note}}}
+    request("/api/source-permissions", payload, status=403, origin="")
+    request("/api/source-permissions", payload, status=403, origin="https://evil.example")
+    request("/api/source-permissions", dict(payload, revision=catalog["revision"] + 1), status=409)
+    request("/api/source-permissions", dict(payload, permissions=dict(payload["permissions"],
+            artwork_sha256="0" * 64)), status=409)
+    snapshot["acquisitions"][0].update(state="downloading", active=True)
+    result = request("/api/source-permissions", payload)
+    assert result["rights"]["values"]["permission_status"] == "pending"
+    current = source(request("/api/sources"))
+    assert current["configuration"] == before["configuration"]
+    assert publication.load()[SID]
+    assert note in request("/admin/sources")
+    assert note not in request("/")
+    assert note not in request("/api/notices")
+    assert source(request("/api/sources", get_headers={"X-Axiom-Omit-Artwork": "1"}))["rights"] == result["rights"]
+    request("/api/source-permissions", payload, status=409)
+
+
 def test_group_artwork_and_lightweight_source_poll(app):
     request, _ = app
     catalog = request("/api/sources")

@@ -19,6 +19,7 @@ def test_packaged_evidence_and_shared_marks(tmp_path):
     assert first["values"]["artwork_license"] == second["values"]["artwork_license"]
     assert first["values"]["permission_status"] == "unknown"
     assert first["values"]["outreach_issue"] == "237"
+    assert source_rights.describe(row(state, "wikipedia-en"))["values"]["artwork_license_url"] == "https://creativecommons.org/licenses/by-sa/3.0/"
     assert first["values"]["content_license"] == row(state, "usda-preservation")["configuration"]["license"]
     assert source_rights.describe(row(state, "red-cross"))["values"]["permission_status"] == "not_applicable"
     assert source_rights.describe(row(state, "linux-docs"))["values"]["permission_status"] == "conditional"

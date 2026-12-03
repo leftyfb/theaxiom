@@ -117,7 +117,8 @@ def rights_defaults(record):
                      and entry["source_id"] in _CATALOG.get("artwork_rights", {})), None)
     artwork = deepcopy(_CATALOG.get("artwork_rights", {}).get(matching["source_id"], {})) if matching else {}
     if not icon:
-        artwork = {"artwork_holder": "The Axiom", "artwork_license": "Project fallback symbol",
+        artwork = {"artwork_holder": "The Axiom", "artwork_license": "Apache-2.0 (project fallback symbol)",
+                   "artwork_license_url": "https://www.apache.org/licenses/LICENSE-2.0",
                    "permission_status": "not_applicable",
                    "artwork_restrictions": "Generic fallback, not a publisher mark."}
     sid = candidate["source_id"] if candidate else None
