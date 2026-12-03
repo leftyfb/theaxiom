@@ -628,7 +628,9 @@ def test_versioned_icon_replacement_preserves_operator_settings(tmp_path):
     from hashlib import sha256
 
     seed = source_catalog.source_defaults()["mdwiki"]
-    assert seed["icon_update"]["previous_sha256"] == sha256(_LEGACY_MDWIKI_ICON.encode("ascii")).hexdigest()
+    assert sha256(_LEGACY_MDWIKI_ICON.encode("ascii")).hexdigest() in (
+        seed["icon_update"]["previous_sha256"], *seed["icon_update"]["additional_previous_sha256s"]
+    )
     assert seed["icon_png"] != _LEGACY_MDWIKI_ICON
     store = catalog_store.CatalogStore(tmp_path / "sources.json")
     store.get()
@@ -1087,6 +1089,42 @@ def test_foodsafety_shared_artwork_upgrade_preserves_source_identity(tmp_path):
             for row in saved["sources"]:
                 if row["source_id"] in {renamed.get(sid, sid) for sid in ids}:
                     row["profile"]["icon_png"] = shared
+        assert upgraded["sources"] == saved["sources"]
+        assert upgraded["groups"] == saved["groups"]
+        assert store.get() == upgraded
+
+
+
+def test_mdwiki_restored_vector_artwork_upgrade_preserves_source_identity(tmp_path):
+    from hashlib import sha256
+
+    previous = "iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAsTAAALEwEAmpwYAAAGNUlEQVR4nO1dW4gcRRStjSK+EKPGuMlu3dkY/VB8gkFF2QRJtu/tTRR0durOrgREDCKCIqj4s9EfEYLGJ+RLMBE/JB8GP1TUEEh8xQRBMQoGUT98QCAkJho1WamZWdhkM1M104/b290HLiyz09Xn3FNV3V1TXaVUiRIlSpQoESP02OiNYPBpzbhdG9wHhv4EpqlchGlo+UYzvjBQx2uyVHH6dD2saqbvxZPEaZmBx7XBV6+qVs8SzfxgLbhcM34mnhCWCc30vpqcnCeTfA5u04Z+l04CSIehR1NPPtRphTb0j7h4zkLg0aEaXple8msjFc30h7xwykzYC3Na+e8rcp8PbQO/TiX7g4bG5MVS5kIbPJRG/vu0oe+cZJj+BkMbhzhctnBi5XkqJwCH7nQesly1wdAvlbHwOpVDgLQB9gnXVfPzmvxMGKANfuyo/RtVjgHiBjiGGgbGgptUjgHSBgDT4U4EFlSHz1c5BmTAAFkCwhDXL05AGOL6kyYAJrgBDD2jDe4Ag/u1ob+A6YAdgwemD4DxKT2xeujU43Q9XGL/1/xO47sHGsc2ysAdwLge6nR9ZH55NQDqtAKYdrvKb8UJYNxlH/JsaIOfeB5nYzfUwuVZ0y9GoH909Fxt8K0uEjgz/m1F98ca2jJQrZ4jrV9JEtDjI/3AuKfH5McRu6FKl0np7wlxEbC1Txv8XDD5rcA9thWmrb9nxEUgQrczFXsY2pK2/p4RBwF7ERRPOp8cuhbckZZ+eQMMfimdcJjdCr5IS38kRCVg78X9koJv2FvMxrWiHs4frIW3a4NbnTXZ4NbGd+vhfHusLcN2MT7nHDLBtUnrlzfAMZwNNon18IEOx29qX4txU7vjKkzr3ObRZNL6IyMqgeZTaceav7ljAcPDZ56uJdjP7P86npvpzY4GMG5PWn8WWsD+jt0Ah8s8aPSBoUAzbbBh/7afubmP3uLg/0PS+jPQAhpjO22P7+/inrxb2LIdre9o/g1wzCXS4yP9SXFfdO9dFzv4H8i9Aa5b0ArTuqS4a0Nh1Hk9c94A1xOwZvoZ1t55YRLctcH3OvI3tC33BlRqWHOVAUwfxn0t0AYfcp3Xfif3BthJWj4vbGjG7XH9vgwcPGjn8rvOWakTJK0/BjHRCWiDz3q0gikwtHPpeHBBFL66Hj7R/AHHea5taemPhDgI2KRqxt98TLBD1nZYoQeqff5G43GfYYi49EdCXAQGTbjGp1todke0t59HL/EmOTk5Txt6zSv5zdr/ctr6e0acBIDpSd8kacZvB82aRc5Cq9UztMHXvZPPuKubd7xyZYAFMD3nbYLBfQPVcLFqA1g7fDYwvtNNeUsmVl7arrxCGDDjQunZEuhHOwVFne7uqjklxbecvUurwQLVJXJpgIU2+HgX3dFPAxOrls4wcH43U1PshX2guuoi1QNya8CMh6UTnib8OmhGrh4yqxdqxq98kw9MH0V5vsi1Ab2YYIeQu0j+21Ffqs69ARaa8X7fW1T/wM2uH2x8UAgDLMAQ9zzrbXa8Eteb7IUxYHrgLvqL4LhexYhCGWCh6zjq+hWtTZwAg4+pmFE4A6Z/SOnOBPwPTHCfSgCFNMCiwsGw6/UoG5rxmH2RXCWEwhpg0ZqcdahDzT/SmiGRGAptgIWu0a2a6eDsmk8HrUEq5/rlCSil7LIwdiKWbQ2t2JrWUjHi+sUJCENcvzgBYYjrFycgDHH94gSEIa5fnIAwxPWLExCGuH5xAsIQ1y9OQBji+n0I5HrtaM64AYVaO5ozaEDRQ5UGUGmAdC2EsgXIJwLKLkg+GSAQ5TWASwMaNaFcOzoheNWwcu3o5OBKfrl2dMLwqP3l2tGSBpRrRwsbUK4dnTA6T4wqDVCJG+AY7fRc72fOAjK/gQPjiyrHgLmwhUkci2RnFXNmE5+8mgDSBvhvY4XHgPElGA9uztOdEWTAAKVNcI/0oBcUeCO36VbwqbRgKOpWhhblZp40uwUwbUjNgKYJ4fJyO1uarv1HFnN4hUob5YbO1Or/6WElBbupjl13p8B9/7tiW5qfssfw3Y2ZcMVJ/FEwwSNZSP5JsA9hdiVyuzJJyxDn66Uwd+KwvdvRjM+L9PklSpQoUULlBf8DLxjUy+KZFqQAAAAASUVORK5CYII="
+    legacy = "iVBORw0KGgoAAAANSUhEUgAAABYAAAAYCAYAAAD+vg1LAAAGPklEQVR42n2VbXCU1RXHf+feZ5/dTbIESCAEaYkWa6mKLSBOEXkRRtQ21CGSyIgCIiRYoDK00w/OAJnpTFGmUhGRxDIZKEoa3msL9EV5cRDwpYMONCOWCgICCYRsssk+u8/ee/uBKMVOez7dOXfO/5w7c+7vL/xXOAFxN6TGrRkD+iGct4mDc5uZ1qQZUODx8sOZayVOkBtr5Gvna5fTfh2naPBYXC5FmzpCV0s/uvQZnNtGSfETFIeDyamFOPcmCe8wqyrTX9dQ1xM9DedtupP+N69Fe3uBcrZWGnYvuAicRqurbKk0vPr4v/C9Y2ivgW7ZwNNv3N7z2q+GlRs6zXm9HO2tpqBvGam2Ouqrarj/tRKsuQNn60E+BRqVcv38bPb3wfcGFpLjXbTXRpip4bXpe77UEpwTlu/XXGx7BLFr8KIlkulq8eL+xPCjCwF4L4FLICRxLk2IJhMGZO0mji/ew9zGXeT3mULQcR6TW0TpgD+wfLxRCNDRGsGZB8krLMFkW13I/HB1xXHleY8RiT2McbMQvQrYEj22qGLqy5MaJq2479zoHc0JnF0vQfIKscKbEJnMaTwEFIhjVWUaCZ9X3W3LSQVPzZx557sj1uweYz/paiDb1ShavYg1a4Dx+7rC+MWTbeXdLd1/da0X1pysn/5n1x1Uq/TVpWi1kg0TAhAnLN7bl64OI/WVSYC39+3znjut6rx4YoJ26RXHth/fe/WzYBx5/hwESzb3z2hx4QsjK771y2hRv6p064VViwvG/ryqUowDWPi7XnRHPaGmcQmW6UrLb+xl2Xz3Q/2r4rGC3yIungvSmUhe3tHbxhRV11ftnoJWN4nIUNcRvDdl9f07O1r0UdOdCjKZ7pnv7W3doYplurXmpzi3WWEpJ1E0wubck3pbpfGcmiJ+JJ4L0hmEiJcoGnvi7XP3gOvE0cdBCZ66km0NSq0xSjwvT4maqrdWGmvsTAqKRuKkXIEMlSBlMK557t+P9UcxwqS7nCCivKjKXLm45JPtp/+C1o8g/JBUtu6u2d9tSrYHS22QwmYzDuT7c97/oJic/YcEKYPItz3E9cPmBGvOfnEh2wdHic0Zq/1oxIbhrlNvfb7n8qXkG3jSTE4vH/fs8LSxbieiR9pczohSWgmlLZe8vhjzOSbU4AZ4ICmQBFbFoqINDoOARHzxVfhhy9nO4XjqMwyniMggJ3KLzus1MuxMGhGRnj9mojFtEB1FFOBSCufOOy/i8Ln9llt7tyKcUZ6nTDZts1kmD5046AhZE8OjgtDmC/ZQ2Jm8oLTW4IyKRBxOznznrtJWtNzhdAScO6cQPkL7gtaFLwwZknTiDul4vhBmMjoavbd3WeInDy6dXIPlIJ48cGDl0bgXkyq0l8GRU35UnHOHavsVd6AlgY6Ach97KBrpvJr2I96KrHN4WjaGHe0ztB/vletOpf3exYuTly45hJ1YWyaJvOfOfnxlUemthYe9/MLxYbK9PeJ7G3EQ9WVRprv9CxR75QbuzliZz9liM/7pIVU5FVuPM9o5F3iezHvnlQ+d1QylLWj95gNDdpUNH/CW0/4gTXr2/lcz2+h/wmPLgtR1BjsnVL8Zh3ACEf0Yucwlqav62ZiGfbOsij/vTCY4efDUpMvNqQoVi8jNw0qPDLyn6FHrIpU627Xk4JyJG6lpehEd7U+Y2QyxfdSXp9U18g8MEfMjCopm4Nwzrrpp7TuzJ2wojttJ2meRTWsPXw+zbW5d2fiBKZOzuT5xc9/BOetep6axHmfnkyh6HGV/DAPDa6z4ksXPbB2Mtevx8yeS6TQiHHXp7Fou2/38adZ57n3lSTSjxk1oefZAba3hiU2Vku8vcNaNJpavCNN/ozs3lw3TT0PP0gHC2kfPIKnZhF1NeDHt/ILREov+KlJW2BcATTOiLx6orc0xf/MPpHdhg1ORMfgxRRhsIZ176pqo6wH9Vx7aY4jz6gqhcCrwC6J5t5EJdhDNzOJ9kyBIZhn1jV6Q3U5+n2F0Xf0UJyuQ9m3UVyf/01S961YqjmXLFLXVSaCBhU1/xGRGo9xockrTcj7FgGKLZO/GcYLutqUo/zDrKloAWLZMIWL53+FuXMFpTRqcMOqlXuCEeR9EmFcX+b81wL8B8lHhg9hYgSQAAAAASUVORK5CYII="
+    sid = "mdwiki"
+    defaults = source_catalog.source_defaults()
+    expected = defaults[sid]["icon_png"]
+    assert sha256(expected.encode("ascii")).hexdigest() == "bb7099a9d063acda402404cb77fd3a556b18c7ce4903e4e9dfa239d5ae53b46e"
+    assert sha256(previous.encode("ascii")).hexdigest() == defaults[sid]["icon_update"]["previous_sha256"]
+    assert sha256(legacy.encode("ascii")).hexdigest() in defaults[sid]["icon_update"]["additional_previous_sha256s"]
+    assert source_catalog.source_artwork_notices([{"source_id": sid, "icon_png": expected}]) == ["Wiki Project Med Foundation logo by Isarra, licensed CC BY-SA 3.0. The Axiom is independent of and is not endorsed by Wiki Project Med Foundation."]
+    for index, choice in enumerate((previous, legacy, _LEGACY_MDWIKI_ICON, source_catalog.WIKIPEDIA_SOURCE["icon_png"], "", None)):
+        store = catalog_store.CatalogStore(tmp_path / str(index) / "sources.json")
+        store.get()
+        saved = json.loads(store.path.read_bytes())
+        saved["seed_version"] = 22
+        row = next(r for r in saved["sources"] if r["source_id"] == sid)
+        imported = "mdwiki_en_all_maxi_2025-11"
+        row["source_id"] = imported
+        for group in saved["groups"]:
+            group["source_ids"] = [imported if member == sid else member for member in group["source_ids"]]
+        if choice is None:
+            row["profile"].pop("icon_png")
+        else:
+            row["profile"]["icon_png"] = choice
+        store.path.write_text(json.dumps(saved))
+        upgraded = store.get()
+        if choice in (previous, legacy, _LEGACY_MDWIKI_ICON, None):
+            row["profile"]["icon_png"] = expected
         assert upgraded["sources"] == saved["sources"]
         assert upgraded["groups"] == saved["groups"]
         assert store.get() == upgraded

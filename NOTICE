@@ -15,10 +15,20 @@ Artwork used by earlier releases for the WikiMed / MDWiki source: Wiki Project M
 https://commons.wikimedia.org/wiki/File:Wiki_Project_Med_Foundation_logo.svg
 (as used at https://mdwiki.org/wiki/File:Wiki_Project_Med_Foundation_logo.svg).
 Licensed CC BY-SA 3.0, https://creativecommons.org/licenses/by-sa/3.0/ .
-Rasterized and resized to 22 x 24 PNG, embedded in src/theaxiom/config.json.
+Previously rasterized to 22 x 24 PNG; superseded by the restored original vector render below.
 This asset retains its upstream license; no endorsement is implied.
 
 Bundled publisher artwork in src/theaxiom/config.json:
+
+- Wiki Project Med Foundation logo by Isarra (28 January 2013).
+  https://commons.wikimedia.org/wiki/File:Wiki_Project_Med_Foundation_logo.svg
+  Publisher reference: https://mdwiki.org/wiki/File:Wiki_Project_Med_Foundation_logo.svg
+  Original SVG SHA-256: 471debdab839c66a1a9bce0031571a12cf367dee41f5f602727051c2a56f5308
+  Rendered proportionally at 96 pixels high and centered on a transparent
+  96 x 96 PNG canvas, preserving the original blue mark. The rendered asset
+  is licensed CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/), not Apache-2.0.
+  Separate trademark permission has not been established; no endorsement
+  implied. https://mdwiki.org/wiki/WikiProjectMed:General_disclaimer
 
 - FoodSafety.gov black-and-green wordmark, shared by the two food safety sources.
   Official reference: https://www.hhs.gov/programs/topic-sites/index.html

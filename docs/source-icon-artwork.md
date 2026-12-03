@@ -15,6 +15,7 @@ See [NOTICE](../NOTICE) for the upstream licenses and artwork attribution.
 | USDA-related reference collection (10 sources) | [Official blue-and-green USDA vector](https://commons.wikimedia.org/wiki/File:Logo_of_the_United_States_Department_of_Agriculture.svg), rendered proportionally on a transparent 96 × 96 canvas; original SVG SHA-256 `86805679a38adb7a908240523f6457b75d4f6ceb28dd34469b9c0d04c46736aa` (U.S. public domain per Commons; separate agency permission not obtained) |
 | NCHFP freezing and drying | [Original NCHFP website header](https://nchfp.uga.edu/assets/build/assets/images/temp/logo@2x.png), intact 132 × 190 UGA shield component matching the [publisher favicon](https://nchfp.uga.edu/assets/build/assets/images/favicon.ico) and previous catalog mark, proportionally downsampled to a transparent 96 × 96 canvas; original SHA-256 `56ebe984902d244f146a411959d0c71d19eeebda3e808735037b1771f7d7bcc5` (UGA rights reserved, permission unconfirmed) |
 | FoodSafety.gov (cold storage and power outage) | [Official HHS wordmark reference](https://www.hhs.gov/programs/topic-sites/index.html); matching mark extracted from a [native website-header capture](https://www.werfoodsafety.com/about-6), 217 × 41 crop from 308 × 82 PNG, proportionally downsampled to a transparent-padded 96 × 96 canvas; capture SHA-256 `1e058d2fcbd4e32ef180e4ca495dabd00f85984e709782ddead811fe292421bb` (original publisher binary unavailable, redistribution permission unconfirmed) |
+| WikiMed / MDWiki | [Wiki Project Med Foundation original vector by Isarra](https://commons.wikimedia.org/wiki/File:Wiki_Project_Med_Foundation_logo.svg), rendered proportionally on a transparent 96 × 96 canvas under CC BY-SA 3.0; original SVG SHA-256 `471debdab839c66a1a9bce0031571a12cf367dee41f5f602727051c2a56f5308` |
 | CDC | [Original blue-and-white CDC vector with agency name](https://commons.wikimedia.org/wiki/File:United_States_Centers_for_Disease_Control_and_Prevention_logo.svg), rendered proportionally on a transparent 96 × 96 canvas; original SVG SHA-256 `aa6fb688094602d7051f3e2b9bb2dded86aa8ce2a804df43d954d8a62b2c9d06` (U.S. public domain for copyright purposes per Commons; separate written agency permission not obtained) |
 | EPA | [Intact blue EPA wordmark](https://commons.wikimedia.org/wiki/File:EPA_logo.svg), rendered proportionally and centered on a transparent 96 × 96 canvas; original SVG SHA-256 `d6fdb0b9833096a4b4a820621c6735f4ac432744f5339588ae1cf7ef3b5486cf` (U.S. public domain per Commons; separate agency permission not obtained) |
 | FEMA / Ready.gov | [Original agency green campaign wordmark](https://commons.wikimedia.org/wiki/File:Ready.gov_logo.png), 300 × 171 PNG proportionally downsampled and centered on a transparent 96 × 96 canvas (U.S. public domain per Commons; standalone mark permission unconfirmed) |
@@ -79,6 +80,15 @@ the asset is not claimed to be the original publisher binary. A single visible
 non-endorsement notice accompanies the shared mark. Original source metadata
 and offline operation are unchanged.
 
+The WikiMed / MDWiki source (#231) restores the same blue Wiki Project Med
+Foundation mark used before #179. The [publisher file page](https://mdwiki.org/wiki/File:Wiki_Project_Med_Foundation_logo.svg)
+identifies Isarra and CC BY-SA 3.0; the original SVG was rendered proportionally
+without redrawing or upscaling a bitmap. The 96 × 96 PNG remains under
+[CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Commons flags possible trademark rights, and
+[MDWiki's general disclaimer](https://mdwiki.org/wiki/WikiProjectMed:General_disclaimer) distinguishes them from copyright
+licensing. Separate trademark permission has not been established. A visible
+attribution and non-endorsement statement accompanies the mark in the library.
+
 ## Publisher marks pending review
 
 The catalog at `87957e4b8f86d69db1a91283df1c63561a8defb7` used publisher
@@ -95,8 +105,6 @@ review of the original artwork and permission to bundle it with offline cards.
 - Open Food Facts publishes [official vectors and a graphic charter](https://openfoodfacts.github.io/openfoodfacts-design/).
   Redistribution terms for the mark remain unverified. The earlier catalog
   used Open Food Facts artwork for the combined food reference and the dedicated dataset.
-- The [Wiki Project Med Foundation vector](https://www.mdwiki.org/wiki/File:Wiki_Project_Med_Foundation_logo.svg)
-  documents copyright licensing. Trademark permission for this use remains open.
 
 For sources that lacked a previous publisher mark, NOAA, Project
 Gutenberg, Stack Exchange and Arch Linux publish mark-specific terms whose
@@ -126,7 +134,6 @@ scope still needs confirmation for offline cards.
 | `internet-archive` | `archive` |
 | `open-food-facts` | `scan-barcode` |
 | `hearham` | `antenna` |
-| `mdwiki` | `book-heart` |
 
 ## Group artwork
 
