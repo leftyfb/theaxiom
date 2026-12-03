@@ -301,6 +301,8 @@ def exercise_inline_collections(browser, base, viewport):
             first = page.locator(".collection-tile").nth(0)
             second = page.locator(".collection-tile").nth(1)
             toggle = first.locator(":scope > summary")
+            expect(page.locator(".collection-tile > summary .action")).to_have_count(0)
+            expect(toggle).not_to_contain_text("Browse sources")
             members = first.locator(".collection-members")
             expect(first).not_to_have_attribute("open", "")
             expect(members).to_be_hidden()
