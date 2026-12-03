@@ -12,7 +12,7 @@ jobs:
     steps:
       - name: Retrieve official USDA symbol and render proportionally
         run: |
-          curl --fail --silent --show-error --location --proto '=https' --max-time 30 --max-filesize 500000 'https://www.usda.gov/sites/default/files/usda-symbol.svg' -o /tmp/usda.svg
+          curl --user-agent 'TheAxiomArtwork/1.0 (https://github.com/leftyfb/theaxiom)' --fail --silent --show-error --location --proto '=https' --max-time 30 --max-filesize 500000 'https://upload.wikimedia.org/wikipedia/commons/0/04/Logo_of_the_United_States_Department_of_Agriculture.svg' -o /tmp/usda.svg
           python3 -m pip install --quiet cairosvg pillow
           python3 - <<'PY'
           import base64, hashlib, io
