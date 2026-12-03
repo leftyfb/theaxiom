@@ -1,6 +1,6 @@
 # Bundled artwork
 
-The Axiom bundles publisher marks and Lucide illustrations as PNGs. The
+The Axiom bundles publisher marks, Lucide illustrations and original project artwork as PNGs. The
 application makes no external artwork requests. Lucide illustrations use
 [Lucide Static 0.468.0](https://www.npmjs.com/package/lucide-static/v/0.468.0).
 See [NOTICE](../NOTICE) for the upstream licenses and artwork attribution.
@@ -97,9 +97,7 @@ review of the original artwork and permission to bundle it with offline cards.
 
 - Wiktionary, Wikisource, Wikiquote, Wikiversity and
   Wikimedia Commons fall under the Wikimedia policy linked above.
-- American Red Cross and OpenStax have specific
-  requirements for reproduction of their marks.
-  [American Red Cross](https://www.redcross.org/content/dam/redcross/enterprise-assets/pdfs/American-Red-Cross-Trademarks-Flyer.pdf) · [OpenStax](https://d3bxy9euw4e147.cloudfront.net/oscms-prodcms/media/documents/instructor_quick_start_guide_1.pdf#page=2)
+- [OpenStax](https://d3bxy9euw4e147.cloudfront.net/oscms-prodcms/media/documents/instructor_quick_start_guide_1.pdf#page=2) has specific requirements for reproduction of its marks.
 - Hesperian, Practical Action, Internet Archive, HearHam and Kolibri/Khan Academy require
   confirmation of artwork provenance or reuse terms.
 - Open Food Facts publishes [official vectors and a graphic charter](https://openfoodfacts.github.io/openfoodfacts-design/).
@@ -113,10 +111,19 @@ scope still needs confirmation for offline cards.
 
 ## Source illustrations
 
+The `red-cross` source (#199) uses a project-created [red first-aid heart
+with a white pulse line](artwork/first-aid-heart.svg), rendered at 96 × 96
+with transparency. This owner-selected generic illustration is not a publisher
+mark. The original American Red Cross favicon is excluded because use of the
+red cross emblem is subject to [18 U.S.C. § 706](https://uscode.house.gov/us/usc/t18/s706/)
+and [publisher mark restrictions](https://www.redcross.org/content/dam/redcross/enterprise-assets/pdfs/American-Red-Cross-Trademarks-Flyer.pdf).
+The configured publication remains attributed to IFRC; no affiliation or
+endorsement is implied. The illustration is covered by the project's Apache-2.0
+license, not any publisher's logo license.
+
 | Source ID | Lucide glyph |
 | --- | --- |
 | `hesperian` | `stethoscope` |
-| `red-cross` | `heart-pulse` |
 | `wiktionary` | `languages` |
 | `wikisource` | `scroll-text` |
 | `wikiquote` | `quote` |

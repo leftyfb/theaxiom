@@ -18,6 +18,13 @@ Licensed CC BY-SA 3.0, https://creativecommons.org/licenses/by-sa/3.0/ .
 Previously rasterized to 22 x 24 PNG; superseded by the restored original vector render below.
 This asset retains its upstream license; no endorsement is implied.
 
+Original first-aid heart illustration for the red-cross source: project-created
+red heart with white pulse line, rendered from docs/artwork/first-aid-heart.svg
+to a transparent 96 x 96 PNG. Licensed as project artwork under Apache-2.0.
+It is not an American Red Cross or IFRC emblem or publisher mark, and does
+not imply endorsement. The earlier American Red Cross favicon is not bundled
+in the current catalog. See 18 U.S.C. § 706 and the publisher's mark terms.
+
 Bundled publisher artwork in src/theaxiom/config.json:
 
 - Wiki Project Med Foundation logo by Isarra (28 January 2013).

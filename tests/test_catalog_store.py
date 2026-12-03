@@ -1128,3 +1128,38 @@ def test_mdwiki_restored_vector_artwork_upgrade_preserves_source_identity(tmp_pa
         assert upgraded["sources"] == saved["sources"]
         assert upgraded["groups"] == saved["groups"]
         assert store.get() == upgraded
+
+
+
+def test_first_aid_heart_artwork_preserves_source_identity(tmp_path):
+    from hashlib import sha256
+
+    sid = "red-cross"
+    previous = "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"
+    defaults = source_catalog.source_defaults()
+    expected = defaults[sid]["icon_png"]
+    assert sha256(expected.encode("ascii")).hexdigest() == "dbb676f90b8551378a11a1f2d3c6efab4d9dff1697c7b400b44e910ac4ce9b89"
+    assert sha256(previous.encode("ascii")).hexdigest() == defaults[sid]["icon_update"]["previous_sha256"]
+    assert "71e7a425749e2bb1eee9ef7ac8d6483c78b5abaefe7d8f2607f8b8b9a930f9b2" in defaults[sid]["icon_update"]["additional_previous_sha256s"]
+    assert source_catalog.source_artwork_notices([{"source_id": sid, "icon_png": expected}]) == []
+    for index, choice in enumerate((previous, source_catalog.WIKIPEDIA_SOURCE["icon_png"], "", None)):
+        store = catalog_store.CatalogStore(tmp_path / str(index) / "sources.json")
+        store.get()
+        saved = json.loads(store.path.read_bytes())
+        saved["seed_version"] = 23
+        row = next(r for r in saved["sources"] if r["source_id"] == sid)
+        imported = "imported-first-aid-guidelines"
+        row["source_id"] = imported
+        for group in saved["groups"]:
+            group["source_ids"] = [imported if member == sid else member for member in group["source_ids"]]
+        if choice is None:
+            row["profile"].pop("icon_png")
+        else:
+            row["profile"]["icon_png"] = choice
+        store.path.write_text(json.dumps(saved))
+        upgraded = store.get()
+        if choice in (previous, None):
+            row["profile"]["icon_png"] = expected
+        assert upgraded["sources"] == saved["sources"]
+        assert upgraded["groups"] == saved["groups"]
+        assert store.get() == upgraded
