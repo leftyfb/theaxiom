@@ -49,7 +49,8 @@ main{padding:8px 16px}
  .source-credits{padding:0 8px;color:#536e61;font-size:.8rem;overflow-wrap:anywhere}
  .source-credits summary{cursor:pointer;color:#176b4d;width:fit-content;min-height:32px;display:list-item;padding:6px 0}
  .source-credits summary:focus-visible{outline:3px solid #c38d32;outline-offset:2px}
- .source-credits p{margin:0 0 8px;padding:8px;background:white;border:1px solid #cfdfd6;border-radius:8px}
+ .source-credits p,.source-credit-visible{margin:0 0 8px;padding:8px;background:white;border:1px solid #cfdfd6;border-radius:8px}
+ .source-credit-visible{color:#536e61;font-size:.75rem;overflow-wrap:anywhere}
  @media(max-width:767px){.source-credits summary{min-height:44px;padding:12px 0}}
 </style></head><body><header><h1>{{ product_name }}</h1><a href="/admin">Administration</a></header>
 <main>
@@ -64,7 +65,7 @@ main{padding:8px 16px}
 <section class="collection" id="collection-title" aria-label="Library sources">
 
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}
-{% macro source_card(source) %}<div class="source-tile"><a class="card" href="{{ source.entry_path }}"><span class="art">{% from 'source-icon.html.j2' import source_icon %}{{ source_icon(source.name, source.icon_png|default(''), source.source_id|default('')) }}</span><div class="body"><span class="eyebrow">{{ source.category }} · {{ source.language }}</span><h3>{{ source.name }}</h3><p>{{ source.description }}</p>{% if source.memberships %}<p class="memberships">{{ source.memberships|join(" · ") }}</p>{% endif %}<span class="action">{{ "Open PDF" if source.category == "PDF" else "Open EPUB" if source.category == "EPUB" else "Explore collection" }} →</span></div></a>{% set credits = (artwork_credits|default({})).get(source.source_id, []) %}{% if credits %}<details class="source-credits"><summary aria-label="Logo credits for {{ source.name }}">Logo credits</summary>{% for credit in credits %}<p>{{ credit }}</p>{% endfor %}</details>{% endif %}</div>{% endmacro %}
+{% macro source_card(source) %}<div class="source-tile"><a class="card" href="{{ source.entry_path }}"><span class="art">{% from 'source-icon.html.j2' import source_icon %}{{ source_icon(source.name, source.icon_png|default(''), source.source_id|default('')) }}</span><div class="body"><span class="eyebrow">{{ source.category }} · {{ source.language }}</span><h3>{{ source.name }}</h3><p>{{ source.description }}</p>{% if source.memberships %}<p class="memberships">{{ source.memberships|join(" · ") }}</p>{% endif %}<span class="action">{{ "Open PDF" if source.category == "PDF" else "Open EPUB" if source.category == "EPUB" else "Explore collection" }} →</span></div></a>{% set credits = (artwork_credits|default({})).get(source.source_id, {}) %}{% for credit in credits.get("visible", []) %}<p class="source-credit-visible">{{ credit }}</p>{% endfor %}{% if credits.get("collapsed") %}<details class="source-credits"><summary aria-label="Logo credits for {{ source.name }}">Logo credits</summary>{% for credit in credits.collapsed %}<p>{{ credit }}</p>{% endfor %}</details>{% endif %}</div>{% endmacro %}
 {% if homepage_tiles is defined and homepage_tiles is not none %}
 {% if homepage_tiles %}<div class="grid">
 {% for tile in homepage_tiles %}

@@ -1782,7 +1782,10 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 sources=sources, groups=results, filter_groups=groups, selected=selected,
                 query=query, error=error, sections=sections, homepage_tiles=homepage_tiles, search_source=search_source,
                 artwork_credits={} if search_page else {
-                    card["source_id"]: source_catalog.source_artwork_notices([card])
+                    card["source_id"]: {
+                        "collapsed": source_catalog.source_artwork_notices([card], visible=False),
+                        "visible": source_catalog.source_artwork_notices([card], visible=True),
+                    }
                     for card in (sources if homepage_tiles is None else homepage_tiles)
                     if card.get("tile_kind") != "group"
                 },

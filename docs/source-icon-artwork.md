@@ -6,7 +6,8 @@ application makes no external artwork requests. Lucide illustrations use
 See [NOTICE](../NOTICE) for the upstream licenses and artwork attribution.
 Public library cards displaying bundled marks with runtime notices expose their existing
 notice text in a keyboard-accessible, collapsed Logo credits control, matched by actual
-image rather than source name. The controls are separate from the reader links and do
+image rather than source name. Notices that need to appear near first use are instead
+shown visibly adjacent to the card, configured by bundled artwork identity. The controls are separate from the reader links and do
 not require network access. This changes placement only, not permission status; the
 editable admin licensing metadata is tracked separately in #254.
 
@@ -45,8 +46,9 @@ identifies the source of each offline archive.
 
 The two OpenStreetMap cards identify offline packages built from OpenStreetMap
 data. The [OSMF trademark policy](https://osmfoundation.org/wiki/Trademark_Policy)
-addresses this use in section 3.3.6. Its attribution is available through the public Logo credits control on each
-card displaying the bundled logo. Map-reader data attribution is separate and unchanged.
+addresses this use in section 3.3.6; section 2.2 calls for a notice near first use.
+The existing notice remains visible adjacent to each card displaying the bundled logo,
+rather than in the page header. Map-reader data attribution is separate and unchanged.
 
 Ready.gov's original was obtained from the archived publisher file; SHA-256 `191e42d1fccd773ae6f3c049fb7c6495e2e22bc7889bba5c9e2d197c86b564dd`. The original proportions, colors and alpha channel are retained, with no enlargement or redrawing. The standalone campaign-mark permission remains unconfirmed; the artwork identifies the offline source, not an endorsement.
 

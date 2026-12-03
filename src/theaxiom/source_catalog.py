@@ -40,11 +40,13 @@ def default_group_artwork(kind, group_id):
     return artwork.get(group_id) or artwork.get("fallback", "")
 
 
-def source_artwork_notices(cards):
-    """Return credits for bundled images displayed in the current card list."""
+def source_artwork_notices(cards, *, visible=None):
+    """Return credits by actual artwork; optionally select by notice visibility."""
     icons = {card.get("icon_png") for card in cards if card.get("tile_kind") != "group"}
+    always_visible = set(_CATALOG.get("artwork_visible_notices", ()))
     return [notice for sid, notice in _CATALOG["artwork_notices"].items()
-            if _BY_ID[sid]["icon_png"] in icons]
+            if _BY_ID[sid]["icon_png"] in icons
+            and (visible is None or (sid in always_visible) == visible)]
 
 
 def _artwork_identity(config):

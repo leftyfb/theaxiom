@@ -220,7 +220,14 @@ def exercise_artwork_rendering(browser, base, viewport):
                         has=page.locator(f'a[href="{source["entry_path"]}"]'))
                     expect(tile).to_have_count(1)
                     credits = tile.locator(".source-credits")
-                    notices = source_catalog.source_artwork_notices([source])
+                    notices = source_catalog.source_artwork_notices([source], visible=False)
+                    visible = source_catalog.source_artwork_notices([source], visible=True)
+                    visible_credits = tile.locator(".source-credit-visible")
+                    expect(visible_credits).to_have_count(len(visible))
+                    if visible:
+                        expect(visible_credits).to_have_text(visible)
+                        for credit in visible_credits.all():
+                            expect(credit).to_be_visible()
                     expect(credits).to_have_count(int(bool(notices)))
                     if not notices:
                         continue
@@ -241,11 +248,12 @@ def exercise_artwork_rendering(browser, base, viewport):
             assert len(source_catalog.source_artwork_notices(sources)) == 11
             check_credits(sources)
             # A shared mark must retain the same notice on every displaying card.
-            for first, second in (("openstreetmap", "openstreetmap-world"),
-                                  ("usda-preservation", "usda-canning-fruit")):
-                first_text = page.locator(f'a[href="/fixture/{first}"]').locator("..").locator(".source-credits p")
-                second_text = page.locator(f'a[href="/fixture/{second}"]').locator("..").locator(".source-credits p")
+            for first, second, selector in (("openstreetmap", "openstreetmap-world", ".source-credit-visible"),
+                                            ("usda-preservation", "usda-canning-fruit", ".source-credits p")):
+                first_text = page.locator(f'a[href="/fixture/{first}"]').locator("..").locator(selector)
+                second_text = page.locator(f'a[href="/fixture/{second}"]').locator("..").locator(selector)
                 assert first_text.all_text_contents() == second_text.all_text_contents() != []
+            expect(page.locator(".source-credit-visible")).to_have_count(2)
             for selector, png in expected.items():
                 image = page.locator(selector)
                 expect(image).to_be_visible()
