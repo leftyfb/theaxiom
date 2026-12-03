@@ -903,3 +903,36 @@ def test_epa_artwork_upgrade_preserves_import_identity_and_custom_icons(tmp_path
         assert upgraded["sources"] == saved["sources"]
         assert upgraded["groups"] == saved["groups"]
         assert store.get() == upgraded
+
+
+
+def test_cdc_artwork_upgrade_preserves_import_identity_and_custom_icons(tmp_path):
+    from hashlib import sha256
+
+    store = catalog_store.CatalogStore(tmp_path / "sources.json")
+    current = store.get()
+    default = next(r for r in current["sources"] if r["source_id"] == "cdc")["profile"]["icon_png"]
+    assert sha256(default.encode("ascii")).hexdigest() == "d8b05e1d640a9a06eb89d1d00a2ba27ec06ba9c13052a8cf30660e02b2f567c0"
+    previous = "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"
+    legacy = "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAEqUlEQVR42u2VS4hcRRSGv6q6r77dt3um55HMJKMZx0QzDijiZBN1o0HB1yq4EAXxgSgogitdhLgQRFAQRBfqQkXBCIoPRNGo4DMGUUOSidGYcezMo3u6e6Yft++rykXHYBB049J/UeevOnWqioLz//A//gWiH/ZIOCJg2vTjP2A3sO9Pvhv27fv7OmDM61oIYQSAI8/chAGk6Mf+cPZzjAYp+6kz3PTnSva3aQ2RPl3yyU8Lm9/8vPZwEmcFI0xmO0K0OwlKKUAjkVi2JMs0WaoZDFwqqx1sWzFU9Fisdgh8i3zOprLaw2Rabxot+jfMjr931UUjL1vLy8nQ/iO12zNhe61uD4SglHPoxSmZMaSZoZx3WFrrUQ4cVtbqrHUTZiZK9NIuv9e6jJY8MBDGGVEcsz0p4Lkr68DLliaXSmGa9WZz5IKNefPQTdtF4Fs4SvHWgQWqrYi7rz6fpWbIaMnjuxMN3vh6gUq9xcmVFlMbAu69doJtYwGupdCZzu576ahaDPJdACtwExFGmbpsaki9cO+sOTTfFI+8eojRosuWDQHbxkvs2DrMU+/O8cLHv/L4rZdwy5WTXP/Yp9TbEa88sJOJYZ/7nv+WZidh54XD5D1bCSklgBUnoBHctWuK4cDl4Vd/4OelNvNVxUeHlnnitkvQxnDwlzpvf3gc31W89uBO7rlmK98cr3HpeYM88fZRvjhapZdq9h86xVC5zI4tBQCshXqbDSWXmYkBFlY7hFFKKWfhOhapNviOhRSCVi+lMB7QiTI6Ucq2sSKtMEEbQ6MV0eolWEriOxbDxRwbBz0AJA5oY8iMwbUU+ZyFEQIlIWcrqq0eAJ6tGC56LDZCpBCshzHtXgpArRXTClNc22JyNMCSgqVGv05OFAo0OwlzlXVGSx7Tm0ssNUI6UUajE5NpQ6YNvqM4WVlnx9Yhco7i4C91fjjZRArB5dtHwAh8VzFf6/DrShvoN4LViWNcW/L0e3NMj+d59OaLCTybUt6hXHAYG/RQUnDT7GZmp8rccfUUn89V+fjHZQ6eWOXZD45z967zEULw4feLzE6V2f9TG31aJqx2HOPbivlqlzufPcB1l21i18UbybThy2M1vjpWpRVmaK0p5h3uf/EghxfWOVZZJ4wynnxnjsMLa1w6WebG2c1ESYIxhpxrYQALHBBQ9G1W2zFPvjOH7yiUFDQ6CbYSfHakihBQW484dzhPoxuTZJrpiRLdKOOZ94/h52wmhnzqrYhE5RgvjvW/SGtjpCADMksaMxI4wrElaWaIEk3BU2RAN0yZOadEZbWL1oZtYwGn6iFrYcRF5w7gKMliI6QVRllQyuMpmQFYUdqzXMcadHN51YtjEOAqi1qrx8CAj5SSbpQwPGSzvBbi5QMmB3PMr3SwcgVmxkeot2MqzR5K+WzakFcjI6MEvlUUgDU1vrF6RSieSzOdT1JXK9WXylZo4dmKXmZQ9FWz0hDMbBrgxEqHyXKB7eOD/FZr0+yCs8WllHMZK3n61HqcGwnczwx7pOg3w1nmcIYbzpZxJSA1oABxmsu/yLsxkNHPp2eduft19V872Z7pw2bv3r36f0//V/wBcLsN4SuDwioAAAAASUVORK5CYII="
+    for index, icon in enumerate((previous, legacy, source_catalog.WIKIPEDIA_SOURCE["icon_png"], "", None)):
+        store = catalog_store.CatalogStore(tmp_path / str(index) / "sources.json")
+        store.get()
+        saved = json.loads(store.path.read_bytes())
+        saved["seed_version"] = 18
+        row = next(r for r in saved["sources"] if r["source_id"] == "cdc")
+        sid = "cdc-imported-edition"
+        row["source_id"] = sid
+        if icon is None:
+            row["profile"].pop("icon_png")
+        else:
+            row["profile"]["icon_png"] = icon
+        for group in saved["groups"]:
+            group["source_ids"] = [sid if member == "cdc" else member for member in group["source_ids"]]
+        store.path.write_text(json.dumps(saved))
+        upgraded = store.get()
+        if icon in (previous, legacy, None):
+            row["profile"]["icon_png"] = default
+        assert upgraded["sources"] == saved["sources"]
+        assert upgraded["groups"] == saved["groups"]
+        assert store.get() == upgraded
