@@ -64,6 +64,26 @@ main{padding:8px 16px}
  .member-tile .eyebrow{font-size:.68rem;letter-spacing:.04em}
  .member-tile .member-arrow{color:#176b4d;font-weight:700}
  @media(max-width:767px){.collection-members{margin-left:6px;padding-left:7px}.collection-tile .disclosure{margin-top:0}}
+/* Desktop library only: use the available width without stretching sparse rows. */
+ @media(min-width:768px){
+  header{padding:12px max(20px,calc((100% - 1800px)/2))}
+  main{max-width:1840px;padding:12px 20px}
+  .grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:12px;align-items:start}
+  .grid > .card,.grid > .source-tile > .card,.collection-tile > summary.card{padding:12px;gap:10px;border-radius:12px;align-items:flex-start}
+  .grid > .source-tile > .card{flex:none}
+  .grid > .card .art,.grid > .source-tile > .card .art,.collection-tile > summary .art{width:60px;height:60px;flex:0 0 60px}
+  .grid > .card .art img,.grid > .source-tile > .card .art img,.collection-tile > summary .art img{padding:2px}
+  .grid > .card .body h3,.grid > .source-tile > .card .body h3,.collection-tile > summary .body h3{font-size:1.2rem;line-height:1.25;margin:3px 0 4px;color:#176b4d}
+  .grid > .card .body p,.grid > .source-tile > .card .body p,.collection-tile > summary .body p{font-size:.94rem;line-height:1.4;margin:0}
+  .grid > .source-tile > .card .body p.memberships{font-size:.8rem;margin-top:4px}
+  .grid > .source-tile > .card .action{border:0;padding:0;margin:4px 0 0;font-size:.8rem}
+  .grid > .card[data-library-group],.collection-tile > summary.card{background:#f7faf8}
+  footer{margin-top:28px}
+ }
+ /* Bundled 96px originals stay sharp on high-density displays. */
+ @media(min-width:768px) and (min-resolution:1.5dppx){
+  .grid > .card .art img,.grid > .source-tile > .card .art img,.collection-tile > summary .art img{width:48px;height:48px;padding:0}
+ }
 </style></head><body><header><h1>{{ product_name }}</h1><a href="/admin">Administration</a></header>
 <main>
 <div class="library-tools{% if filter_groups|default([]) or selected|default({}) %} has-filters{% endif %}">
@@ -82,7 +102,7 @@ main{padding:8px 16px}
 {% if homepage_tiles %}<div class="grid">
 {% for tile in homepage_tiles %}
 {% if tile.tile_kind == "group" %}
-{% if tile.members is defined %}<details class="collection-tile"><summary class="card" data-library-group="{{ tile.tile_key }}">{% else %}<a class="card" href="{{ tile.entry_path }}" data-library-group="{{ tile.tile_key }}">{% endif %}<span class="art" aria-hidden="true">{% if tile.icon_png %}<img src="data:image/png;base64,{{ tile.icon_png }}" alt="">{% endif %}</span><div class="body"><span class="eyebrow">{{ tile.category }}</span><h3>{{ tile.name }}</h3><p>{{ tile.source_count }} published {{ "source" if tile.source_count == 1 else "sources" }}</p>{% if tile.members is not defined %}<span class="action">Browse sources →</span>{% endif %}</div>{% if tile.members is defined %}<span class="disclosure" aria-hidden="true"></span></summary><ul class="collection-members" aria-label="{{ tile.name }} sources">{% for source in tile.members %}<li>{{ source_card(source, compact=true) }}</li>{% endfor %}</ul></details>{% else %}</a>{% endif %}
+{% if tile.members is defined %}<details class="collection-tile"><summary class="card" data-library-group="{{ tile.tile_key }}">{% else %}<a class="card" href="{{ tile.entry_path }}" data-library-group="{{ tile.tile_key }}">{% endif %}<span class="art" aria-hidden="true">{% if tile.icon_png %}<img src="data:image/png;base64,{{ tile.icon_png }}" alt="">{% endif %}</span><div class="body"><span class="eyebrow">{{ tile.category }}</span><h3>{{ tile.name }}</h3><p>{{ tile.source_count }} published {{ "source" if tile.source_count == 1 else "sources" }}</p></div>{% if tile.members is defined %}<span class="disclosure" aria-hidden="true"></span></summary><ul class="collection-members" aria-label="{{ tile.name }} sources">{% for source in tile.members %}<li>{{ source_card(source, compact=true) }}</li>{% endfor %}</ul></details>{% else %}</a>{% endif %}
 {% else %}{{ source_card(tile) }}{% endif %}
 {% endfor %}</div>
 {% else %}<div class="empty">No published sources or groups are selected for this homepage. Use the filters to browse published content.</div>{% endif %}

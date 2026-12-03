@@ -75,6 +75,13 @@ jobs:
           name: browser-regression-failures
           path: ${{ runner.temp }}/axiom-browser/
           if-no-files-found: ignore
+      - name: Upload public library layout screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: public-library-layout
+          path: ${{ runner.temp }}/axiom-browser/library-layout-*.png
+          if-no-files-found: ignore
       - name: Upload test summary
         if: always()
         uses: actions/upload-artifact@v7

@@ -360,6 +360,86 @@ def exercise_inline_collections(browser, base, viewport):
         page.close()
 
 
+def exercise_desktop_library_layout(browser, base, artifacts):
+    """Exercise real public markup, natural card heights and responsive tracks."""
+    catalog = admin_api.SOURCE_CATALOG.get()
+    icon = source_catalog.WIKIPEDIA_SOURCE["icon_png"]
+    long_title = "Complete Guide to Emergency Food Preservation and Safe Household Water Storage"
+    long_description = " ".join(["Detailed offline instructions with practical reference information."] * 5)
+    ids = ["layout-" + str(i) for i in range(6)]
+    sources = [
+        dict(source_id=sid, name=long_title if i == 0 else "Reference " + str(i),
+             entry_path="/fixture/" + sid, category="ZIM", language="English",
+             description=long_description if i == 0 else "Offline reference", icon_png=icon)
+        for i, sid in enumerate(ids)
+    ]
+    groups = [
+        dict(kind="collections", group_id="layout-group", name="Reference collection",
+             source_ids=ids[:2] + ["unpublished-layout"]),
+        dict(kind="categories", group_id="layout-category", name="Reference category",
+             source_ids=ids[:2]),
+    ]
+    catalog["library_layout"] = {
+        "group_by": "collections",
+        "homepage": {"mode": "collections", "modes": {"collections": {
+            "sort": "custom", "standalone": ids,
+            "order": ["group:layout-group"] + ["source:" + sid for sid in ids]}}},
+    }
+    artifacts.mkdir(parents=True, exist_ok=True)
+    for width, columns in ((320, 1), (390, 1), (768, 2), (1024, 2), (1366, 3), (1920, 5)):
+        mobile = width < 768
+        page = browser.new_page(viewport={"width": width, "height": 900},
+                                has_touch=mobile, is_mobile=mobile)
+        try:
+            with (patch.object(admin_api.AdminAPIHandler, "_public_library", return_value=(sources, groups)),
+                  patch.object(admin_api.SOURCE_CATALOG, "get", return_value=catalog)):
+                page.goto(base + "/")
+                grid = page.locator("#collection-title .grid")
+                group = grid.locator(".collection-tile")
+                long_card = grid.locator(f'.source-tile > a[href="/fixture/{ids[0]}"]')
+                short_card = grid.locator(f'.source-tile > a[href="/fixture/{ids[1]}"]')
+                expect(long_card.locator("h3")).to_have_text(long_title)
+                expect(long_card.locator(".body p").first).to_have_text(long_description)
+                expect(group.locator("summary .action")).to_have_count(0)
+                assert grid.evaluate("e => getComputedStyle(e).gridTemplateColumns.split(' ').length") == columns
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                if not mobile:
+                    assert page.locator("main").bounding_box()["width"] >= min(width, 1840) - 2
+                    assert grid.evaluate("e => getComputedStyle(e).gap") == "12px"
+                    assert long_card.bounding_box()["height"] > short_card.bounding_box()["height"]
+                    assert short_card.bounding_box()["height"] < 125
+                    assert short_card.locator(".art").bounding_box()["width"] == 60
+                    assert group.locator("summary").evaluate(
+                        "e => getComputedStyle(e).backgroundColor") != short_card.evaluate(
+                        "e => getComputedStyle(e).backgroundColor")
+                else:
+                    assert short_card.locator(".art").bounding_box()["width"] == 56
+                assert long_card.locator(".body").evaluate("""e => [...e.children].every(
+                    child => child.scrollWidth <= child.clientWidth + 1 &&
+                             child.scrollHeight <= child.clientHeight + 1)""")
+                page.screenshot(path=str(artifacts / f"library-layout-{width}.png"))
+                group.locator("summary").click()
+                expect(group.locator(".collection-members a.card")).to_have_count(2)
+                assert group.bounding_box()["width"] >= grid.bounding_box()["width"] - 1
+                assert group.locator(".collection-members").evaluate(
+                    "e => getComputedStyle(e).borderLeftWidth") == "0px"
+                assert group.locator(".member-tile .art").first.bounding_box()["width"] == 40
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                page.screenshot(path=str(artifacts / f"library-layout-{width}-expanded.png"))
+                for kind, gid in (("collection", "layout-group"), ("category", "layout-category")):
+                    page.goto(base + "/?" + kind + "=" + gid)
+                    expect(page.locator("#collection-title .source-tile > a")).to_have_count(2)
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                    assert page.locator("#collection-title .grid").evaluate(
+                        "e => getComputedStyle(e).gridTemplateColumns.split(' ').length") == columns
+                page.screenshot(path=str(artifacts / f"library-layout-{width}-filtered.png"))
+        except Exception:
+            page.screenshot(path=str(artifacts / f"library-layout-{width}-failure.png"), full_page=True)
+            raise
+        finally:
+            page.close()
+
+
 def exercise(browser, base, name, viewport, artifacts):
     context = browser.new_context(viewport=viewport, accept_downloads=True)
     page = context.new_page()
@@ -2546,6 +2626,8 @@ def main():
                             browser = playwright.chromium.launch(headless=True, executable_path=os.getenv("AXIOM_TEST_CHROMIUM"))
                             try:
                                 timed_case("toolbar-bounds", "chromium", exercise_toolbar_bounds, browser)
+                                timed_case("desktop-library-layout", "chromium", exercise_desktop_library_layout,
+                                           browser, f"http://{host}:{port}", artifacts)
                                 for name, viewport in (
                                     ("desktop", {"width": 1366, "height": 900}),
                                     ("mobile", {"width": 390, "height": 844}),
