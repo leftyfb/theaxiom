@@ -14,6 +14,7 @@ See [NOTICE](../NOTICE) for the upstream licenses and artwork attribution.
 | Wikivoyage | [Official vector logo by AleXXw](https://commons.wikimedia.org/wiki/File:Wikivoyage-logo.svg), rasterized to a transparent 96 × 96 PNG under CC BY-SA 3.0; original SVG SHA-256 `34ea25221c9d0ad28a8fe51c8017a6e223053e34208190e9a98816620bb8e484` |
 | USDA-related reference collection (10 sources) | [Official blue-and-green USDA vector](https://commons.wikimedia.org/wiki/File:Logo_of_the_United_States_Department_of_Agriculture.svg), rendered proportionally on a transparent 96 × 96 canvas; original SVG SHA-256 `86805679a38adb7a908240523f6457b75d4f6ceb28dd34469b9c0d04c46736aa` (U.S. public domain per Commons; separate agency permission not obtained) |
 | NCHFP freezing and drying | [Original NCHFP website header](https://nchfp.uga.edu/assets/build/assets/images/temp/logo@2x.png), intact 132 × 190 UGA shield component matching the [publisher favicon](https://nchfp.uga.edu/assets/build/assets/images/favicon.ico) and previous catalog mark, proportionally downsampled to a transparent 96 × 96 canvas; original SHA-256 `56ebe984902d244f146a411959d0c71d19eeebda3e808735037b1771f7d7bcc5` (UGA rights reserved, permission unconfirmed) |
+| FoodSafety.gov (cold storage and power outage) | [Official HHS wordmark reference](https://www.hhs.gov/programs/topic-sites/index.html); matching mark extracted from a [native website-header capture](https://www.werfoodsafety.com/about-6), 217 × 41 crop from 308 × 82 PNG, proportionally downsampled to a transparent-padded 96 × 96 canvas; capture SHA-256 `1e058d2fcbd4e32ef180e4ca495dabd00f85984e709782ddead811fe292421bb` (original publisher binary unavailable, redistribution permission unconfirmed) |
 | CDC | [Original blue-and-white CDC vector with agency name](https://commons.wikimedia.org/wiki/File:United_States_Centers_for_Disease_Control_and_Prevention_logo.svg), rendered proportionally on a transparent 96 × 96 canvas; original SVG SHA-256 `aa6fb688094602d7051f3e2b9bb2dded86aa8ce2a804df43d954d8a62b2c9d06` (U.S. public domain for copyright purposes per Commons; separate written agency permission not obtained) |
 | EPA | [Intact blue EPA wordmark](https://commons.wikimedia.org/wiki/File:EPA_logo.svg), rendered proportionally and centered on a transparent 96 × 96 canvas; original SVG SHA-256 `d6fdb0b9833096a4b4a820621c6735f4ac432744f5339588ae1cf7ef3b5486cf` (U.S. public domain per Commons; separate agency permission not obtained) |
 | FEMA / Ready.gov | [Original agency green campaign wordmark](https://commons.wikimedia.org/wiki/File:Ready.gov_logo.png), 300 × 171 PNG proportionally downsampled and centered on a transparent 96 × 96 canvas (U.S. public domain per Commons; standalone mark permission unconfirmed) |
@@ -53,7 +54,7 @@ the USDA Extension card and USDA FoodData Central (#200–207, #212, #229).
 The original symbol is used without redrawing, distortion or recoloring.
 Texas A&M AgriLife Extension retains its actual publisher attribution; the
 shared logo identifies the reference collection, not exclusive USDA authorship.
-The two multi-agency FoodSafety.gov cards remain outside this artwork change.
+The two multi-agency FoodSafety.gov cards use their own shared publisher wordmark instead.
 The [USDA logo policy](https://www.usda.gov/about-usda/general-information/staff-offices/office-communications/forms-and-guidelines)
 requires external permission, which has not been obtained. A single visible
 non-endorsement notice accompanies the shared artwork whenever it is shown.
@@ -66,6 +67,17 @@ extracted unchanged, downsampled proportionally, and centered on the 96 × 96
 canvas. This is not a claim that NCHFP is USDA. The [UGA trademark policy](https://brand.uga.edu/trademarks/)
 applies; permission to redistribute the mark has not been established.
 A single non-endorsement notice appears with the artwork.
+
+Both FoodSafety.gov cards (#210–211) use the current black-and-green wordmark
+shown in the HHS featured topic sites directory. Direct government-hosted image
+retrieval failed with HTTP 403. The selected native 308 × 82 header capture
+from the linked third-party page contains the complete matching wordmark; the
+217 × 41 crop excludes the separate government banner and is downsampled, not
+upscaled or redrawn. Its white background is retained, with transparent canvas
+padding. The standalone mark's redistribution permission is unconfirmed and
+the asset is not claimed to be the original publisher binary. A single visible
+non-endorsement notice accompanies the shared mark. Original source metadata
+and offline operation are unchanged.
 
 ## Publisher marks pending review
 
@@ -97,8 +109,6 @@ scope still needs confirmation for offline cards.
 | --- | --- |
 | `hesperian` | `stethoscope` |
 | `red-cross` | `heart-pulse` |
-| `food-safety-cold-storage` | `refrigerator` |
-| `food-safety-power-outage` | `unplug` |
 | `wiktionary` | `languages` |
 | `wikisource` | `scroll-text` |
 | `wikiquote` | `quote` |

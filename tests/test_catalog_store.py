@@ -1039,3 +1039,54 @@ def test_nchfp_corrects_intermediate_usda_artwork(tmp_path):
     assert upgraded["sources"] == saved["sources"]
     assert upgraded["groups"] == saved["groups"]
     assert store.get() == upgraded
+
+
+
+def test_foodsafety_shared_artwork_upgrade_preserves_source_identity(tmp_path):
+    from hashlib import sha256
+
+    previous = {
+        "food-safety-cold-storage": "iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAsTAAALEwEAmpwYAAAEPUlEQVR4nO2dz49URRDHix9qgHW36rFo0PXKn4B41xhDOABZTPjhdg84iRDuhIOd6RoGkHDgxo8bR2CNJuofIkSRA2v8EQ8qEbiICEvanXDA7Htvsg5dXdYn6WSzl/f9VlVXd8+8TAMYhmEYxnMkBFjd69Bb7PA4e5qPDq9HT3eio7/Y0+I4R3pGehZ7vJGenTT0fPVm0qS+CNjRG+zxVPT407gDzaMOhz8mbeFQNQPaCN2JaXZ4gT09yB5o3zgeRI/nk2bQQHS0lx39LiCwiyO1Kk+/RTe1C0rlQhdeiB4v5g4krywJj6PDsAiwCkoidDevjw6/yh1A/q+Gw6tnZ2fWQTGVryn4/umYL2ImlN52uHbgxyB+wR3BUHR0mz0Neq56J3Q2vpZmz7g1pmf0P6heT8+Mjk6yp4XWej097vupnSCRE35i0wi7nYXoaY+Ew0/SwI7ej46+bzkLfgmHN02ANIb7/DZVdPnM/lc3gDBOdza+HD19VmQrWjrhtjhkOfxE8kIWAqyOjs41t068F/ZveAWkkI7wbSpfcvCfaUmft5gJA5DAlVlY0+KznQWJbaeuHbHDn+sLCn+QsIZBf67a1qL690Bh8Bx92OSrf7DaKmHxPd601RRRKSMSAqxtsTM6BrmJjj5tqP4TUCjR4emGxfiahAX4Rn2VVG9DofQcvdswA76WsAWtPXylEy4USjhUzdRvq+nX3Bqhaf8fZuFFKJRzR+GlhvXtTwkJqN0pgAAGB6a3DL97vpdG+jv9T4U/6QIHB6a3LH0J/6/NwZ02SZDuT7xATm8+LK9vvnR/4gWyx7vL68O7pfsTL5BXqE+6P/EC2RJgCRgrNgMyYwnIjCUgM5aAzFgChCdA+4Dc5A4AWwLyB4FtBuQPBGcauTuQtaDc5K5AthmQPwhsLSh/IDjTyN2B7CCWG+kVwivUJ92feIFsCbAEjBWbAZmxBGTGEpAZS0Bm5CcA7cWsvAkgezUxJwN7OTc/A3s9vVxY+BonX6B2f+IFavcnXqB2f+IFavcnXqB2f+IFavcnXqB2f+IFavcnXqB2f+IFavcnXqB2f+IFavcnXqB2f+IFavcnXqB2f+IFavcnXqB2f+IFavcnXqB2f+IFavcnXqB2f+IFavcnXqB2f8Pf4VxWYNhXTUKhnOrSVJ235F3CrUnf1YkUe+lNC/qdanftDHB4E3LTeGeYw5sn904RFEY4OFmxp1v1M4C+AAGvfx9p6pNplqR7GUtoR2FfNTms/NrgD8dHIn5hPHr6u4VYXcPRw3QfGUiAPV7KHhD/fEe68hakkCqhaTekaURHf/S705tBEj1P7/0vWpGjR32HO0AiPIdHk0DNwWePR0AyqTo0tqOY2k6HtkMJpIs9/7kS0NFDDVUfPV0W1/PbsHRtLB5mj19Gj9+yw/vyA4732eE36ZCV9vlitpqGYRgGaOMJLzL/IRQfQPsAAAAASUVORK5CYII=",
+        "food-safety-power-outage": "iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAsTAAALEwEAmpwYAAAFHklEQVR4nO1dPW8UMRA1FZEInH0JtOnSARJfoYVQISgo6EjODhIdvyHY3lxPw8eP4AeEQAPUIIKggwSoQQlXAImUoLlclFO43bV37fWu7SetFEXJ+vY9e2Z27JlDKCIiIiIiIsIYunOT05KRZ4LiX3DBz/A7cyNEpIKz9oygZEMysjt8CUZ+RhEckT90PbP9GYIFzyd/VzK8iULFLkJHOJ24KBiRgpLXgpJ1QckfuCQjXyXDbyQlIlk4cQH+1jz5AQsgWfuaYORdPkGDi+JPCW3fNkt+gCZo8c6xU4KRl8rEH3acFK8ssfGTJsgPzgkLSk5LRtaKkj+0Gr6LTuv8f/fvtM4DqWpCkg0QC4UCoUGOKoFJp325yP0j+cysCJF8cw6xiDnqCUrgzTbOfNtmp+xqCcrmc51ohJItQckjiPcf3kdH4YKfJcWPJSXbkXy75G/whdaVtHtJ2rpaxoQFN/OFhWgkoa1zkpIfkfwc2IxGtEWguBdnPjNrFrREoLg3/J7gNbpzk9NVvQQN/MtWtP9DgIRWlYRAUk5QsqM65tI8PoN8hmR4s+poZCCC0kqA/FNWAq/xkA4E0A938QryFbJiE1Q8/YxvIB/RrdAJlxRhVXdnrTFINELEw6nkKscftY8QbgqCmV0JkLZQyB09QD6DOxZBMPwkZ9xXyHdwhyLAKYu8kBSFgMSRT1jsTI0Jlv6SBkdevHXEdRAhTwDJ8O9gBHBhjpK77Us5Y3xBoYFXKIKk+GnwTtiVCLzTms0LQwUlHIWKxKJPUN0Mgs+AQga3sBJU7ykoeR+UA65CBM17XU/9UKGBGxBBMx29jJqMroUaqzI+QfMAwHqjN2S4xRqrIitB938avSXJK6ix0iXUZbLP2xqrpODhq8aQr2vDuYMaK1Mi1I78VBtuILqQhmusyh5nrx35edHC4eiC16DGypuzoKqhWh0rTbjmSmgs+QcPAJUmfd9Qm4dV3mhvOvl1XuZJjgi1I99mTZZw9LC6QYQz+DTzG9dupm7kd+tOmEnYepWXBStNgurPIxg+azmZ1dMRIKj+PN254xOSks9FzEg/umDkr8ntQR5afx7VriNpNrxf5JB5hoYo+4Hg+vMkFN80QRyIIEvWXPHQ+vPAxrKg+ENZ8k1sD/Ia5I4qR97pLx3yy2wPihrljioF9FHLfGBKtrPK/9Ogucndq1vuqDL0m9llCoAf1yWVIXwjHwC7/FkPDZ1GytyfGxLBS/L3HHC/rWOao9uBdi+utweFj+TvCwBn3LMEgDPyJsZKfNmZMo28zoNQpmNqLK5rjkLoUmLTCY+CzdyRt2EolGyaHJOz9kzZN2ZvoFAJaKcYer59Syd35G2/nj1HTFZdzMREJ3fkS+phFKDxhCtzwENLvqVBMvKi/iJgP9LPowBn3lWbYUNzI9X27yqIAgwAZ981QsQdEyLwaIKKEwIrwUDTvI3gnfDotEF+67AyIaIINf+v/qKEe4qRibU6XBkq+UXSx6oiiEi+efKHRchKW/BOazaYmixnxxEp2YZOU7DXvNiZGoOrn+6AxheK7eMj+Q4vEWd+Jjk9HecsI/nmzM7+zDRdAirjzNcnJ552KAkToSB8kRq07Co98xn+5nUDVJutgfcSePh5cbODlxfvjU+ikGCjOTZ8maak5K0G8R9NZlMbBVvt4WFnDQ5xQR816CgLqW1x8HWya4PfPQAnHnSnqTwBgovD62SCIvkOnXAkv0IEVfYZERERERGB3OAf2EVY0F2V/SQAAAAASUVORK5CYII="
+    }
+    legacy = {
+        "food-safety-cold-storage": "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAEG0lEQVR4AQEQBO/7AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAI09k/yNPZP8jT2T/I09k/yNPZP8jT2T/I09k/yNPZP8jT2T/I09k/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjT2T/3vH3/97x9//e8ff/3vH3/97x9//e8ff/3vH3/97x9/8jT2T/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACNPZP/e8ff/3vH3/97x9//e8ff/3vH3/97x9//e8ff/3vH3/yNPZP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAI09k/97x9/8jT2T/3vH3/97x9//e8ff/3vH3/97x9//e8ff/I09k/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjT2T/3vH3/97x9//e8ff/3vH3/97x9//e8ff/3vH3/97x9/8jT2T/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACNPZP8jT2T/I09k/yNPZP8jT2T/I09k/yNPZP8jT2T/I09k/yNPZP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAI09k/97x9//e8ff/3vH3/97x9//e8ff/3vH3/97x9//e8ff/I09k/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjT2T/3vH3/yNPZP/e8ff/3vH3/97x9//e8ff/3vH3/97x9/8jT2T/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACNPZP/e8ff/I09k/97x9//e8ff/3vH3/97x9//e8ff/3vH3/yNPZP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAI09k/97x9//e8ff/3vH3/97x9//e8ff/3vH3/97x9//e8ff/I09k/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjT2T/3vH3/97x9//e8ff/3vH3/97x9//e8ff/3vH3/97x9/8jT2T/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACNPZP/e8ff/3vH3/97x9//e8ff/3vH3/97x9//e8ff/3vH3/yNPZP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAI09k/97x9//e8ff/3vH3/97x9//e8ff/3vH3/97x9//e8ff/I09k/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjT2T/I09k/yNPZP8jT2T/I09k/yNPZP8jT2T/I09k/yNPZP8jT2T/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB+QqU8SsvjzQAAAABJRU5ErkJggg==",
+        "food-safety-power-outage": "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAEG0lEQVR4AQEQBO/7AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAI09k/yNPZP8jT2T/I09k/yNPZP8jT2T/I09k/yNPZP8jT2T/I09k/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjT2T/3vH3/97x9//e8ff/3vH3/97x9//e8ff/3vH3/97x9/8jT2T/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACNPZP/e8ff/3vH3/97x9//e8ff/3vH3/97x9//e8ff/3vH3/yNPZP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAI09k/97x9/8jT2T/3vH3/97x9//e8ff/3vH3/97x9//e8ff/I09k/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjT2T/3vH3/97x9//e8ff/3vH3/97x9//e8ff/3vH3/97x9/8jT2T/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACNPZP8jT2T/I09k/yNPZP8jT2T/I09k/yNPZP8jT2T/I09k/yNPZP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAI09k/97x9//e8ff/3vH3/97x9//e8ff/3vH3/97x9//e8ff/I09k/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjT2T/3vH3/yNPZP/e8ff/3vH3/+aUJ//mlCf/3vH3/97x9/8jT2T/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACNPZP/e8ff/I09k/97x9//e8ff/5pQn/97x9//mlCf/3vH3/yNPZP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAI09k/97x9//e8ff/3vH3/97x9//e8ff/5pQn/+aUJ//e8ff/I09k/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjT2T/3vH3/97x9//e8ff/3vH3/+aUJ//mlCf/3vH3/97x9/8jT2T/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACNPZP/e8ff/3vH3/97x9//e8ff/5pQn/97x9//mlCf/3vH3/yNPZP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAI09k/97x9//e8ff/3vH3/97x9//e8ff/3vH3/97x9//e8ff/I09k/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjT2T/I09k/yNPZP8jT2T/I09k/yNPZP8jT2T/I09k/yNPZP8jT2T/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADEbpnK3qDt+AAAAABJRU5ErkJggg=="
+    }
+    ids = set(previous)
+    defaults = source_catalog.source_defaults()
+    shared = defaults["food-safety-cold-storage"]["icon_png"]
+    assert sha256(shared.encode("ascii")).hexdigest() == "dd5b04227abd130b09a3ba6a538dea8b532e418e8cc97419266738e23c8e0573"
+    assert {defaults[sid]["icon_png"] for sid in ids} == {shared}
+    for sid in ids:
+        hashes = defaults[sid]["icon_update"]
+        assert sha256(previous[sid].encode("ascii")).hexdigest() == hashes["previous_sha256"]
+        assert sha256(legacy[sid].encode("ascii")).hexdigest() in hashes["additional_previous_sha256s"]
+        assert source_catalog.source_artwork_notices([{"source_id": sid, "icon_png": shared}]) == ["The FoodSafety.gov wordmark identifies publications from the federal food safety information portal. The Axiom is independent of and is not endorsed by FoodSafety.gov or its participating federal agencies."]
+    assert source_catalog.source_artwork_notices([{"source_id": sid, "icon_png": shared} for sid in ids]) == ["The FoodSafety.gov wordmark identifies publications from the federal food safety information portal. The Axiom is independent of and is not endorsed by FoodSafety.gov or its participating federal agencies."]
+    for index, scenario in enumerate(("previous", "legacy", "custom", "empty", "missing")):
+        store = catalog_store.CatalogStore(tmp_path / str(index) / "sources.json")
+        store.get()
+        saved = json.loads(store.path.read_bytes())
+        saved["seed_version"] = 21
+        renamed = {sid: "imported-" + sid for sid in ids} if scenario in ("legacy", "custom", "missing") else {}
+        for row in saved["sources"]:
+            sid = row["source_id"]
+            if sid not in ids:
+                continue
+            row["source_id"] = renamed.get(sid, sid)
+            if scenario == "missing":
+                row["profile"].pop("icon_png")
+            else:
+                row["profile"]["icon_png"] = {"previous": previous[sid], "legacy": legacy[sid], "custom": source_catalog.WIKIPEDIA_SOURCE["icon_png"], "empty": ""}[scenario]
+        for group in saved["groups"]:
+            group["source_ids"] = [renamed.get(member, member) for member in group["source_ids"]]
+        store.path.write_text(json.dumps(saved))
+        upgraded = store.get()
+        if scenario in ("previous", "legacy", "missing"):
+            for row in saved["sources"]:
+                if row["source_id"] in {renamed.get(sid, sid) for sid in ids}:
+                    row["profile"]["icon_png"] = shared
+        assert upgraded["sources"] == saved["sources"]
+        assert upgraded["groups"] == saved["groups"]
+        assert store.get() == upgraded

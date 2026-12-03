@@ -20,6 +20,20 @@ This asset retains its upstream license; no endorsement is implied.
 
 Bundled publisher artwork in src/theaxiom/config.json:
 
+- FoodSafety.gov black-and-green wordmark, shared by the two food safety sources.
+  Official reference: https://www.hhs.gov/programs/topic-sites/index.html
+  https://www.hhs.gov/sites/default/files/foodsafety_logo_240x80.jpg
+  FoodSafety.gov and HHS asset requests returned HTTP 403 during acquisition.
+  Used the matching current mark in a third-party website header capture:
+  https://www.werfoodsafety.com/about-6
+  https://static.wixstatic.com/media/54d3d8_fd2b40704e8442d094cf1b9e5c80df14~mv2.png
+  Native 308 x 82 PNG SHA-256: 1e058d2fcbd4e32ef180e4ca495dabd00f85984e709782ddead811fe292421bb
+  Intact 217 x 41 wordmark crop, proportionally downsampled to a 96 x 96 PNG
+  with transparent surrounding canvas. No drawing, recoloring or enlargement.
+  The original white background is retained. Not a verified original publisher
+  binary; standalone mark redistribution permission has not been established.
+  The artwork identifies the source, not federal endorsement.
+
 - Wikipedia puzzle globe by the Wikimedia Foundation, rasterized to PNG.
   https://commons.wikimedia.org/wiki/File:Wikipedia-logo-v2.svg
   CC BY-SA 3.0, https://creativecommons.org/licenses/by-sa/3.0/
