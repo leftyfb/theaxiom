@@ -1,0 +1,68 @@
+name: Remaining artwork acquisition
+on:
+  push:
+    branches: [asset-remaining-artwork-1]
+    paths: ['.github/workflows/remaining-artwork-acquisition.yml']
+permissions:
+  contents: read
+jobs:
+  artwork:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Retrieve official artwork and locate publisher assets
+        run: |
+          python3 -m pip install --quiet cairosvg pillow
+          python3 - <<'PY'
+          import base64, hashlib, io, subprocess
+          from PIL import Image
+          import cairosvg
+          from html.parser import HTMLParser
+          from urllib.parse import urljoin
+          def fetch(url):
+              p=subprocess.run(['curl','-LfsS','--proto','=https','--max-time','20','--max-filesize','2000000','-A','TheAxiomArtwork/1.0 (https://github.com/leftyfb/theaxiom)',url],capture_output=True)
+              if p.returncode: raise ValueError(p.stderr.decode()[:200])
+              return p.stdout
+          def render(sid,url):
+              try:
+                  raw=fetch(url)
+                  if url.endswith('.svg'):
+                      im=Image.open(io.BytesIO(cairosvg.svg2png(bytestring=raw,output_width=96,output_height=96))).convert('RGBA')
+                  else:
+                      im=Image.open(io.BytesIO(raw))
+                      if hasattr(im,'ico'): im=im.ico.getimage(max(im.ico.sizes(),key=lambda s:s[0]*s[1]))
+                      print(sid+'_NATIVE='+str(im.size))
+                      if max(im.size)<96: raise ValueError('native resolution below 96')
+                      im=im.convert('RGBA')
+                      im.thumbnail((96,96),Image.Resampling.LANCZOS)
+                  canvas=Image.new('RGBA',(96,96))
+                  canvas.paste(im,((96-im.width)//2,(96-im.height)//2))
+                  buf=io.BytesIO()
+                  canvas.save(buf,format='PNG',optimize=True)
+                  encoded=base64.b64encode(buf.getvalue()).decode()
+                  if len(encoded)>12288:
+                      buf=io.BytesIO()
+                      canvas.quantize(colors=256,method=Image.Quantize.FASTOCTREE).save(buf,format='PNG',optimize=True)
+                      encoded=base64.b64encode(buf.getvalue()).decode()
+                  assert len(encoded)<=12288
+                  print(sid+'_SOURCE='+url)
+                  print(sid+'_ORIGINAL_SHA256='+hashlib.sha256(raw).hexdigest())
+                  print(sid+'_ARTWORK_BASE64='+encoded)
+                  print(sid+'_ARTWORK_SHA256='+hashlib.sha256(encoded.encode()).hexdigest())
+              except Exception as e: print(sid+'_ERROR='+str(e))
+          render('off','https://raw.githubusercontent.com/openfoodfacts/openfoodfacts-design/main/images/logos/openfoodfacts/off-logo-icon-light.svg')
+          render('openstax','https://raw.githubusercontent.com/openstax/poet/main/openstax-logo.svg')
+          class Assets(HTMLParser):
+              def __init__(self,url): super().__init__(); self.url=url
+              def handle_starttag(self,tag,attrs):
+                  a=dict(attrs)
+                  for k in ('src','href','content'):
+                      v=a.get(k,'')
+                      if v and any(w in (v+' '+str(a.get('alt',''))+' '+str(a.get('rel',''))).lower() for w in ('logo','favicon','apple-touch-icon','brandmark','site-icon')) and not v.startswith('data:'):
+                          print('ASSET '+urljoin(self.url,v))
+          for sid,url in [('hesperian','https://hesperian.org/'),('hearham','https://hearham.com/'),('practical-action','https://practicalaction.org/'),('gutenberg','https://www.gutenberg.org/'),('archive','https://archive.org/'),('khan','https://www.khanacademy.org/'),('openstax','https://openstax.org/')]:
+              try:
+                  print('SITE='+sid)
+                  Assets(url).feed(fetch(url).decode(errors='replace'))
+              except Exception as e: print(sid+'_ERROR='+str(e))
+          PY
