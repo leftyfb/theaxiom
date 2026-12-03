@@ -10,22 +10,26 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Inspect official publisher artwork
+      - name: Retrieve HHS-hosted FoodSafety.gov wordmark
         run: |
-          for host in akaprod-www.foodsafety.gov akastage-www.foodsafety.gov foodsafety.gov www.foodsafety.gov; do
-            if curl -A 'Mozilla/5.0' -LfsS --proto '=https' --max-time 15 --max-filesize 2000000 "https://$host/" -o /tmp/foodsafety.html; then
-              echo "PUBLISHER_HOST=$host"
-              break
-            fi
-          done
-          test -s /tmp/foodsafety.html
+          curl -LfsS --proto '=https' --max-time 30 --max-filesize 1000000 'https://www.hhs.gov/sites/default/files/foodsafety_logo_240x80.jpg' -o /tmp/foodsafety.jpg
+          python3 -m pip install --quiet pillow
           python3 - <<'PY'
-          from html.parser import HTMLParser
+          from PIL import Image
           from pathlib import Path
-          class Parser(HTMLParser):
-              def handle_starttag(self, tag, attrs):
-                  a = dict(attrs)
-                  if tag in ('img','use','link','svg') or (tag in ('a','div') and 'logo' in str(a).lower()):
-                      print(tag,str(a)[:1100])
-          Parser().feed(Path('/tmp/foodsafety.html').read_text())
+          import hashlib, base64, io
+          raw=Path('/tmp/foodsafety.jpg').read_bytes()
+          im=Image.open(io.BytesIO(raw))
+          assert im.size == (240,80), im.size
+          print('ORIGINAL_SHA256='+hashlib.sha256(raw).hexdigest())
+          im=im.convert('RGBA')
+          im.thumbnail((96,96),Image.Resampling.LANCZOS)
+          canvas=Image.new('RGBA',(96,96))
+          canvas.paste(im,((96-im.width)//2,(96-im.height)//2))
+          buf=io.BytesIO()
+          canvas.save(buf,format='PNG',optimize=True)
+          encoded=base64.b64encode(buf.getvalue()).decode('ascii')
+          assert len(encoded)<=12*1024
+          print('ARTWORK_BASE64='+encoded)
+          print('ARTWORK_SHA256='+hashlib.sha256(encoded.encode('ascii')).hexdigest())
           PY
