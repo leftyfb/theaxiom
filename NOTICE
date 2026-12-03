@@ -25,16 +25,25 @@ Bundled publisher artwork in src/theaxiom/config.json:
   CC BY-SA 3.0, https://creativecommons.org/licenses/by-sa/3.0/
   Wikimedia Foundation trademark policy:
   https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_Trademark_Policy
+- National Center for Home Food Preservation / University of Georgia shield.
+  https://nchfp.uga.edu/assets/build/assets/images/temp/logo@2x.png
+  Original NCHFP website header (744 x 190 PNG), SHA-256 56ebe984902d244f146a411959d0c71d19eeebda3e808735037b1771f7d7bcc5.
+  The intact 132 x 190 shield component matches the site's standalone favicon
+  (https://nchfp.uga.edu/assets/build/assets/images/favicon.ico) and the pre-#179 source icon. Extracted across the transparent
+  gutter, proportionally downsampled and centered on a transparent 96 x 96
+  canvas; no redrawing or enlargement. UGA's artwork and trademark rights
+  remain reserved; external permission has not been established. No endorsement
+  implied. https://brand.uga.edu/trademarks/
 - U.S. Department of Agriculture (USDA) blue-and-green official symbol.
   https://commons.wikimedia.org/wiki/File:Logo_of_the_United_States_Department_of_Agriculture.svg
   Original USDA vector archived from the Department's brand guidance; Commons
   identifies it as U.S. public domain for copyright purposes. Original SVG SHA-256:
   86805679a38adb7a908240523f6457b75d4f6ceb28dd34469b9c0d04c46736aa
   Rasterized proportionally to 80 pixels wide on a transparent 96 x 96 canvas;
-  identical artwork on 12 USDA-related sources, including partner publications.
+  identical artwork on 10 USDA-related sources, including an extension publication.
   USDA requires external permission for use of its logo; permission has not
   been obtained. No agency endorsement is implied; source publisher metadata
-  remains unchanged, including the NCHFP and university extension publishers.
+  remains unchanged, including the university extension publisher.
   https://www.usda.gov/about-usda/general-information/staff-offices/office-communications/forms-and-guidelines
 - Centers for Disease Control and Prevention blue-and-white logo with agency name.
   https://commons.wikimedia.org/wiki/File:United_States_Centers_for_Disease_Control_and_Prevention_logo.svg

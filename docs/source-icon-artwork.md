@@ -12,7 +12,8 @@ See [NOTICE](../NOTICE) for the upstream licenses and artwork attribution.
 | Wikipedia | [Wikimedia Foundation puzzle globe vector](https://commons.wikimedia.org/wiki/File:Wikipedia-logo-v2.svg), rasterized to a transparent 96 × 96 PNG under CC BY-SA 3.0 |
 | Wikibooks | [Official vector logo by Bastique, Ramac et al.](https://commons.wikimedia.org/wiki/File:Wikibooks-logo.svg), rasterized to a transparent 96 × 96 PNG under CC BY-SA 3.0; original SVG SHA-256 `6e5dd42c04bdbecd8332bd76ef5670486aca2bbab26be92bd55a98eaacffa38c` |
 | Wikivoyage | [Official vector logo by AleXXw](https://commons.wikimedia.org/wiki/File:Wikivoyage-logo.svg), rasterized to a transparent 96 × 96 PNG under CC BY-SA 3.0; original SVG SHA-256 `34ea25221c9d0ad28a8fe51c8017a6e223053e34208190e9a98816620bb8e484` |
-| USDA-related reference collection (12 sources) | [Official blue-and-green USDA vector](https://commons.wikimedia.org/wiki/File:Logo_of_the_United_States_Department_of_Agriculture.svg), rendered proportionally on a transparent 96 × 96 canvas; original SVG SHA-256 `86805679a38adb7a908240523f6457b75d4f6ceb28dd34469b9c0d04c46736aa` (U.S. public domain per Commons; separate agency permission not obtained) |
+| USDA-related reference collection (10 sources) | [Official blue-and-green USDA vector](https://commons.wikimedia.org/wiki/File:Logo_of_the_United_States_Department_of_Agriculture.svg), rendered proportionally on a transparent 96 × 96 canvas; original SVG SHA-256 `86805679a38adb7a908240523f6457b75d4f6ceb28dd34469b9c0d04c46736aa` (U.S. public domain per Commons; separate agency permission not obtained) |
+| NCHFP freezing and drying | [Original NCHFP website header](https://nchfp.uga.edu/assets/build/assets/images/temp/logo@2x.png), intact 132 × 190 UGA shield component matching the [publisher favicon](https://nchfp.uga.edu/assets/build/assets/images/favicon.ico) and previous catalog mark, proportionally downsampled to a transparent 96 × 96 canvas; original SHA-256 `56ebe984902d244f146a411959d0c71d19eeebda3e808735037b1771f7d7bcc5` (UGA rights reserved, permission unconfirmed) |
 | CDC | [Original blue-and-white CDC vector with agency name](https://commons.wikimedia.org/wiki/File:United_States_Centers_for_Disease_Control_and_Prevention_logo.svg), rendered proportionally on a transparent 96 × 96 canvas; original SVG SHA-256 `aa6fb688094602d7051f3e2b9bb2dded86aa8ce2a804df43d954d8a62b2c9d06` (U.S. public domain for copyright purposes per Commons; separate written agency permission not obtained) |
 | EPA | [Intact blue EPA wordmark](https://commons.wikimedia.org/wiki/File:EPA_logo.svg), rendered proportionally and centered on a transparent 96 × 96 canvas; original SVG SHA-256 `d6fdb0b9833096a4b4a820621c6735f4ac432744f5339588ae1cf7ef3b5486cf` (U.S. public domain per Commons; separate agency permission not obtained) |
 | FEMA / Ready.gov | [Original agency green campaign wordmark](https://commons.wikimedia.org/wiki/File:Ready.gov_logo.png), 300 × 171 PNG proportionally downsampled and centered on a transparent 96 × 96 canvas (U.S. public domain per Commons; standalone mark permission unconfirmed) |
@@ -48,16 +49,23 @@ that policy. The artwork identifies a CDC publication available free of charge
 from CDC, and a visible non-endorsement statement accompanies it in the library.
 
 The USDA symbol is identical across the eight USDA canning/preservation cards,
-two NCHFP freezing/drying cards, the USDA Extension card and USDA FoodData
-Central (#200–209, #212, #229). The original symbol is used without redrawing,
-distortion or recoloring; the transparent canvas provides clear space. The
-NCHFP and Texas A&M AgriLife Extension publications retain their actual
-publisher attribution; the shared logo identifies the reference collection,
-not exclusive USDA authorship. The two multi-agency FoodSafety.gov cards remain
-outside this artwork change. The [USDA logo policy](https://www.usda.gov/about-usda/general-information/staff-offices/office-communications/forms-and-guidelines)
+the USDA Extension card and USDA FoodData Central (#200–207, #212, #229).
+The original symbol is used without redrawing, distortion or recoloring.
+Texas A&M AgriLife Extension retains its actual publisher attribution; the
+shared logo identifies the reference collection, not exclusive USDA authorship.
+The two multi-agency FoodSafety.gov cards remain outside this artwork change.
+The [USDA logo policy](https://www.usda.gov/about-usda/general-information/staff-offices/office-communications/forms-and-guidelines)
 requires external permission, which has not been obtained. A single visible
-non-endorsement notice accompanies the shared artwork whenever any matching
-source appears in the public library.
+non-endorsement notice accompanies the shared artwork whenever it is shown.
+
+The NCHFP freezing and drying cards (#208–209) instead use the same University
+of Georgia shield as the official NCHFP favicon and the pre-#179 catalog. The
+original 744 × 190 publisher header contains a native 132 × 190 shield,
+separated from the wordmark by a transparent gutter. The entire shield is
+extracted unchanged, downsampled proportionally, and centered on the 96 × 96
+canvas. This is not a claim that NCHFP is USDA. The [UGA trademark policy](https://brand.uga.edu/trademarks/)
+applies; permission to redistribute the mark has not been established.
+A single non-endorsement notice appears with the artwork.
 
 ## Publisher marks pending review
 

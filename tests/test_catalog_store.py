@@ -979,13 +979,21 @@ def test_usda_shared_artwork_and_upgrade_preserve_source_identity(tmp_path):
     defaults = source_catalog.source_defaults()
     shared = defaults["usda-preservation"]["icon_png"]
     assert sha256(shared.encode("ascii")).hexdigest() == "6d80b2903a9ab513eb510530715c75ad21e2decace2dbca1ae27089a9db35485"
-    assert {defaults[sid]["icon_png"] for sid in ids} == {shared}
+    nchfp_ids = {"nchfp-freezing", "nchfp-drying"}
+    nchfp = defaults["nchfp-freezing"]["icon_png"]
+    assert sha256(nchfp.encode("ascii")).hexdigest() == "e52547df991159db59153e43f98a73f4d23141f549bf70217077534ba2328d78"
+    assert nchfp != shared
+    assert {defaults[sid]["icon_png"] for sid in ids - nchfp_ids} == {shared}
+    assert {defaults[sid]["icon_png"] for sid in nchfp_ids} == {nchfp}
     for sid in ids:
         hashes = defaults[sid]["icon_update"]
         assert sha256(previous_icons[sid].encode("ascii")).hexdigest() == hashes["previous_sha256"]
         assert sha256(legacy_artwork[legacy_indices[sid]].encode("ascii")).hexdigest() in hashes["additional_previous_sha256s"]
-        assert source_catalog.source_artwork_notices([{"source_id": sid, "icon_png": shared}]) == ["The USDA logo identifies the USDA-related reference collection, including partner publications. The Axiom is independent of and is not endorsed by the U.S. Department of Agriculture; individual publishers remain identified on their source records."]
-    assert source_catalog.source_artwork_notices([{"source_id": sid, "icon_png": shared} for sid in ids]) == ["The USDA logo identifies the USDA-related reference collection, including partner publications. The Axiom is independent of and is not endorsed by the U.S. Department of Agriculture; individual publishers remain identified on their source records."]
+        expected = nchfp if sid in nchfp_ids else shared
+        expected_notice = "The University of Georgia shield identifies National Center for Home Food Preservation publications. The Axiom is independent of and is not endorsed by the University of Georgia or NCHFP." if sid in nchfp_ids else "The USDA logo identifies USDA-related references, including a university extension publication. The Axiom is independent of and is not endorsed by the U.S. Department of Agriculture; individual publishers remain identified on their source records."
+        assert source_catalog.source_artwork_notices([{"source_id": sid, "icon_png": expected}]) == [expected_notice]
+    assert source_catalog.source_artwork_notices([{"source_id": sid, "icon_png": shared} for sid in ids - nchfp_ids]) == ["The USDA logo identifies USDA-related references, including a university extension publication. The Axiom is independent of and is not endorsed by the U.S. Department of Agriculture; individual publishers remain identified on their source records."]
+    assert source_catalog.source_artwork_notices([{"source_id": sid, "icon_png": nchfp} for sid in nchfp_ids]) == ["The University of Georgia shield identifies National Center for Home Food Preservation publications. The Axiom is independent of and is not endorsed by the University of Georgia or NCHFP."]
     for index, scenario in enumerate(("previous", "legacy", "custom", "empty", "missing")):
         store = catalog_store.CatalogStore(tmp_path / str(index) / "sources.json")
         store.get()
@@ -1008,7 +1016,26 @@ def test_usda_shared_artwork_and_upgrade_preserve_source_identity(tmp_path):
         if scenario in ("previous", "legacy", "missing"):
             for row in saved["sources"]:
                 if row["source_id"] in {renamed.get(sid, sid) for sid in ids}:
-                    row["profile"]["icon_png"] = shared
+                    row["profile"]["icon_png"] = nchfp if row["source_id"] in {renamed.get(sid, sid) for sid in nchfp_ids} else shared
         assert upgraded["sources"] == saved["sources"]
         assert upgraded["groups"] == saved["groups"]
         assert store.get() == upgraded
+
+
+def test_nchfp_corrects_intermediate_usda_artwork(tmp_path):
+    store = catalog_store.CatalogStore(tmp_path / "sources.json")
+    store.get()
+    saved = json.loads(store.path.read_bytes())
+    saved["seed_version"] = 20
+    defaults = source_catalog.source_defaults()
+    for row in saved["sources"]:
+        if row["source_id"] in {"nchfp-freezing", "nchfp-drying"}:
+            row["profile"]["icon_png"] = defaults["usda-preservation"]["icon_png"]
+    store.path.write_text(json.dumps(saved))
+    upgraded = store.get()
+    for row in saved["sources"]:
+        if row["source_id"] in {"nchfp-freezing", "nchfp-drying"}:
+            row["profile"]["icon_png"] = defaults[row["source_id"]]["icon_png"]
+    assert upgraded["sources"] == saved["sources"]
+    assert upgraded["groups"] == saved["groups"]
+    assert store.get() == upgraded

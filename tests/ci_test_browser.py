@@ -207,7 +207,8 @@ def exercise_artwork_rendering(browser, base, viewport):
             with (patch.object(admin_api.AdminAPIHandler, "_public_library", return_value=(sources, groups)),
                   patch.object(admin_api.SOURCE_CATALOG, "get", return_value=catalog)):
                 page.goto(base + "/")
-            expect(page.locator(".artwork-notice")).to_have_count(4)
+            expect(page.locator(".artwork-notice")).to_have_count(5)
+            expect(page.locator(".artwork-notice").filter(has_text="not endorsed by the University of Georgia or NCHFP")).to_have_count(1)
             expect(page.locator(".artwork-notice").filter(has_text="not endorsed by the U.S. Department of Agriculture")).to_have_count(1)
             expect(page.locator(".artwork-notice").filter(has_text="not endorsed by CDC")).to_have_count(1)
             expect(page.locator(".artwork-notice").filter(has_text="not endorsed by the U.S. Environmental Protection Agency")).to_have_count(1)
