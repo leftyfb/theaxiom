@@ -1,0 +1,45 @@
+name: Wikimedia artwork retrieval
+on:
+  push:
+    branches: [asset-wikimedia-213-217]
+    paths: ['.github/workflows/wikimedia-artwork-retrieval.yml']
+permissions:
+  contents: read
+jobs:
+  artwork:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Render five original Wikimedia vectors
+        run: |
+          python3 -m pip install --quiet cairosvg pillow
+          python3 - <<'PY'
+          import base64, hashlib, io, subprocess
+          import cairosvg
+          from PIL import Image
+          from pathlib import Path
+          from urllib.parse import quote
+          files={'wiktionary':'Wiktfavicon_en.svg','wikisource':'Wikisource-logo.svg','wikiquote':'Wikiquote-logo.svg','wikiversity':'Wikiversity_logo_2017.svg','wikimedia-commons':'Commons-logo.svg'}
+          for sid,name in files.items():
+              h=hashlib.md5(name.encode()).hexdigest()
+              url=f'https://upload.wikimedia.org/wikipedia/commons/{h[0]}/{h[:2]}/{quote(name)}'
+              path=Path('/tmp')/name
+              subprocess.run(['curl','-LfsS','--proto','=https','--max-time','30','--max-filesize','500000','-A','TheAxiomArtwork/1.0 (https://github.com/leftyfb/theaxiom)',url,'-o',str(path)],check=True)
+              raw=path.read_bytes()
+              print(sid+'_SOURCE='+url)
+              print(sid+'_ORIGINAL_SHA256='+hashlib.sha256(raw).hexdigest())
+              # CairoSVG fits the original viewBox uniformly into the square canvas.
+              rendered=cairosvg.svg2png(bytestring=raw,output_width=96,output_height=96)
+              im=Image.open(io.BytesIO(rendered)).convert('RGBA')
+              assert im.size==(96,96)
+              buf=io.BytesIO()
+              im.save(buf,format='PNG',optimize=True)
+              encoded=base64.b64encode(buf.getvalue()).decode('ascii')
+              if len(encoded)>12*1024:
+                  buf=io.BytesIO()
+                  im.quantize(colors=256,method=Image.Quantize.FASTOCTREE).save(buf,format='PNG',optimize=True)
+                  encoded=base64.b64encode(buf.getvalue()).decode('ascii')
+              assert len(encoded)<=12*1024
+              print(sid+'_ARTWORK_BASE64='+encoded)
+              print(sid+'_ARTWORK_SHA256='+hashlib.sha256(encoded.encode('ascii')).hexdigest())
+          PY
