@@ -10,16 +10,37 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Inspect publisher website artwork
+      - name: Retrieve publisher original logo and icon
         run: |
-          curl -LfsS --proto '=https' --max-time 30 --max-filesize 1500000 'https://nchfp.uga.edu/' -o /tmp/nchfp.html
+          curl -LfsS --proto '=https' --max-time 30 --max-filesize 1000000 'https://nchfp.uga.edu/assets/build/assets/images/temp/logo@2x.png' -o /tmp/logo.png
+          curl -LfsS --proto '=https' --max-time 30 --max-filesize 1000000 'https://nchfp.uga.edu/assets/build/assets/images/favicon.ico' -o /tmp/logo.ico
+          python3 -m pip install --quiet pillow
           python3 - <<'PY'
-          from html.parser import HTMLParser
+          from PIL import Image
           from pathlib import Path
-          class Parser(HTMLParser):
-              def handle_starttag(self, tag, attrs):
-                  a = dict(attrs)
-                  if tag in ('img', 'use', 'svg', 'link') or (tag in ('a', 'div') and 'logo' in str(a).lower()):
-                      print(tag, str(a)[:1000])
-          Parser().feed(Path('/tmp/nchfp.html').read_text())
+          import hashlib, base64, io
+          for kind, filename in [('HEADER','/tmp/logo.png'),('ICON','/tmp/logo.ico')]:
+              raw = Path(filename).read_bytes()
+              with Image.open(io.BytesIO(raw)) as im:
+                  sizes = sorted(im.ico.sizes()) if kind == 'ICON' else [im.size]
+                  if kind == 'ICON':
+                      im = im.ico.getimage(max(sizes))
+                  print(kind+'_SIZE='+str(im.size), 'available='+str(sizes))
+                  print(kind+'_ORIGINAL_SHA256='+hashlib.sha256(raw).hexdigest())
+                  im = im.convert('RGBA')
+                  preview = im.copy()
+                  preview.thumbnail((380,380), Image.Resampling.LANCZOS)
+                  buf = io.BytesIO()
+                  preview.save(buf,format='PNG',optimize=True)
+                  print(kind+'_PREVIEW='+base64.b64encode(buf.getvalue()).decode('ascii'))
+                  if max(im.size) >= 96:
+                      im.thumbnail((96,96), Image.Resampling.LANCZOS)
+                      canvas = Image.new('RGBA',(96,96))
+                      canvas.paste(im,((96-im.width)//2,(96-im.height)//2))
+                      buf = io.BytesIO()
+                      canvas.save(buf,format='PNG',optimize=True)
+                      encoded=base64.b64encode(buf.getvalue()).decode('ascii')
+                      if len(encoded) <= 12*1024:
+                          print(kind+'_ARTWORK='+encoded)
+                          print(kind+'_ARTWORK_SHA256='+hashlib.sha256(encoded.encode('ascii')).hexdigest())
           PY
