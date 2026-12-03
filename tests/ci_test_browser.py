@@ -123,6 +123,37 @@ def check_kiwix_article_navigation(page, base):
         page.unroute("**/zim/**", serve)
 
 
+def assert_public_header(page, *, has_filters):
+    header = page.locator("header.library-tools")
+    brand = header.locator(".library-brand")
+    title = brand.get_by_role("heading", name="The Axiom")
+    help_link = brand.get_by_role("link", name="Getting Started")
+    search = header.locator(".library-search summary")
+    admin = header.get_by_role("link", name="Administration")
+    expect(admin).to_have_attribute("href", "/admin")
+    expect(admin).to_have_attribute("title", "Administration")
+    expect(admin).to_have_text("")
+    expect(help_link).to_have_attribute("href", "#getting-started")
+    expect(title).to_be_visible()
+    expect(header.locator(".library-filters")).to_have_count(int(has_filters))
+    header_box, brand_box = header.bounding_box(), brand.bounding_box()
+    title_box, help_box = title.bounding_box(), help_link.bounding_box()
+    assert header_box["height"] <= 80
+    assert abs(title_box["x"] - help_box["x"]) <= 1
+    assert help_box["y"] >= title_box["y"] + title_box["height"] - 1
+    controls = [search] + ([header.locator(".library-filters summary")] if has_filters else []) + [admin]
+    right = brand_box["x"] + brand_box["width"]
+    for control in controls:
+        expect(control).to_be_visible()
+        box = control.bounding_box()
+        assert box["width"] >= 44 and box["height"] >= 44
+        assert box["x"] >= right - 1
+        assert box["y"] + box["height"] <= header_box["y"] + header_box["height"]
+        right = box["x"] + box["width"]
+    assert right <= page.viewport_size["width"] + 1
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
 def exercise_public_filters(browser, base, viewport):
     page = browser.new_page(viewport=viewport, has_touch=viewport["width"] < 768)
     try:
@@ -133,6 +164,7 @@ def exercise_public_filters(browser, base, viewport):
         form = page.locator("#library-filters form")
         expect(toggle).to_be_visible()
         expect(toggle).to_have_accessible_name("Filter library (2 active)")
+        assert_public_header(page, has_filters=True)
         expect(form).to_be_hidden()
         toggle.focus()
         page.keyboard.press("Enter")
@@ -394,6 +426,7 @@ def exercise_desktop_library_layout(browser, base, artifacts):
             with (patch.object(admin_api.AdminAPIHandler, "_public_library", return_value=(sources, groups)),
                   patch.object(admin_api.SOURCE_CATALOG, "get", return_value=catalog)):
                 page.goto(base + "/")
+                assert_public_header(page, has_filters=True)
                 grid = page.locator("#collection-title .grid")
                 group = grid.locator(".collection-tile")
                 long_card = grid.locator(f':scope > .source-tile > a[href="/fixture/{ids[0]}"]')
@@ -445,6 +478,20 @@ def exercise_desktop_library_layout(browser, base, artifacts):
                     assert page.locator("#collection-title .grid").evaluate(
                         "e => getComputedStyle(e).gridTemplateColumns.split(' ').length") == 1
                 page.screenshot(path=str(artifacts / f"library-layout-{width}-filtered.png"))
+            with (patch.object(admin_api.AdminAPIHandler, "_public_library", return_value=(sources, [])),
+                  patch.object(admin_api.SOURCE_CATALOG, "get", return_value=catalog)):
+                page.goto(base + "/")
+                assert_public_header(page, has_filters=False)
+                page.locator(".library-search summary").click()
+                expect(page.locator("#library-search")).to_be_visible()
+                page.locator("#library-search").focus()
+                page.keyboard.press("Escape")
+                expect(page.locator("#library-search")).to_be_hidden()
+                page.get_by_role("link", name="Getting Started").click()
+                expect(page).to_have_url(base + "/#getting-started")
+                page.route("**/admin", lambda route: route.fulfill(status=200, body="Admin fixture"))
+                page.get_by_role("link", name="Administration").click()
+                expect(page).to_have_url(base + "/admin")
         except Exception:
             page.screenshot(path=str(artifacts / f"library-layout-{width}-failure.png"), full_page=True)
             raise
