@@ -1347,3 +1347,35 @@ def test_open_food_facts_artwork_upgrade_preserves_identity(tmp_path):
         assert upgraded["sources"] == saved["sources"]
         assert upgraded["groups"] == saved["groups"]
         assert store.get() == upgraded
+
+
+
+def test_amateur_radio_artwork_upgrade_preserves_identity(tmp_path):
+    from hashlib import sha256
+    sid = "amateur-radio"
+    previous = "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"
+    default = source_catalog.source_defaults()[sid]
+    artwork = default["icon_png"]
+    assert sha256(previous.encode("ascii")).hexdigest() == default["icon_update"]["previous_sha256"]
+    assert sha256(artwork.encode("ascii")).hexdigest() == "6861e2c8dd23ffc483d2379ef20eb4a25061880e1b217bc767574ce4e7b215e6"
+    for index, scenario in enumerate(("previous", "imported", "custom", "empty", "missing")):
+        store = catalog_store.CatalogStore(tmp_path / str(index) / "sources.json")
+        store.get()
+        saved = json.loads(store.path.read_bytes())
+        saved["seed_version"] = 28
+        row = next(row for row in saved["sources"] if row["source_id"] == sid)
+        if scenario == "imported":
+            row["source_id"] = "imported-amateur-radio"
+            for group in saved["groups"]:
+                group["source_ids"] = [row["source_id"] if member == sid else member for member in group["source_ids"]]
+        if scenario == "missing":
+            row["profile"].pop("icon_png")
+        else:
+            row["profile"]["icon_png"] = {"previous": previous, "imported": previous, "custom": source_catalog.WIKIPEDIA_SOURCE["icon_png"], "empty": ""}[scenario]
+        store.path.write_text(json.dumps(saved))
+        upgraded = store.get()
+        if scenario in ("previous", "imported", "missing"):
+            row["profile"]["icon_png"] = artwork
+        assert upgraded["sources"] == saved["sources"]
+        assert upgraded["groups"] == saved["groups"]
+        assert store.get() == upgraded

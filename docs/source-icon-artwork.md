@@ -160,6 +160,19 @@ scope still needs confirmation for offline cards.
 
 ## Source illustrations
 
+The amateur radio reference (#225) uses the owner-approved [international
+amateur radio symbol by Denelson83](https://commons.wikimedia.org/wiki/File:International_amateur_radio_symbol.svg),
+released into the public domain worldwide by its author. The yellow diamond
+and antenna/inductor/ground circuit remain unchanged. Direct Wikimedia asset
+retrieval failed; the preserved 320 × 640 vector and a geometry-identical
+square-viewBox copy are retained in `docs/artwork/amateur-radio-original.svg`
+and `docs/artwork/amateur-radio-square.svg` with pinned mirror provenance in
+NOTICE. The square copy is rendered directly to a transparent 96 × 96 PNG;
+no bitmap upscaling or redrawing. This is a subject-specific symbol, not an FCC
+or ARRL logo; the FCC publication metadata is unchanged. The exact Wikimedia
+binary could not be independently hash-verified.
+
+
 The `red-cross` source (#199) uses a project-created [red first-aid heart
 with a white pulse line](artwork/first-aid-heart.svg), rendered at 96 × 96
 with transparency. This owner-selected generic illustration is not a publisher
@@ -178,7 +191,6 @@ license, not any publisher's logo license.
 | `openstax` | `notebook` |
 | `stack-exchange` | `messages-square` |
 | `noaa` | `cloud-sun` |
-| `amateur-radio` | `radio` |
 | `food-reference` | `utensils` |
 | `hearham` | `antenna` |
 

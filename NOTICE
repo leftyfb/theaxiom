@@ -25,6 +25,20 @@ It is not an American Red Cross or IFRC emblem or publisher mark, and does
 not imply endorsement. The earlier American Red Cross favicon is not bundled
 in the current catalog. See 18 U.S.C. § 706 and the publisher's mark terms.
 
+Amateur radio source illustration (#225): International amateur radio symbol by
+Denelson83, 21 May 2007, dedicated to the public domain worldwide by its author.
+https://commons.wikimedia.org/wiki/File:International_amateur_radio_symbol.svg
+Direct download was unavailable; preserved 320 x 640 SVG retrieved from
+https://github.com/atctwo/atctwo.github.io/blob/753dff7a309de9a996202df7e984cfbf7475bbdf/assets/images/socials/International_amateur_radio_symbol.svg
+(Git blob c65efe980352d33e476d1a1ee3708f309a077542; retained in docs/artwork/amateur-radio-original.svg).
+The geometry-identical square-viewBox version from
+https://github.com/bmp/QRPickle/blob/d9d25cac6043fde21cd0a446673324ed43446a27/data/www/favicon.svg
+(Git blob a09257aa14c19e4e57b70d47a149f8dab08a44cf; retained in docs/artwork/amateur-radio-square.svg)
+is rendered directly at 96 x 96 with transparent padding, original proportions
+and colors. This owner-approved subject symbol is not the FCC or ARRL logo
+and does not imply any agency or association endorsement. No separate trademark
+permission is asserted. The direct Wikimedia file could not be hash-verified.
+
 Bundled publisher artwork in src/theaxiom/config.json:
 
 - Open Food Facts (#228): original small-context color icon by Quentin Lagrange,
