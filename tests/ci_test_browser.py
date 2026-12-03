@@ -412,7 +412,7 @@ def exercise_desktop_library_layout(browser, base, artifacts):
                 }""")
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 if not mobile:
-                    assert page.locator("main").bounding_box()["width"] >= min(width, 1840) - 2
+                    assert abs(page.locator("main").bounding_box()["width"] - min(width, 1148)) <= 2
                     assert grid.evaluate("e => getComputedStyle(e).gap") == "10px"
                     assert long_card.bounding_box()["height"] > short_card.bounding_box()["height"]
                     assert short_card.bounding_box()["height"] < 125
