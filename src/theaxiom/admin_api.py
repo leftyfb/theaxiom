@@ -1781,8 +1781,11 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             body = environment.get_template("search.html.j2" if search_page else "library.html.j2").render(
                 sources=sources, groups=results, filter_groups=groups, selected=selected,
                 query=query, error=error, sections=sections, homepage_tiles=homepage_tiles, search_source=search_source,
-                artwork_notices=() if search_page else source_catalog.source_artwork_notices(
-                    sources if homepage_tiles is None else homepage_tiles),
+                artwork_credits={} if search_page else {
+                    card["source_id"]: source_catalog.source_artwork_notices([card])
+                    for card in (sources if homepage_tiles is None else homepage_tiles)
+                    if card.get("tile_kind") != "group"
+                },
                 progressive=search_mode == "progressive").encode("utf-8")
             self.send_response(code)
             self.send_header("Content-Type", "text/html; charset=utf-8")

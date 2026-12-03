@@ -4,6 +4,11 @@ The Axiom bundles publisher marks, Lucide illustrations and original project art
 application makes no external artwork requests. Lucide illustrations use
 [Lucide Static 0.468.0](https://www.npmjs.com/package/lucide-static/v/0.468.0).
 See [NOTICE](../NOTICE) for the upstream licenses and artwork attribution.
+Public library cards displaying bundled marks with runtime notices expose their existing
+notice text in a keyboard-accessible, collapsed Logo credits control, matched by actual
+image rather than source name. The controls are separate from the reader links and do
+not require network access. This changes placement only, not permission status; the
+editable admin licensing metadata is tracked separately in #254.
 
 ## Publisher marks
 
@@ -40,8 +45,8 @@ identifies the source of each offline archive.
 
 The two OpenStreetMap cards identify offline packages built from OpenStreetMap
 data. The [OSMF trademark policy](https://osmfoundation.org/wiki/Trademark_Policy)
-addresses this use in section 3.3.6. Its attribution appears above the cards
-when the logo is present.
+addresses this use in section 3.3.6. Its attribution is available through the public Logo credits control on each
+card displaying the bundled logo. Map-reader data attribution is separate and unchanged.
 
 Ready.gov's original was obtained from the archived publisher file; SHA-256 `191e42d1fccd773ae6f3c049fb7c6495e2e22bc7889bba5c9e2d197c86b564dd`. The original proportions, colors and alpha channel are retained, with no enlargement or redrawing. The standalone campaign-mark permission remains unconfirmed; the artwork identifies the offline source, not an endorsement.
 
@@ -66,8 +71,8 @@ Texas A&M AgriLife Extension retains its actual publisher attribution; the
 shared logo identifies the reference collection, not exclusive USDA authorship.
 The two multi-agency FoodSafety.gov cards use their own shared publisher wordmark instead.
 The [USDA logo policy](https://www.usda.gov/about-usda/general-information/staff-offices/office-communications/forms-and-guidelines)
-requires external permission, which has not been obtained. A single visible
-non-endorsement notice accompanies the shared artwork whenever it is shown.
+requires external permission, which has not been obtained. The non-endorsement notice is accessible through Logo credits on every card
+that displays the shared artwork.
 
 The NCHFP freezing and drying cards (#208–209) instead use the same University
 of Georgia shield as the official NCHFP favicon and the pre-#179 catalog. The
@@ -76,7 +81,7 @@ separated from the wordmark by a transparent gutter. The entire shield is
 extracted unchanged, downsampled proportionally, and centered on the 96 × 96
 canvas. This is not a claim that NCHFP is USDA. The [UGA trademark policy](https://brand.uga.edu/trademarks/)
 applies; permission to redistribute the mark has not been established.
-A single non-endorsement notice appears with the artwork.
+The non-endorsement notice is available in each displaying card's Logo credits.
 
 Both FoodSafety.gov cards (#210–211) use the current black-and-green wordmark
 shown in the HHS featured topic sites directory. Direct government-hosted image
@@ -85,8 +90,8 @@ from the linked third-party page contains the complete matching wordmark; the
 217 × 41 crop excludes the separate government banner and is downsampled, not
 upscaled or redrawn. Its white background is retained, with transparent canvas
 padding. The standalone mark's redistribution permission is unconfirmed and
-the asset is not claimed to be the original publisher binary. A single visible
-non-endorsement notice accompanies the shared mark. Original source metadata
+the asset is not claimed to be the original publisher binary. Each card displaying the shared mark exposes the non-endorsement notice
+through Logo credits. Original source metadata
 and offline operation are unchanged.
 
 The WikiMed / MDWiki source (#231) restores the same blue Wiki Project Med

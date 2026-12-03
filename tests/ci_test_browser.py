@@ -185,9 +185,13 @@ def exercise_artwork_rendering(browser, base, viewport):
                           "usda-preservation", "usda-canning-introduction", "usda-canning-fruit", "usda-canning-tomatoes", "usda-canning-vegetables", "usda-canning-meat", "usda-canning-pickles", "usda-canning-jams", "nchfp-freezing", "nchfp-drying", "usda-extension", "usda-fooddata-central", "food-safety-cold-storage", "food-safety-power-outage", "mdwiki", "red-cross",
                           "wiktionary", "wikisource", "wikiquote", "wikiversity", "wikimedia-commons", "practical-action", "internet-archive", "linux-docs", "open-food-facts", "amateur-radio")
     ]
+    mixed_ids = [sid, "openstreetmap", "openstreetmap-world", "usda-preservation",
+                 "usda-canning-fruit", "red-cross"]
     groups = [
         dict(kind="collections", group_id="wiki-library", name="Starter group", source_ids=[sid]),
-        dict(kind="collections", group_id=group_id, name="Custom group", source_ids=[sid], icon_png=icon),
+        dict(kind="collections", group_id=group_id, name="Custom group", source_ids=mixed_ids, icon_png=icon),
+        dict(kind="categories", group_id=group_id, name="Mixed category", source_ids=mixed_ids),
+        dict(kind="tags", group_id=group_id, name="Mixed tag", source_ids=mixed_ids),
     ]
     catalog["library_layout"] = {
         "group_by": "collections",
@@ -208,17 +212,40 @@ def exercise_artwork_rendering(browser, base, viewport):
             with (patch.object(admin_api.AdminAPIHandler, "_public_library", return_value=(sources, groups)),
                   patch.object(admin_api.SOURCE_CATALOG, "get", return_value=catalog)):
                 page.goto(base + "/")
-            expect(page.locator(".artwork-notice")).to_have_count(11)
-            expect(page.locator(".artwork-notice").filter(has_text="not endorsed by Open Food Facts")).to_have_count(1)
-            expect(page.locator(".artwork-notice").filter(has_text="not endorsed by Arch Linux")).to_have_count(1)
-            expect(page.locator(".artwork-notice").filter(has_text="not endorsed by Practical Action")).to_have_count(1)
-            expect(page.locator(".artwork-notice").filter(has_text="not endorsed by Internet Archive")).to_have_count(1)
-            expect(page.locator(".artwork-notice").filter(has_text="not endorsed by Wiki Project Med Foundation")).to_have_count(1)
-            expect(page.locator(".artwork-notice").filter(has_text="not endorsed by FoodSafety.gov")).to_have_count(1)
-            expect(page.locator(".artwork-notice").filter(has_text="not endorsed by the University of Georgia or NCHFP")).to_have_count(1)
-            expect(page.locator(".artwork-notice").filter(has_text="not endorsed by the U.S. Department of Agriculture")).to_have_count(1)
-            expect(page.locator(".artwork-notice").filter(has_text="not endorsed by CDC")).to_have_count(1)
-            expect(page.locator(".artwork-notice").filter(has_text="not endorsed by the U.S. Environmental Protection Agency")).to_have_count(1)
+            def check_credits(visible_sources):
+                expect(page.locator(".artwork-notice")).to_have_count(0)
+                expected_count = 0
+                for source in visible_sources:
+                    tile = page.locator(".source-tile").filter(
+                        has=page.locator(f'a[href="{source["entry_path"]}"]'))
+                    expect(tile).to_have_count(1)
+                    credits = tile.locator(".source-credits")
+                    notices = source_catalog.source_artwork_notices([source])
+                    expect(credits).to_have_count(bool(notices))
+                    if not notices:
+                        continue
+                    expected_count += 1
+                    summary = credits.locator("summary")
+                    expect(summary).to_be_visible()
+                    expect(summary).to_have_accessible_name("Logo credits for " + source["name"])
+                    expect(credits.locator("p")).to_have_text(notices)
+                    expect(credits.locator("p").first).to_be_hidden()
+                    summary.focus()
+                    page.keyboard.press("Enter")
+                    expect(credits.locator("p").first).to_be_visible()
+                    page.keyboard.press("Enter")
+                    expect(credits.locator("p").first).to_be_hidden()
+                expect(page.locator(".source-credits")).to_have_count(expected_count)
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+            assert len(source_catalog.source_artwork_notices(sources)) == 11
+            check_credits(sources)
+            # A shared mark must retain the same notice on every displaying card.
+            for first, second in (("openstreetmap", "openstreetmap-world"),
+                                  ("usda-preservation", "usda-canning-fruit")):
+                first_text = page.locator(f'a[href="/fixture/{first}"]').locator("..").locator(".source-credits p")
+                second_text = page.locator(f'a[href="/fixture/{second}"]').locator("..").locator(".source-credits p")
+                assert first_text.all_text_contents() == second_text.all_text_contents() != []
             for selector, png in expected.items():
                 image = page.locator(selector)
                 expect(image).to_be_visible()
@@ -235,6 +262,12 @@ def exercise_artwork_rendering(browser, base, viewport):
                         && style.objectFit === "contain";
                 }""")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            with (patch.object(admin_api.AdminAPIHandler, "_public_library", return_value=(sources, groups)),
+                  patch.object(admin_api.SOURCE_CATALOG, "get", return_value=catalog)):
+                for kind in ("collection", "category", "tag"):
+                    page.goto(base + "/?" + kind + "=" + group_id)
+                    check_credits([source for source in sources if source["source_id"] in mixed_ids])
+                    expect(page.locator('a[href="/fixture/ifixit"]')).to_have_count(0)
             assert not foreign
         finally:
             page.close()
