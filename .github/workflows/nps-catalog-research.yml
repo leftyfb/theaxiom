@@ -7,11 +7,11 @@ permissions:
 jobs:
   inspect:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 7
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: 6477e653caeb813a10b9798e6b56cf3f48d96752
+          ref: 0eaf2aa239ea20bcc8769cf45287b58770cb448d
           persist-credentials: false
       - name: Run actual discovery adapter against official inventory
         run: |
@@ -21,6 +21,11 @@ jobs:
           import tempfile, pathlib, collections, time
           with tempfile.TemporaryDirectory() as d:
               storage_settings.SETTINGS_PATH = pathlib.Path(d)/'settings.json'
+              original=nps_catalog._fetch
+              def fetch(page,count,deadline):
+                  print('FETCH PAGE',page,flush=True)
+                  return original(page,count,deadline)
+              nps_catalog._fetch=fetch
               rev=nps_catalog.refresh()
               result=item_catalog.browse(nps_catalog.PROVIDER)
               _,_,current=item_catalog.selection(nps_catalog.PROVIDER)
