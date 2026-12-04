@@ -1,6 +1,7 @@
 """Generic ZIM manifest requires publication intent and installed verified bytes."""
 import xml.etree.ElementTree as ET
 import uuid
+from pathlib import Path
 
 from theaxiom import publication, storage_settings, zim_catalog, zim_jobs, zim_source
 from test_zim_source import CONFIG, disk, fixture_bytes
@@ -158,13 +159,21 @@ def test_catalog_status_reuses_manifest_and_checks_next_snapshot(disk, tmp_path,
     ack = tmp_path / "manifest.sha256"
     ack.write_text(hashlib.sha256(manifest).hexdigest() + "\n")
     monkeypatch.setattr(zim_catalog, "RUNTIME_ACK", ack)
-    monkeypatch.setattr(publication, "reader_location", lambda *_: "/zim/viewer")
+    names = Mock(return_value={Path(book["path"]).stem for book in zim_catalog.verified_books(records)})
+    monkeypatch.setattr(publication, "reader_names", names)
     render = Mock(wraps=zim_catalog.render_xml)
     monkeypatch.setattr(zim_catalog, "render_xml", render)
 
     read_status = zim_catalog.status_for_catalog(records)
     assert all(item["published"] for item in map(read_status, records))
     render.assert_called_once_with(records)
+    names.assert_called_once_with(zim_catalog.GENERIC_READER)
+
+    names.reset_mock()
+    names.return_value = None
+    render.reset_mock()
+    assert all(not item["published"] for item in map(zim_catalog.status_for_catalog(records), records))
+    names.assert_called_once_with(zim_catalog.GENERIC_READER)
 
     ack.unlink()
     monkeypatch.setattr(zim_catalog, "activation_failure", (manifest, "Reader reload failed"))

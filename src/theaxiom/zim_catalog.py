@@ -281,11 +281,15 @@ def status_for_catalog(records):
     def manifest_matches():
         return active_manifest_matches(records, expected_manifest=expected_manifest)
 
+    @cache
+    def reader_names():
+        return publication.reader_names(GENERIC_READER)
+
     return lambda record: status(record, records, manifest_matches=manifest_matches,
-                                 expected_manifest=expected_manifest)
+                                 expected_manifest=expected_manifest, reader_names=reader_names)
 
 
-def status(record, records, *, manifest_matches=None, expected_manifest=None):
+def status(record, records, *, manifest_matches=None, expected_manifest=None, reader_names=None):
     """User-visible publication state for a generic, acquired ZIM."""
     sid = record["source_id"]
     path = "/read/zim/" + sid
@@ -311,9 +315,13 @@ def status(record, records, *, manifest_matches=None, expected_manifest=None):
         if verified and rights and enabled:
             acknowledged = (manifest_matches() if manifest_matches is not None
                             else active_manifest_matches(records))
-        location = (publication.reader_location(GENERIC_READER, Path(artifact["filename"]).stem)
-                    if acknowledged else None)
-        ready = bool(location)
+        ready = False
+        if acknowledged:
+            book_id = Path(artifact["filename"]).stem
+            if reader_names is None:
+                ready = bool(publication.reader_location(GENERIC_READER, book_id))
+            elif publication.valid_book_id(book_id):
+                ready = book_id in (reader_names() or ())
         diagnostic = activation_failure
         activation_reason = (
             diagnostic[1] if enabled and verified and rights and not acknowledged

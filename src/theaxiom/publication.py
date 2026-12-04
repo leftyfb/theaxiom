@@ -78,17 +78,11 @@ def valid_book_id(book_id):
     return isinstance(book_id, str) and bool(GENERIC_BOOK_ID_RE.fullmatch(book_id))
 
 
-def reader_location(route, book_id=None):
-    """Discover the single local book's content link from Kiwix OPDS.
-
-    Only accept a local, prefix-scoped book link. Never follow a remote URL
-    or return catalog-supplied executable markup.
-    """
-    if book_id is not None and not valid_book_id(book_id):
-        return None
+def reader_names(route, *, multiple=True):
+    """Return a bounded validated OPDS snapshot, never following remote links."""
     connection = http.client.HTTPConnection("127.0.0.1", route["port"], timeout=2)
     try:
-        connection.request("GET", route["path"] + ("catalog/v2/entries?count=101" if book_id else "catalog/v2/entries?count=2"))
+        connection.request("GET", route["path"] + ("catalog/v2/entries?count=101" if multiple else "catalog/v2/entries?count=2"))
         response = connection.getresponse()
         if response.status != 200:
             return None
@@ -97,7 +91,7 @@ def reader_location(route, book_id=None):
             return None
         root = ET.fromstring(data)
         entries = root.findall("{http://www.w3.org/2005/Atom}entry")
-        if not entries or len(entries) > (100 if book_id else 1):
+        if not entries or len(entries) > (100 if multiple else 1):
             return None
         prefix = route["path"] + "content/"
         names = set()
@@ -115,12 +109,23 @@ def reader_location(route, book_id=None):
             if len(entry_names) != 1:
                 return None
             name = next(iter(entry_names))
-            if book_id is None or name == book_id:
-                names.add(name)
-        if len(names) != 1:
-            return None
-        return route["path"] + "viewer#" + quote(names.pop(), safe="") + "/"
+            names.add(name)
+        return frozenset(names)
     except (OSError, http.client.HTTPException, ET.ParseError, ValueError):
         return None
     finally:
         connection.close()
+
+
+def reader_location(route, book_id=None):
+    """Resolve a single local book using the existing fail-closed OPDS rules."""
+    if book_id is not None and not valid_book_id(book_id):
+        return None
+    names = reader_names(route, multiple=book_id is not None)
+    if not names:
+        return None
+    if book_id is not None:
+        names = names & {book_id}
+    if len(names) != 1:
+        return None
+    return route["path"] + "viewer#" + quote(next(iter(names)), safe="") + "/"
