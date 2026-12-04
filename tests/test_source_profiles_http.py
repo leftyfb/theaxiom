@@ -2416,7 +2416,7 @@ def test_public_homepage_timing_template_reuse_and_unpublished_document_skip(app
     try:
         for path in ("/", "/index.html", "/?collection=maps", "/search"):
             _, headers = request(path, raw=True)
-            measured = dict(re.findall(r"([a-z_]+);dur=([0-9]+\\.[0-9]+)", headers["Server-Timing"]))
+            measured = dict(re.findall(r"([a-z_]+);dur=([0-9]+\.[0-9]+)", headers["Server-Timing"]))
             assert {"publication_lock", "catalog", "managed_items", "documents", "zim",
                     "maps", "structured", "education", "groups", "library", "template_load",
                     "layout", "render", "total"} <= measured.keys()
