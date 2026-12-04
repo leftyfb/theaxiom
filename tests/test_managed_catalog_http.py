@@ -94,8 +94,8 @@ def test_catalog_document_lifecycle(app, disk, monkeypatch):  # noqa: F811
     assert acquisition_queue.status()[0]["state"] == "failed"
     assert request(route + "/document.pdf", raw=True)[0] == data
     assert item_catalog.selection(provider)[1][item["id"]] == item
-    # An appended PDF comment changes the digest without changing pages.
-    newer = data + b"\\n% updated map\\n"
+    # Trailing permitted PDF whitespace changes the digest without changing pages.
+    newer = data + b"\n "
     monkeypatch.setattr(pdf_transport, "download", lambda sid, url, **kw: (
         pdf_source.install_stream(sid, BytesIO(newer), max_bytes=kw["limit"]), ""))
     assert action("update", revision=revision, ids=[item["id"]])["queued"] == 1

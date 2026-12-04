@@ -611,6 +611,8 @@ def _acquire_document(sid, record, config, revision, is_epub, fields, *, adding=
     if config.get("update_policy") == "recommend" and capability["recommended_policy"]:
         fields["update_policy"] = capability["recommended_policy"]
     if before_commit:
+        if stopping():
+            raise acquisition_queue.Cancelled()
         before_commit()
     updated = store.mutate("add" if adding else "edit", sid, fields, revision,
                            activity_action="updated" if before_commit else "downloaded",

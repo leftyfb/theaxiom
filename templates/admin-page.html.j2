@@ -2031,6 +2031,8 @@
               item.update_available?'Update available'+(item.published?' · Published':' · Downloaded'):
               item.published?'Published':item.installed?'Downloaded':item.job && ['failed','cancelled','interrupted'].includes(item.job.state)?'Download '+item.job.state+(item.job.detail?' · '+item.job.detail:''):
               item.format!=='pdf'?'Not yet supported for download':'Not downloaded';
+            if(item.installed && item.job && ['failed','cancelled','interrupted'].includes(item.job.state))
+              status.textContent += ' · Last transfer '+item.job.state+(item.job.detail?' · '+item.job.detail:'');
             if(item.installed_bytes) status.textContent += ' · '+(item.installed_bytes/1048576).toFixed(1)+' MiB';
             else if(item.format==='pdf') status.textContent += ' · Download size unknown';
             row.append(status);

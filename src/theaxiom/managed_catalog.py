@@ -365,8 +365,8 @@ def decorate(provider, result):
         item.update(installed=ready, installed_bytes=artifact["bytes"] if ready else None,
                     retained=record is not None,
                     update_available=bool(ready and item["metadata_changed"]
-                        and current[item["id"]]["format"] == "pdf"
-                        and current[item["id"]]["rights_confirmed"]
+                        and current.get(item["id"], {}).get("format") == "pdf"
+                        and current.get(item["id"], {}).get("rights_confirmed")
                         and not (jobs.get(sid) and jobs[sid]["state"] in acquisition_queue.PENDING)),
                     metadata_reviewable=bool(item["metadata_changed"] and record is None
                         and not enabled.get(sid) and not (jobs.get(sid) and jobs[sid]["state"] in acquisition_queue.PENDING)),
