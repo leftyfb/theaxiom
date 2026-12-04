@@ -43,11 +43,11 @@ jobs:
       - name: Install application and test dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e '.[dev]'
+          python -m pip install -e '.[dev]' 'pytest-xdist==3.8.0'
       - name: Run application tests
         run: |
           set -o pipefail
-          /usr/bin/time -v python -m pytest -q --durations=15 --junitxml="$RUNNER_TEMP/axiom-junit.xml" | tee "$RUNNER_TEMP/axiom-pytest.log"
+          /usr/bin/time -v python -m pytest -n 4 --dist loadfile -q --durations=15 --junitxml="$RUNNER_TEMP/axiom-junit.xml" | tee "$RUNNER_TEMP/axiom-pytest.log"
       - name: Install Chromium browser regression dependencies
         run: |
           python -m pip install 'playwright>=1.50,<2'
@@ -129,7 +129,8 @@ jobs:
   # WebKit needs newer system libraries than the persistent tux runner may
   # provide. Keep this focused mobile regression on a clean hosted runner.
   webkit:
-    runs-on: ubuntu-latest
+    # Use a stable LTS runner rather than the rolling image (apt stalls observed).
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
