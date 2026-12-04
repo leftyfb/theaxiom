@@ -25,8 +25,9 @@ SCHEMA_VERSION = 2
 PROFILE_FIELDS = {"title", "description", "publisher", "edition", "language", "author", "icon_png"}
 CANDIDATE_FIELDS = {"source_url", "expected_size_bytes", "sha256", "publisher_sha1", "publisher_md5", "provenance", "license"}
 KOLIBRI_FIELDS = {"kolibri_channel_id"}
+ITEM_CATALOG_FIELDS = {"catalog_provider"}
 DATA_FIELDS = {"data_record_path", "data_columns", "data_title_field", "data_range_labels", "data_index"}
-ARTIFACT_CONFIG_FIELDS = CANDIDATE_FIELDS | DATA_FIELDS | KOLIBRI_FIELDS | {"format"}
+ARTIFACT_CONFIG_FIELDS = CANDIDATE_FIELDS | DATA_FIELDS | KOLIBRI_FIELDS | ITEM_CATALOG_FIELDS | {"format"}
 DISCOVERY_FIELDS = {"update_method", "update_endpoint", "update_periodic"}
 UPDATE_POLICY_FIELDS = {"update_policy", "update_window_start", "update_window_end"}
 CONFIG_FIELDS = ARTIFACT_CONFIG_FIELDS | DISCOVERY_FIELDS | UPDATE_POLICY_FIELDS | {"search_enabled"}
@@ -171,6 +172,13 @@ class CatalogStore:
                     and len(state["sources"]) < MAX_ENTRIES):
                 state["sources"].append(self._seed_record(entry))
                 state.setdefault("added_at", {})["source:" + entry["source_id"]] = datetime.now(timezone.utc).isoformat()
+                if entry.get("assign_default_groups"):
+                    memberships = {(group["kind"], group["group_id"])
+                                   for group in self._default_groups([entry["source_id"]])
+                                   if group["source_ids"]}
+                    for group in state.get("groups", []):
+                        if (group["kind"], group["group_id"]) in memberships:
+                            group["source_ids"].append(entry["source_id"])
                 changed = True
         state["seed_version"] = version
         return changed or "seed_version" in state and previous >= 4
@@ -438,6 +446,8 @@ class CatalogStore:
             raise CatalogError("title is required")
         if key == "search_enabled" and value not in {"", "yes", "no"}:
             raise CatalogError("search_enabled must be yes or no")
+        if key == "catalog_provider" and value and not ID_RE.fullmatch(value):
+            raise CatalogError("invalid catalog provider")
         if key == "format" and not ID_RE.fullmatch(value):
             raise CatalogError("invalid source format")
         if key == "expected_size_bytes" and value and not re.fullmatch(r"[1-9][0-9]{0,19}", value):

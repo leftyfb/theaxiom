@@ -398,7 +398,7 @@ class CatalogStoreTests(unittest.TestCase):
         groups = {(g["kind"], g["group_id"]): g["source_ids"] for g in state["groups"]}
         self.assertEqual(groups["collections", "food-preservation-safety"],
                          ["usda-canning-introduction","usda-preservation","usda-canning-fruit","usda-canning-tomatoes","usda-canning-vegetables","usda-canning-meat","usda-canning-pickles","usda-canning-jams","nchfp-freezing","nchfp-drying","food-safety-cold-storage","food-safety-power-outage","usda-fooddata-central"])
-        self.assertEqual(groups["collections", "maps"], ["openstreetmap-world", "openstreetmap"])
+        self.assertEqual(groups["collections", "maps"], ["openstreetmap-world", "openstreetmap", "nps-maps"])
         self.assertEqual(groups["collections", "wiki-library"], ["wikibooks","wikisource","wiktionary","wikivoyage","wikiquote","wikiversity","wikimedia-commons","linux-docs","mdwiki"])
         self.assertEqual(groups["categories", "communications"], ["amateur-radio", "hearham"])
         self.assertNotIn(("categories", "arts-crafts"), groups)
@@ -1379,3 +1379,29 @@ def test_amateur_radio_artwork_upgrade_preserves_identity(tmp_path):
         assert upgraded["sources"] == saved["sources"]
         assert upgraded["groups"] == saved["groups"]
         assert store.get() == upgraded
+
+
+def test_new_managed_catalog_has_default_organization(tmp_path):
+    store = catalog_store.CatalogStore(tmp_path / "sources.json")
+    state = store.get()
+    sid = "nps-maps"
+    row = next(r for r in state["sources"] if r["source_id"] == sid)
+    assert row["configuration"]["format"] == "catalog"
+    assert row["configuration"]["catalog_provider"] == sid
+    assert {(g["kind"], g["group_id"]) for g in state["groups"] if sid in g["source_ids"]} == {
+        ("collections", "maps"), ("categories", "maps-navigation"),
+        ("tags", "navigation"), ("tags", "offline-maps"), ("tags", "travel")}
+    raw = json.loads(store.path.read_bytes())
+    raw["seed_version"] = 29
+    raw["sources"] = [r for r in raw["sources"] if r["source_id"] != sid]
+    for group in raw["groups"]:
+        group["source_ids"] = [s for s in group["source_ids"] if s != sid]
+    raw["groups"] = [g for g in raw["groups"] if g["group_id"] != "travel"]
+    store.path.write_text(json.dumps(raw))
+    upgraded = store.get()
+    assert upgraded["sources"][:-1] == raw["sources"]
+    assert upgraded["sources"][-1] == row
+    for old, new in zip(raw["groups"], upgraded["groups"]):
+        assert new["source_ids"][:len(old["source_ids"])] == old["source_ids"]
+    assert len(upgraded["groups"]) == len(raw["groups"])
+    assert store.get() == upgraded

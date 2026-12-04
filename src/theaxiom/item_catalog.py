@@ -191,3 +191,21 @@ def browse(provider, *, query="", place="", format="", selected_only=False, page
                 catalog_count=len(current), selected_count=len(selected),
                 match_count=len(matches), page=page, count=count,
                 items=matches[start:start + count])
+
+
+def select_matching(provider, revision, enabled, **filters):
+    """Apply a reviewed filter to all matching pages, not only visible rows."""
+    with LOCK:
+        state = _load(provider)
+        if state["revision"] != revision:
+            raise RevisionConflict("Catalog revision changed")
+        ids = []
+        page = 1
+        while True:
+            result = browse(provider, page=page, count=MAX_PAGE, **filters)
+            ids.extend(item["id"] for item in result["items"] if item["selected"] != enabled
+                       and (not enabled or not item["upstream_missing"]))
+            if page * MAX_PAGE >= result["match_count"]:
+                break
+            page += 1
+        return select(provider, revision, ids, enabled) if ids else revision

@@ -71,6 +71,7 @@ library_layout = importlib.import_module(f"{__package__ or 'theaxiom'}.library_l
 library_selection = importlib.import_module(f"{__package__}.library_selection" if __package__ else "theaxiom.library_selection")
 local_transfer = importlib.import_module(f"{__package__}.local_transfer" if __package__ else "theaxiom.local_transfer")
 upstream_catalog = importlib.import_module(f"{__package__}.upstream_catalog" if __package__ else "theaxiom.upstream_catalog")
+managed_catalog = importlib.import_module(f"{__package__ or 'theaxiom'}.managed_catalog")
 BIND_HOST = "127.0.0.1"
 BIND_PORT = 8080
 ADMIN_TEMPLATE_DIR = Path(__file__).resolve().parents[2] / "templates"
@@ -141,13 +142,16 @@ def _release_revision() -> str | None:
     return revision if re.fullmatch(r"[0-9a-f]{40}", revision) else None
 
 
-FORMAT_ADAPTERS = {"zim": "kiwix", "pmtiles": "pmtiles", "pdf": "pdf", "epub": "epub", "json": "structured", "csv": "structured", "kolibri": "kolibri"}
+FORMAT_ADAPTERS = {"zim": "kiwix", "pmtiles": "pmtiles", "pdf": "pdf", "epub": "epub", "json": "structured", "csv": "structured", "kolibri": "kolibri", "catalog": "catalog"}
 
 
 def select_lifecycle(source_id, configuration):
     """Select by format first; candidate configuration never creates trust."""
     format_name = configuration.get("format")
     adapter = FORMAT_ADAPTERS.get(format_name) if isinstance(format_name, str) else None
+    if adapter == "catalog":
+        return dict(adapter=adapter, configuration_valid=managed_catalog.provider_for(configuration) is not None,
+                    artifact=None, actions={}, acquisition_reason="Select items from the upstream catalog.")
     if adapter == "kolibri":
         try:
             kolibri_admin.native.source_base(configuration)
@@ -3167,6 +3171,24 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 self._send_json(503, {"error": "Metadata check unavailable"})
                 return
             self._send_json(200, dict(source_id=sid, **{key: value for key, value in result.items() if key != "candidate_etag"}))
+        elif self.path == "/api/item-catalog":
+            if not self.headers.get("Origin"):
+                self._send_json(403, {"error": "same-origin request required"})
+                return
+            data = self._read_body()
+            try:
+                catalog = SOURCE_CATALOG.get()
+                record = next((row for row in catalog["sources"] if row["source_id"] == data.get("source_id")), None)
+                if record is None:
+                    raise ValueError("Catalog source not found")
+                result = managed_catalog.request(record["configuration"], data)
+            except (OSError, sqlite3.Error):
+                self._send_json(503, {"error": "Catalog storage unavailable"})
+                return
+            except ValueError as exc:
+                self._send_json(409, {"error": str(exc)})
+                return
+            self._send_json(200, result)
         elif self.path == "/api/upstream-kiwix-catalog":
             if not self.headers.get("Origin"):
                 self._send_json(403, {"error": "same-origin request required"})
