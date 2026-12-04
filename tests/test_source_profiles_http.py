@@ -43,6 +43,18 @@ def app(tmp_path, monkeypatch):
     monkeypatch.setattr(admin_api.zim_jobs, "installed",
                         lambda current, config: artifact if current is job and
                         admin_api.zim_jobs.matches(job, config) else original_installed(current, config))
+    def fixture_reader_names(route):
+        names = set()
+        for record in store.get()["sources"]:
+            if record["configuration"].get("format") != "zim":
+                continue
+            current = admin_api.zim_jobs.status(record["source_id"])
+            if current and current.get("verified") and not current.get("active"):
+                installed = admin_api.zim_jobs.installed(current, current["configuration"])
+                if installed:
+                    names.add(installed["filename"].removesuffix(".zim"))
+        return frozenset(names)
+    monkeypatch.setattr(publication, "reader_names", fixture_reader_names)
     monkeypatch.setattr(admin_api.zim_catalog, "active_manifest_matches", lambda _, **kwargs: True)
     monkeypatch.setattr(admin_api.zim_catalog, "acknowledged_reader_books",
                         lambda _: {filename[:-4]: SID} if publication.load().get(SID) else {})
