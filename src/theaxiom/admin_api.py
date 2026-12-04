@@ -1744,6 +1744,10 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             return
         if self.path.split("?", 1)[0] in {"/", "/index.html", "/search"}:
             search_page = self.path.split("?", 1)[0] == "/search"
+            started = time.perf_counter()
+            timings = {}
+            self._public_timings = timings
+            self._public_catalog_snapshot = None
             sources, groups, results, selected = [], [], [], {}
             query, error, code = "", "", 200
             search_source, search_number, start_base = "", 1, 1
@@ -1780,7 +1784,9 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                         raise ValueError("Invalid search page")
                     search_number = int(raw_page)
                     start_base = int(raw_base)
+                stage = time.perf_counter()
                 sources, groups = self._public_library()
+                timings["library"] = time.perf_counter() - stage
                 if search_page:
                     sources = [source for source in sources if source.get("search_enabled", True)]
                 eligible = {source["source_id"] for source in sources}
@@ -1798,6 +1804,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             except RuntimeError:
                 error, code = "Search is busy. Try again.", 503
             if search_mode == "source":
+                self._public_timings = None
+                self._public_catalog_snapshot = None
                 if error:
                     self._send_json(code, {"error": error})
                 elif not results:
@@ -1806,7 +1814,11 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                     group = results[0]
                     self._send_json(200, dict(group, results=[asdict(result) for result in group["results"]]))
                 return
-            environment = Environment(loader=FileSystemLoader(ADMIN_TEMPLATE_DIR), autoescape=True)
+            stage = time.perf_counter()
+            environment = _admin_template_environment(ADMIN_TEMPLATE_DIR)
+            template = environment.get_template("search.html.j2" if search_page else "library.html.j2")
+            timings["template_load"] = time.perf_counter() - stage
+            stage = time.perf_counter()
             sections = []
             homepage_tiles = None
             if not search_page:
@@ -1820,7 +1832,9 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                         ordered.sort(key=lambda source: ranks.get(source["source_id"], len(ranks)))
                 elif not selected and not error:
                     try:
-                        homepage_tiles = library_layout.tiles(SOURCE_CATALOG.get(initialize=False), sources, groups)
+                        homepage_tiles = library_layout.tiles(
+                            self._public_catalog_snapshot if self._public_catalog_snapshot is not None
+                            else SOURCE_CATALOG.get(initialize=False), sources, groups)
                     except (catalog_store.CatalogError, OSError):
                         pass
                 sections = self._library_sections(
@@ -1828,7 +1842,9 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                     lambda source: None,
                     any(source.get("preserve_source_order") for source in sources),
                 )
-            body = environment.get_template("search.html.j2" if search_page else "library.html.j2").render(
+            timings["layout"] = time.perf_counter() - stage
+            stage = time.perf_counter()
+            body = template.render(
                 sources=sources, groups=results, filter_groups=groups, selected=selected,
                 query=query, error=error, sections=sections, homepage_tiles=homepage_tiles, search_source=search_source,
                 artwork_credits={} if search_page else {
@@ -1836,7 +1852,15 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                     for card in sources
                 },
                 progressive=search_mode == "progressive").encode("utf-8")
+            timings["render"] = time.perf_counter() - stage
+            timings["total"] = time.perf_counter() - started
+            self._public_timings = None
+            self._public_catalog_snapshot = None
+            if timings["total"] >= 1:
+                logging.getLogger(__name__).warning("public_request_timing route=%s %s",
+                    "/search" if search_page else "/", _timing_header(timings))
             self.send_response(code)
+            self.send_header("Server-Timing", _timing_header(timings))
             self.send_header("Content-Type", "text/html; charset=utf-8")
             if search_page:
                 self.send_header("Cache-Control", "no-store")
@@ -2303,11 +2327,26 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
 
     def _public_library(self):
         """Return only published sources and groups containing those sources."""
+        timings = getattr(self, "_public_timings", None)
+        stage = time.perf_counter()
+
+        def mark(name):
+            nonlocal stage
+            now = time.perf_counter()
+            if timings is not None:
+                timings[name] = now - stage
+            stage = now
+
         with publication.LOCK:
+            mark("publication_lock")
             try:
                 catalog = SOURCE_CATALOG.get()
-            except (catalog_store.CatalogError, OSError):
+                enabled = publication.load()
+            except (catalog_store.CatalogError, OSError, ValueError):
                 return [], []
+            if timings is not None:
+                self._public_catalog_snapshot = catalog
+            mark("catalog")
             sources = []
             for record in catalog["sources"]:
                 entries = managed_catalog.safe_entries(record)
@@ -2318,7 +2357,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                         entry_path=managed_catalog.ROUTE_PREFIX+record["source_id"],
                         symbol="M", category="Catalog", description=profile.get("description", ""),
                         icon_png=profile.get("icon_png", ""), language=profile.get("language") or "Unspecified language"))
-            for record, state in self._pdf_publications():
+            mark("managed_items")
+            for record, state in self._pdf_publications(catalog, enabled=enabled):
                 if state["published"]:
                     profile = record["profile"]
                     sources.append(dict(source_id=record["source_id"], entry_path=state["entry_path"],
@@ -2326,6 +2366,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                                         description=profile.get("description", ""), author=profile.get("author", ""),
                                         icon_png=profile.get("icon_png", ""),
                                         language=profile.get("language") or "Unspecified language"))
+            mark("documents")
             for record, state in self._zim_publications(catalog):
                 if state["published"]:
                     profile = record["profile"]
@@ -2335,8 +2376,9 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                                         description=profile.get("description", ""),
                                         icon_png=profile.get("icon_png", ""),
                                         language=profile.get("language") or "Unspecified language"))
+            mark("zim")
             for record in catalog["sources"]:
-                if record["configuration"].get("format") == "pmtiles":
+                if record["configuration"].get("format") == "pmtiles" and enabled.get(record["source_id"]):
                     state = pmtiles_source.status(record)
                     if state["published"]:
                         profile = record["profile"]
@@ -2344,8 +2386,9 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                                             symbol="M", category="Map", name=profile["title"],
                                             description=profile.get("description", ""), icon_png=profile.get("icon_png", ""),
                                             language=profile.get("language") or "Unspecified language", search_enabled=False))
+            mark("maps")
             for record in catalog["sources"]:
-                if record["configuration"].get("format") in structured_source.FORMATS:
+                if record["configuration"].get("format") in structured_source.FORMATS and enabled.get(record["source_id"]):
                     state = structured_source.status(record)
                     if state["published"]:
                         profile = record["profile"]
@@ -2353,6 +2396,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                                             symbol="D", category="Data", name=profile["title"],
                                             description=profile.get("description", ""), icon_png=profile.get("icon_png", ""),
                                             language=profile.get("language") or "Unspecified language"))
+            mark("structured")
             native_registry = kolibri_publication.configured_registry()
             education = kolibri_publication.catalog_acknowledged(catalog["sources"], native_registry)
             for record in catalog["sources"]:
@@ -2367,6 +2411,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                         symbol="K", category="Education", name=profile["title"],
                         description=profile.get("description", ""), icon_png=profile.get("icon_png", ""),
                         language=profile.get("language") or "Unspecified language"))
+            mark("education")
             search_disabled = {record["source_id"] for record in catalog["sources"]
                                if record["configuration"].get("search_enabled") == "no"}
             for source in sources:
@@ -2384,14 +2429,18 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 source["memberships"] = [group["name"] for group in groups if sid in group["source_ids"]]
                 source["homepage_rank"] = order.get(sid, len(order))
                 source["preserve_source_order"] = layout.get("preserve_source_order", False)
+            mark("groups")
             return sources, groups
 
-    def _pdf_publications(self):
-        try:
-            catalog = SOURCE_CATALOG.get()
-        except (catalog_store.CatalogError, OSError):
-            return
+    def _pdf_publications(self, catalog=None, *, enabled=None):
+        if catalog is None:
+            try:
+                catalog = SOURCE_CATALOG.get()
+            except (catalog_store.CatalogError, OSError):
+                return
         for record in catalog["sources"]:
+            if enabled is not None and not enabled.get(record["source_id"]):
+                continue
             if self._pdf_record(record):
                 artifact = select_lifecycle(record["source_id"], record["configuration"])["artifact"]
                 yield record, pdf_source.status(record, artifact)

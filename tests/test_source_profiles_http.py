@@ -2402,3 +2402,27 @@ def test_imported_source_artwork_real_catalog_and_rendered_pages(app, monkeypatc
     persisted = source(request("/api/sources"), sid)
     assert persisted["profile"]["icon_png"] == PIN["icon_png"]
     assert next(r for r in json.loads(store.path.read_bytes())["sources"] if r["source_id"] == sid)["profile"]["icon_png"] == PIN["icon_png"]
+
+
+def test_public_homepage_timing_template_reuse_and_unpublished_document_skip(app, monkeypatch):
+    request, _ = app
+    admin_api._admin_template_environment.cache_clear()
+    original = admin_api.pdf_source.status
+    checked = []
+    def track(record, artifact):
+        checked.append(record["source_id"])
+        return original(record, artifact)
+    monkeypatch.setattr(admin_api.pdf_source, "status", track)
+    try:
+        for path in ("/", "/index.html", "/?collection=maps", "/search"):
+            _, headers = request(path, raw=True)
+            measured = dict(re.findall(r"([a-z_]+);dur=([0-9]+\\.[0-9]+)", headers["Server-Timing"]))
+            assert {"publication_lock", "catalog", "managed_items", "documents", "zim",
+                    "maps", "structured", "education", "groups", "library", "template_load",
+                    "layout", "render", "total"} <= measured.keys()
+            assert all(float(value) >= 0 for value in measured.values())
+        assert not checked
+        info = admin_api._admin_template_environment.cache_info()
+        assert info.misses == 1 and info.hits >= 3
+    finally:
+        admin_api._admin_template_environment.cache_clear()
