@@ -2381,6 +2381,7 @@ def test_imported_source_artwork_real_catalog_and_rendered_pages(app, monkeypatc
     for group in saved["groups"]:
         group["source_ids"] = [sid if member == SID else member for member in group["source_ids"]]
     store.path.write_text(json.dumps(saved))
+    admin_api.publication.save(sid, True)
     # Stub only publication acknowledgement, not the catalog or artwork.
     original_status = admin_api.zim_catalog.status_for_catalog
     def statuses(records):
@@ -2413,6 +2414,13 @@ def test_public_homepage_timing_template_reuse_and_unpublished_document_skip(app
         checked.append(record["source_id"])
         return original(record, artifact)
     monkeypatch.setattr(admin_api.pdf_source, "status", track)
+    zim_checked = []
+    def zim_statuses(records):
+        def resolve(record):
+            zim_checked.append(record["source_id"])
+            return {"published": False}
+        return resolve
+    monkeypatch.setattr(admin_api.zim_catalog, "status_for_catalog", zim_statuses)
     try:
         for path in ("/", "/index.html", "/?collection=maps", "/search"):
             _, headers = request(path, raw=True)
@@ -2422,6 +2430,7 @@ def test_public_homepage_timing_template_reuse_and_unpublished_document_skip(app
                     "layout", "render", "total"} <= measured.keys()
             assert all(float(value) >= 0 for value in measured.values())
         assert not checked
+        assert not zim_checked
         info = admin_api._admin_template_environment.cache_info()
         assert info.misses == 1 and info.hits >= 3
     finally:
