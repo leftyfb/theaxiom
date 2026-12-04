@@ -9,37 +9,30 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
-      - name: Extract live catalog request contract
+      - name: Verify embedded JSON pagination and asset download metadata
         run: |
           python - <<'PY'
-          import urllib.request,re
-          from html.parser import HTMLParser
+          import urllib.request,json,re
+          from urllib.parse import urlencode
           base='https://npgallery.nps.gov'
-          class Scripts(HTMLParser):
-              def __init__(self):
-                  super().__init__(); self.active=False; self.buf=[]; self.scripts=[]
-              def handle_starttag(self,t,a):
-                  if t=='script':
-                      self.active=True; self.buf=[]
-              def handle_data(self,s):
-                  if self.active:self.buf.append(s)
-              def handle_endtag(self,t):
-                  if t=='script' and self.active:
-                      self.scripts.append(''.join(self.buf));self.active=False
-          for path in ['/HFC/SearchResults?collection=HFC+Cartography&view=list&PageSize=2','/Services/Search/ArchiveSearch/Example1','/Services/Asset/Get/Example2','/Services/Search/Execute/Example2']:
+          def read(path):
+              with urllib.request.urlopen(base+path,timeout=15) as r:
+                  data=r.read(3_000_001)
+                  if len(data)>3_000_000:raise ValueError('size')
+                  return data.decode('utf-8','replace')
+          for page in (1,2):
               try:
-                  with urllib.request.urlopen(base+path,timeout=12) as r:
-                      raw=r.read(2_000_001).decode('utf-8','replace')
-                  p=Scripts();p.feed(raw)
-                  print('PAGE',path)
-                  for code in p.scripts:
-                      if not re.search(r'asset|search',code,re.I):continue
-                      if len(code)<18000:
-                          print(code[:18000])
-                      else:
-                          for m in list(re.finditer(r'(?i)(?:/api/|SearchResults|var\s+assets|var\s+results|TotalCount|AssetID|AssetGuid|PageNumber|PageSize|downloadUrl|OriginalFileName|SearchCriteria)',code))[:40]:
-                              print('SNIP',code[max(0,m.start()-170):m.start()+350].replace('\n',' '))
-                  for match in re.finditer(r'(?i)Your search.{0,300}',raw):
-                      print('COUNT',match.group())
+                  raw=read('/HFC/SearchResults?'+urlencode(dict(collection='HFC Cartography',view='list',PageSize=2,Page=page)))
+                  m=re.search(r'\bvar\s+search\s*=\s*',raw)
+                  data,_=json.JSONDecoder().raw_decode(raw[m.end():].lstrip())
+                  print('PAGE',page,'META',json.dumps({k:v for k,v in data.items() if k!='Results'})[:6000])
+                  for row in data['Results']:
+                      print('ROW',json.dumps(row,ensure_ascii=True)[:10000])
+                  if page==1:
+                      aid=data['Results'][0]['Asset']['AssetID']
+                      detail=read('/HFC/AssetDetail/'+aid)
+                      for line in detail.splitlines():
+                          if re.search(r'(?i)download|GetAsset/|\.pdf|\.jpg|copyright|FileSize|var asset',line) and len(line)<5000:
+                              print('DETAIL',line.strip()[:1200])
               except Exception as e:print(type(e).__name__,str(e))
           PY
