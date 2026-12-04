@@ -2030,7 +2030,7 @@
               ...(item.upstream_missing?['No longer listed upstream']:[]),
               ...(item.metadata_changed?['Upstream metadata changed']:[]),
               ...(item.content_changed?['PDF content changed']:[]),
-              ...(item.content_checked_at?['Content checked '+new Date(item.content_checked_at*1000).toLocaleString():[])].join(' · ');
+              ...(item.content_checked_at?['Content checked '+new Date(item.content_checked_at*1000).toLocaleString()]:[])].join(' · ');
             row.append(details);
             const status = document.createElement('div');status.className='item-row-status';
             status.textContent = active?(item.job.state==='running'?(item.job.operation==='catalog-check'?'Checking content…':'Downloading…'):'Queued'):
