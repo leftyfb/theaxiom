@@ -150,3 +150,19 @@ def test_hfc_policy_does_not_override_explicit_restrictions(constraint, grant):
     assert not items[0]["rights_confirmed"]
     with pytest.raises(ValueError, match="rights"):
         nps_catalog.document_candidate(items[0])
+
+
+def test_older_hfc_unknown_grant_with_explicit_public_domain_notice():
+    row = asset(1)
+    fields = row["Asset"]
+    fields.update(AssetType="HFC Carto File", Publisher="U.S. National Park Service",
+                  Copyright="The National Park Service maps are government produced and are in the public domain. Anyone may: Distribute copies or digitally transfer the work to the public.")
+    fields["ConstraintsInformation"] = {"Constraint": "Public domain", "GrantingRights": "Unknown"}
+    _, _, items = nps_catalog.parse_page(response(1, 2, 1, [row]), 1, 2)
+    assert items[0]["rights_confirmed"]
+    assert nps_catalog.HFC_POLICY in nps_catalog.document_candidate(items[0])["license"]
+    fields["ConstraintsInformation"]["GrantingRights"] = "Restricted"
+    assert not nps_catalog.parse_page(response(1, 2, 1, [row]), 1, 2)[2][0]["rights_confirmed"]
+    fields["ConstraintsInformation"]["GrantingRights"] = "Unknown"
+    fields["Publisher"] = "Other publisher"
+    assert not nps_catalog.parse_page(response(1, 2, 1, [row]), 1, 2)[2][0]["rights_confirmed"]

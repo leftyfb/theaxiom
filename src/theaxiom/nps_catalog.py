@@ -43,9 +43,15 @@ def _rights(asset):
     """
     constraints = asset.get("ConstraintsInformation") or {}
     grant = constraints.get("GrantingRights")
-    confirmed = (constraints.get("Constraint") == "Public domain"
-                 and grant in (None, "", "Full"))
     rights = _clean(asset.get("Copyright"))
+    # Older HFC records explicitly grant redistribution in their copyright
+    # statement while the separate structured GrantingRights field is Unknown.
+    explicit_carto_notice = (asset.get("AssetType") == "HFC Carto File"
+                             and asset.get("Publisher") == "U.S. National Park Service"
+                             and "the national park service maps are government produced and are in the public domain" in rights.casefold()
+                             and "distribute copies or digitally transfer the work to the public" in rights.casefold())
+    confirmed = (constraints.get("Constraint") == "Public domain"
+                 and (grant in (None, "", "Full") or (grant == "Unknown" and explicit_carto_notice)))
     if confirmed:
         rights = (PUBLIC_DOMAIN_NOTICE + (" " + rights if rights else ""))[:item_catalog.MAX_FIELD]
     return rights, confirmed
