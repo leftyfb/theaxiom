@@ -26,7 +26,24 @@ jobs:
                   print('FETCH PAGE',page,flush=True)
                   return original(page,count,deadline)
               nps_catalog._fetch=fetch
+              import re,json
+              counts=collections.Counter()
+              examples={}
+              def inspect(page,count,deadline):
+                  raw=original(page,count,deadline)
+                  match=re.search(r'\bvar\s+search\s*=\s*',raw.decode())
+                  data,_=json.JSONDecoder().raw_decode(raw.decode()[match.end():])
+                  for row in data['Results']:
+                      a=row['Asset']; c=a.get('ConstraintsInformation') or {}
+                      key=(c.get('Constraint'),c.get('GrantingRights'),bool(a.get('Copyright')),a.get('AssetType'),a.get('Publisher'))
+                      counts[key]+=1
+                      examples.setdefault(key,(a['AssetID'],a['Title'],str(a.get('Copyright',''))[:500]))
+                  print('PAGE',page,'RIGHTS COUNTS',counts,flush=True)
+                  return raw
+              nps_catalog._fetch=inspect
               rev=nps_catalog.refresh()
+              for key,n in counts.items():
+                  print('RIGHTS GROUP',n,key,examples[key],flush=True)
               result=item_catalog.browse(nps_catalog.PROVIDER)
               _,_,current=item_catalog.selection(nps_catalog.PROVIDER)
               print('REFRESH',rev,'COUNT',result['catalog_count'],'FORMATS',collections.Counter(i['format'] for i in current.values()),'RIGHTS',collections.Counter(i['rights_confirmed'] for i in current.values()),flush=True)
