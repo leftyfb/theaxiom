@@ -98,3 +98,29 @@ def test_metadata_rights_and_rejection():
         nps_catalog.parse_page(response(1, 2, 3, []), 1, 2)
     with pytest.raises(ValueError):
         nps_catalog.parse_page(b"<script>var search = evil();</script>", 1, 2)
+
+
+def test_transient_page_timeout_retries_without_partial_cache(isolated, monkeypatch):
+    monkeypatch.setattr(nps_catalog, "PAGE_SIZE", 2)
+    monkeypatch.setattr(nps_catalog.time, "sleep", lambda _: None)
+    calls = []
+    def fetch(page, count, deadline):
+        calls.append(page)
+        if page == 2 and calls.count(2) == 1:
+            raise TimeoutError("upstream slow")
+        return response(page, count)
+    monkeypatch.setattr(nps_catalog, "_fetch", fetch)
+    nps_catalog.refresh()
+    assert calls == [1, 2, 2]
+    before = item_catalog.browse(nps_catalog.PROVIDER)
+    calls.clear()
+    def fail(page, count, deadline):
+        calls.append(page)
+        if page == 2:
+            raise TimeoutError("upstream unavailable")
+        return response(page, count)
+    monkeypatch.setattr(nps_catalog, "_fetch", fail)
+    with pytest.raises(TimeoutError):
+        nps_catalog.refresh()
+    assert calls == [1, 2, 2, 2]
+    assert item_catalog.browse(nps_catalog.PROVIDER) == before

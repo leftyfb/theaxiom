@@ -3,6 +3,7 @@
 The publisher embeds a JSON search snapshot in its public results page.
 Decode data only; never execute page scripts or follow asset-supplied URLs.
 """
+import http.client
 import json
 import re
 import time
@@ -17,7 +18,9 @@ HOST = "npgallery.nps.gov"
 COLLECTION = "HFC Cartography"
 PAGE_SIZE = 60
 MAX_PAGE_BYTES = 2 * 1024 * 1024
-MAX_SECONDS = 180
+MAX_SECONDS = 300
+PAGE_ATTEMPTS = 3
+PAGE_TIMEOUT = 30
 
 
 def _clean(value):
@@ -91,12 +94,16 @@ def _fetch(page, count, deadline):
                                                    PageSize=count, Page=page))
     addresses = pdf_transport._public_addresses(HOST)
     pdf_transport._remaining(deadline)
-    conn = pdf_transport._PinnedHTTPS(HOST, addresses[0], min(deadline, time.monotonic() + 15))
+    conn = pdf_transport._PinnedHTTPS(HOST, addresses[0], min(deadline, time.monotonic() + PAGE_TIMEOUT))
     try:
+        conn.connect()
+        conn.sock.settimeout(min(PAGE_TIMEOUT, pdf_transport._remaining(deadline)))
         conn.request("GET", path, headers={"Accept": "text/html", "Accept-Encoding": "identity",
                      "Connection": "close", "User-Agent": "The Axiom catalog browser"})
         response = conn.getresponse()
         try:
+            if response.status in {429, 500, 502, 503, 504}:
+                raise TimeoutError("NPS catalog temporarily unavailable")
             if (response.status != 200
                     or (response.getheader("Content-Encoding") or "identity").lower() != "identity"):
                 raise ValueError("NPS catalog request failed")
@@ -130,13 +137,25 @@ def _fetch(page, count, deadline):
         conn.close()
 
 
+def _read_page(page, count, deadline):
+    for attempt in range(PAGE_ATTEMPTS):
+        pdf_transport._remaining(deadline)
+        try:
+            return parse_page(_fetch(page, count, deadline), page, count)
+        except (TimeoutError, ConnectionError, http.client.IncompleteRead, http.client.RemoteDisconnected):
+            if attempt + 1 == PAGE_ATTEMPTS:
+                raise
+            delay = min(2 ** attempt, pdf_transport._remaining(deadline))
+            time.sleep(delay)
+
+
 def refresh():
     """Fetch a complete inventory or leave the last good snapshot untouched."""
     deadline = time.monotonic() + MAX_SECONDS
-    total, pages, items = parse_page(_fetch(1, PAGE_SIZE, deadline), 1, PAGE_SIZE)
+    total, pages, items = _read_page(1, PAGE_SIZE, deadline)
     for page in range(2, pages + 1):
         pdf_transport._remaining(deadline)
-        found, page_count, rows = parse_page(_fetch(page, PAGE_SIZE, deadline), page, PAGE_SIZE)
+        found, page_count, rows = _read_page(page, PAGE_SIZE, deadline)
         if (found, page_count) != (total, pages):
             raise ValueError("NPS catalog changed during refresh; retry")
         items.extend(rows)
