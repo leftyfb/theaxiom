@@ -470,20 +470,51 @@ def public_entries(parent):
     provider = provider_for(parent["configuration"])
     if not provider:
         return []
+    enabled = publication.load()
+    if not any(sid.startswith("catalog-item-") and value for sid, value in enabled.items()):
+        return []
     _, selected, _, retained = item_catalog.selection_state(provider)
     reviewed = retained | selected
     if not reviewed:
         return []
-    enabled, installed = publication.load(), records(provider)
-    result = []
+    installed = records(provider)
+    candidates = {}
     for item_id, item in reviewed.items():
         sid = child_id(provider, item_id)
         if not enabled.get(sid) or not item["rights_confirmed"]:
             continue
         record = installed.get(sid)
         artifact = pin(record)
-        if _ready(artifact):
-            result.append(dict(item=item, record=record, artifact=artifact, path=reader_path(sid, record["configuration"]["format"])))
+        if artifact:
+            kind = record["configuration"]["format"]
+            candidates.setdefault(kind, []).append(dict(
+                item=item, record=record, artifact=artifact, path=reader_path(sid, kind)))
+    result = []
+    for kind, entries in candidates.items():
+        # One checked directory and mount snapshot per format, rather than
+        # repeating mount discovery and directory traversal for every item.
+        # Each file is still opened independently, without following symlinks,
+        # and checked for ownership, links, mode, mount and exact pinned size.
+        verified = []
+        try:
+            with pdf_source._directory("library", format_name=kind) as (directory, mount, _):
+                for entry in entries:
+                    artifact = entry["artifact"]
+                    try:
+                        with pdf_source._file(directory, mount, artifact["filename"], artifact["bytes"]):
+                            verified.append(entry)
+                    except (OSError, ValueError):
+                        continue
+                # Revalidate the named directory after the pass. Do not return
+                # entries from an unmounted or replaced directory.
+                with pdf_source._directory("library", format_name=kind) as (current, current_mount, _):
+                    before, after = os.fstat(directory), os.fstat(current)
+                    if (mount != current_mount or
+                            (before.st_dev, before.st_ino) != (after.st_dev, after.st_ino)):
+                        continue
+            result.extend(verified)
+        except (OSError, ValueError):
+            continue
     return sorted(result, key=lambda r: (r["item"]["title"].casefold(), r["item"]["id"]))
 
 

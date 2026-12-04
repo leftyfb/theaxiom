@@ -330,3 +330,42 @@ def test_non_pdf_catalog_lifecycle(app, disk, monkeypatch):  # noqa: F811
     preview = action("delete", revision=revision, item_id=items[0]["id"])
     assert action("delete", revision=revision, item_id=items[0]["id"], confirmation=preview["confirmation"])["deleted"] == 1
     assert request(paths["zip"]+"/original", raw=True)[0] == archive(data=b"updated Illustrator source")
+
+
+def test_public_catalog_batch_checks_files_without_reopening_directory_per_item(app, disk, monkeypatch):
+    from contextlib import contextmanager
+    from pathlib import Path
+    provider = nps_catalog.PROVIDER
+    _, _, rows = nps_catalog.parse_page(response(1, 5), 1, 5)
+    items = [i for i in rows if i["format"] == "pdf" and i["rights_confirmed"]][:3]
+    assert len(items) >= 2
+    revision = item_catalog.replace(provider, rows)
+    item_catalog.select(provider, revision, [i["id"] for i in items], True)
+    records = {}
+    for item in items:
+        sid = managed_catalog.child_id(provider, item["id"])
+        artifact = pdf_source.install_stream(sid, BytesIO(document()), max_bytes=128 * 1024 * 1024)
+        config = dict(nps_catalog.document_candidate(item), sha256=artifact["sha256"],
+                      expected_size_bytes=str(artifact["bytes"]))
+        records[sid] = dict(source_id=sid, configuration=config)
+        publication.save(sid, True)
+    monkeypatch.setattr(managed_catalog, "records", lambda p: records)
+    real_directory = pdf_source._directory
+    opened = []
+    @contextmanager
+    def track(*args, **kwargs):
+        opened.append(kwargs.get("format_name", "pdf"))
+        with real_directory(*args, **kwargs) as result:
+            yield result
+    monkeypatch.setattr(pdf_source, "_directory", track)
+    parent = {"configuration": {"format": "catalog", "catalog_provider": provider}}
+    assert len(managed_catalog.public_entries(parent)) == len(items)
+    assert opened == ["pdf", "pdf"]
+    sid = managed_catalog.child_id(provider, items[0]["id"])
+    artifact = managed_catalog.pin(records[sid])
+    with real_directory("library") as (directory, _, __):
+        import os
+        os.unlink(artifact["filename"], dir_fd=directory)
+    assert len(managed_catalog.public_entries(parent)) == len(items) - 1
+    publication.save(managed_catalog.child_id(provider, items[1]["id"]), False)
+    assert len(managed_catalog.public_entries(parent)) == len(items) - 2
