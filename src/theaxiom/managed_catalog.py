@@ -263,3 +263,24 @@ def decorate(provider, result):
                        and item["format"] == "pdf" and item["rights_confirmed"]),
                     read_path=pdf_source.ROUTE_PREFIX+sid)
     return result
+
+
+ROUTE_PREFIX = "/api/library/catalog/"
+ROUTE = __import__("re").compile(ROUTE_PREFIX + r"([a-z0-9-]{1,63})$")
+
+
+def safe_entries(parent):
+    try:
+        return public_entries(parent)
+    except (OSError, ValueError):
+        return []
+
+
+def search_items(route, query):
+    from .search import Result
+    terms = query.casefold().split()
+    return [Result(title=e["item"]["title"], href=e["path"] + "#page=1",
+                   snippet=e["item"]["description"][:300])
+            for e in route["entries"] if all(t in " ".join(
+                [e["item"]["title"], e["item"]["description"], *e["item"]["places"],
+                 *e["item"]["keywords"]]).casefold() for t in terms)]

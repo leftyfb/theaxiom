@@ -1443,6 +1443,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             "/api/tools/morse", "/api/tools/morse.js", "/api/notices"}
         if not post and (self.path in public_paths or self.path == "/admin/login"
                          or self.path.split("?", 1)[0] in {"/", "/index.html", "/search"}
+                         or managed_catalog.ROUTE.fullmatch(self.path.split("?", 1)[0])
                          or pdf_source.ROUTE.fullmatch(self.path) or epub_source.ROUTE.fullmatch(self.path)
                          or pmtiles_source.ROUTE.fullmatch(self.path) or _map_asset_path(self.path)
                          or structured_source.ROUTE.fullmatch(self.path.split("?", 1)[0])
@@ -1712,6 +1713,10 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         epub_route = epub_source.ROUTE.fullmatch(self.path)
         if epub_route:
             self._serve_epub(*epub_route.groups())
+            return
+        catalog_route = managed_catalog.ROUTE.fullmatch(self.path.split("?", 1)[0])
+        if catalog_route:
+            self._serve_item_catalog(catalog_route.group(1))
             return
         pdf_route = pdf_source.ROUTE.fullmatch(self.path)
         if pdf_route:
@@ -2224,7 +2229,18 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                         database=registry.database, channel_id=education[sid]["channel_id"],
                         identity=education[sid]), library_search.KOLIBRI_ADAPTER)
 
+        parents = {r["source_id"]: r for r in SOURCE_CATALOG.get()["sources"]}
+        for source in sources:
+            sid = source["source_id"]
+            if source["category"] == "Catalog" and sid in parents:
+                targets[sid] = (dict(name=source["name"], path=source["entry_path"],
+                    kind="catalog", entries=managed_catalog.safe_entries(parents[sid])),
+                    library_search.Adapter("Published catalog metadata", managed_catalog.search_items))
+
         def allowed(sid, route):
+            if route.get("kind") == "catalog":
+                parent = next((r for r in SOURCE_CATALOG.get()["sources"] if r["source_id"] == sid), None)
+                return bool(parent and managed_catalog.safe_entries(parent) == route["entries"])
             if route.get("kind") == "kolibri":
                 return current_kolibri().get(sid) == route["identity"]
             if route.get("kind") == "structured":
@@ -2274,6 +2290,13 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             except (catalog_store.CatalogError, OSError):
                 return [], []
             sources = []
+            for record in catalog["sources"]:
+                if managed_catalog.safe_entries(record):
+                    profile = record["profile"]
+                    sources.append(dict(source_id=record["source_id"], name=profile["title"],
+                        entry_path=managed_catalog.ROUTE_PREFIX+record["source_id"],
+                        symbol="M", category="Catalog", description=profile.get("description", ""),
+                        icon_png=profile.get("icon_png", ""), language=profile.get("language") or "Unspecified language"))
             for record, state in self._pdf_publications():
                 if state["published"]:
                     profile = record["profile"]
@@ -2530,6 +2553,33 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _serve_item_catalog(self, sid):
+        with publication.LOCK:
+            parent = next((r for r in SOURCE_CATALOG.get()["sources"] if r["source_id"] == sid), None)
+            entries = managed_catalog.safe_entries(parent) if parent else []
+            if not entries:
+                self._send_json(403, {"error": "catalog unavailable"})
+                return
+            try:
+                params = parse_qs(urlsplit(self.path).query, max_num_fields=2)
+                query = library_search.validate_query(params.get("q", [""])[0])
+                if set(params) - {"q"}:
+                    raise ValueError("Invalid catalog query")
+            except ValueError:
+                self._send_json(400, {"error": "invalid catalog query"})
+                return
+            matches = [e for e in entries if not query or all(t in " ".join(
+                [e["item"]["title"], e["item"]["description"], *e["item"]["places"],
+                 *e["item"]["keywords"]]).casefold() for t in query.casefold().split())]
+            body = Environment(loader=FileSystemLoader(ADMIN_TEMPLATE_DIR), autoescape=True).get_template(
+                "catalog-reader.html.j2").render(parent=parent, entries=matches, query=query).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+        self.end_headers()
+        self.wfile.write(body)
+
     def _serve_pdf(self, sid, document):
         with ExitStack() as files:
             try:
@@ -2538,9 +2588,13 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                         raise ValueError
                     record = next((item for item in SOURCE_CATALOG.get()["sources"]
                                    if item["source_id"] == sid and self._pdf_record(item)), None)
+                    child = record is None
+                    if child:
+                        record = managed_catalog.public_record(SOURCE_CATALOG.get(), sid)
                     if record is None:
                         raise ValueError
-                    artifact = pdf_source.pin(sid, record["configuration"])
+                    artifact = pdf_source.pin(sid, record["configuration"],
+                        max_bytes=managed_catalog.LIMIT if child else pdf_source.MAX_BYTES)
                     stream = files.enter_context(pdf_source.installed(artifact, verify=True))
             except (OSError, ValueError):
                 self._send_json(403, {"error": "document unavailable"})

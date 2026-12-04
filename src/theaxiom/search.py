@@ -66,6 +66,10 @@ def valid_link(href: str, route: dict) -> bool:
             digest = route["snapshot"]["artifact"]["sha256"]
             return (not parsed.scheme and not parsed.netloc and not parsed.query and not parsed.fragment
                     and re.fullmatch(re.escape(prefix) + "/record/" + digest + r"/[1-9][0-9]{0,5}", parsed.path) is not None)
+        if route.get("kind") == "catalog":
+            return (not parsed.scheme and not parsed.netloc and not parsed.query
+                    and parsed.fragment == "page=1"
+                    and parsed.path in {e["path"] for e in route["entries"]})
         if route.get("kind") == "pdf":
             return (not parsed.scheme and not parsed.netloc and not parsed.query and parsed.path == prefix
                     and parsed.fragment.startswith("page=") and parsed.fragment[5:].isascii()
