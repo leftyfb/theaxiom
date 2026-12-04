@@ -396,3 +396,20 @@ def test_resume_416_is_distinct_and_never_yields_bytes(monkeypatch):
         with pdf_transport.open_pdf("https://publisher.org/guide.pdf", format_name="zim",
                                     offset=3, validator='"v1"', limit=100, total_seconds=30):
             pytest.fail("Rejected range must not yield bytes")
+
+
+def test_catalog_progress_reports_actual_bytes_and_unknown_total():
+    events = []
+    stream = BytesIO(b"abcdef")
+    body = pdf_transport.ProgressBody(stream, lambda *args: events.append(args))
+    assert body.read(3) == b"abc"
+    assert body.read(3) == b"def"
+    assert body.read(3) == b""
+    assert events == [("downloading", 0, None), ("downloading", 3, None),
+                      ("downloading", 6, None), ("verifying", 6, None)]
+    stream = BytesIO(b"abc")
+    stream.total_size = 3
+    events.clear()
+    body = pdf_transport.ProgressBody(stream, lambda *args: events.append(args))
+    assert body.read(3) == b"abc"
+    assert events[-1] == ("downloading", 3, 3)

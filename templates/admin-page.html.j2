@@ -142,6 +142,7 @@
     .source-card progress { width: 100%; accent-color: var(--green); height: .9rem; }
     .item-catalog { min-width:0; margin:0; font-size:.9rem; }
     .item-catalog [hidden] { display:none !important; }
+    .item-row-progress { grid-column:2; width:100%; height:.45rem; }
     .item-catalog .button { box-sizing:border-box; min-height:36px; padding:.35rem .6rem; font-size:.85rem; line-height:1.3; white-space:normal; }
     .item-catalog-toolbar { display:flex; gap:.45rem; flex-wrap:wrap; }
     .item-catalog-controls,.item-selection { margin-top:.65rem; padding:.7rem; border:1px solid var(--line); border-radius:.55rem; min-width:0; }
@@ -1977,6 +1978,14 @@
         let page = 1, revision = 0, busy = false, poll = null, deferred = null;
         let downloadSummary = null;
         const operationMessage = message => {el('operation').textContent=message;el('operation').hidden=!message;};
+        const bytesLabel = bytes => bytes < 1048576 ? (bytes/1024).toFixed(0)+' KiB' : (bytes/1048576).toFixed(1)+' MiB';
+        const transferLabel = transfer => {
+          if (!transfer || transfer.phase==='connecting') return 'Connecting to publisher…';
+          if (transfer.phase==='retrying') return 'Retry '+transfer.retry+' of 3 · waiting '+transfer.delay+'s';
+          if (transfer.phase==='verifying') return 'Verifying · '+bytesLabel(transfer.received);
+          if (transfer.phase==='installing') return 'Installing · '+bytesLabel(transfer.received);
+          return 'Downloading · '+bytesLabel(transfer.received)+(transfer.total?' / '+bytesLabel(transfer.total)+' ('+Math.min(100,Math.floor(100*transfer.received/transfer.total))+'%)':' received · total size unknown');
+        };
         const renderDownload = summary => {
           downloadSummary=summary;
           if (!summary) return;
@@ -1991,11 +2000,12 @@
             ...(summary.cancelled ? [summary.cancelled+' cancelled'] : []),
             ...(summary.interrupted ? [summary.interrupted+' interrupted'] : []),
             summary.published+' published', ...(summary.updatable?[summary.updatable+' updates available']:[])].filter(Boolean).join(' · ');
+          if(summary.active_transfer) el('download-label').textContent += ' — '+summary.active_transfer.title+': '+transferLabel(summary.active_transfer);
           const bar=el('download-progress');bar.hidden=!total;bar.max=Math.max(1,total);bar.value=finished;
-          el('publish').disabled=busy || !summary.publishable;
-          el('download').disabled=busy || !summary.downloadable;
-          el('check').disabled=busy || !summary.checkable;
-          el('update').disabled=busy || !summary.updatable;
+          el('publish').disabled=!summary.publishable;
+          el('download').disabled=!summary.downloadable;
+          el('check').disabled=!summary.checkable;
+          el('update').disabled=!summary.updatable;
         };
         let filters = {query:'', format:'', selected_only:false};
         const send = async data => {
@@ -2014,13 +2024,41 @@
             result.selected_count+' selected'+(result.checked_at ? ' · Refreshed '+new Date(result.checked_at*1000).toLocaleString() : '')+
             (result.stale ? ' · Cache stale' : '')+(result.refresh==='running' ? ' · Refreshing…' :
             result.refresh==='failed' ? ' · Refresh failed; previous cache retained' : '');
-          const list = el('results'); list.replaceChildren();
+          const list = el('results');
+          const existing = new Map([...list.querySelectorAll(':scope > [data-item-id]')].map(row=>[row.dataset.itemId,row]));
+          for(const child of [...list.children]) if(!child.dataset.itemId) child.remove();
+          const wanted = new Set(result.items.map(item=>item.id));
+          for(const [id,row] of existing) if(!wanted.has(id)) row.remove();
+          let index=0;
           if(!result.items.length) {const empty=document.createElement('p');empty.className='item-caption';empty.textContent=result.catalog_count?'No matching items.':'Refresh catalog to load available items.';list.append(empty);}
           for (const item of result.items) {
+            const active = item.job && ['queued','running'].includes(item.job.state);
+            const transfer = item.job?.transfer;
+            const statusText = active?(item.job.state==='running'?(item.job.operation==='catalog-check'?'Checking content…':transferLabel(transfer)):'Queued'):
+              item.update_available?'Update available'+(item.published?' · Published':' · Downloaded'):
+              item.published?'Published':item.installed?'Downloaded':item.job && ['failed','cancelled','interrupted'].includes(item.job.state)?'Download '+item.job.state+(item.job.detail?' · '+item.job.detail:''):
+              item.format!=='pdf'?'Not yet supported for download':'Not downloaded';
+            const finalStatus = statusText+(item.installed && item.job && ['failed','cancelled','interrupted'].includes(item.job.state)
+              ? ' · Last transfer '+item.job.state+(item.job.detail?' · '+item.job.detail:'') : '')+
+              (!active && item.installed_bytes?' · '+bytesLabel(item.installed_bytes):'');
+            const signature=JSON.stringify({...item,job:item.job?{...item.job,transfer:undefined}:null});
+            const updateProgress=row=>{
+              row.querySelector('.item-row-status').textContent=finalStatus;
+              const bar=row.querySelector('.item-row-progress');
+              bar.hidden=!(active && item.job.state==='running');
+              if(transfer?.total && transfer.phase==='downloading') {bar.max=transfer.total;bar.value=transfer.received;}
+              else bar.removeAttribute('value');
+            };
+            const previous=existing.get(item.id);
+            if(previous?.dataset.signature===signature) {
+              updateProgress(previous);
+              if(list.children[index]!==previous) list.insertBefore(previous,list.children[index]||null);
+              index++; continue;
+            }
             const row = document.createElement('div'); row.className = 'item-row';
+            row.dataset.itemId=item.id;row.dataset.signature=signature;
             const label = document.createElement('label');
             const check = document.createElement('input'); check.type='checkbox'; check.checked=item.selected;
-            const active = item.job && ['queued','running'].includes(item.job.state);
             check.disabled = Boolean(active || item.published || (item.upstream_missing && !item.selected && !item.installed));
             check.id='catalog-check-'+sid+'-'+item.id;
             label.htmlFor=check.id;label.className='item-title';label.textContent=item.title;row.append(check,label);
@@ -2033,15 +2071,8 @@
               ...(item.content_checked_at?['Content checked '+new Date(item.content_checked_at*1000).toLocaleString()]:[])].join(' · ');
             row.append(details);
             const status = document.createElement('div');status.className='item-row-status';
-            status.textContent = active?(item.job.state==='running'?(item.job.operation==='catalog-check'?'Checking content…':'Downloading…'):'Queued'):
-              item.update_available?'Update available'+(item.published?' · Published':' · Downloaded'):
-              item.published?'Published':item.installed?'Downloaded':item.job && ['failed','cancelled','interrupted'].includes(item.job.state)?'Download '+item.job.state+(item.job.detail?' · '+item.job.detail:''):
-              item.format!=='pdf'?'Not yet supported for download':'Not downloaded';
-            if(item.installed && item.job && ['failed','cancelled','interrupted'].includes(item.job.state))
-              status.textContent += ' · Last transfer '+item.job.state+(item.job.detail?' · '+item.job.detail:'');
-            if(item.installed_bytes) status.textContent += ' · '+(item.installed_bytes/1048576).toFixed(1)+' MiB';
-            else if(item.format==='pdf') status.textContent += ' · Download size unknown';
-            row.append(status);
+            const bar=document.createElement('progress');bar.className='item-row-progress';bar.setAttribute('aria-label','Current item transfer progress');
+            row.append(status,bar);updateProgress(row);
             const actions=document.createElement('div');actions.className='item-row-actions';row.append(actions);
             const button = (title, fn) => {
               const b=document.createElement('button'); b.type='button'; b.className='button';
@@ -2055,7 +2086,7 @@
               if(window.confirm('Download and verify the updated map? The old version is removed after successful replacement; publication is preserved.'))
                 perform({action:'update',revision,ids:[item.id]});
             });
-            if (item.downloadable && !active) button('Download',()=>perform({action:'download',revision,ids:[item.id]}));
+            if (item.downloadable && !active) button(item.job && ['failed','cancelled','interrupted'].includes(item.job.state)?'Retry download':'Download',()=>perform({action:'download',revision,ids:[item.id]}));
             if (item.published) {
               const link=document.createElement('a'); link.href=item.read_path; link.textContent='Open map'; actions.append(link);
               button('Unpublish',()=>perform({action:'publish',revision,item_id:item.id,enabled:false}));
@@ -2076,7 +2107,9 @@
                 perform();
               } catch(e){el('feedback').textContent=e.message;}
             });
-            list.append(row);
+            if(previous) previous.replaceWith(row);
+            if(list.children[index]!==row) list.insertBefore(row,list.children[index]||null);
+            index++;
             check.addEventListener('change', () => perform({action:'select',revision,ids:[item.id],enabled:check.checked,
               filters:{...filters,page,count:25}}));
           }
@@ -2096,8 +2129,8 @@
             operationMessage(message || ({download:'Queuing selected downloads…',update:'Queuing map updates…','check-content':'Queuing content checks…','publish-selected':'Verifying and publishing selected files…',publish:'Updating publication…',refresh:'Starting catalog refresh…',select:'Saving selection…','accept-metadata':'Saving updated metadata…','select-matching':'Saving selection…',delete:'Deleting files…'})[action?.action] || 'Working…');
             el('loading').hidden=false;
           }
-          el('results').setAttribute('aria-busy','true');
-          for (const control of root.querySelectorAll(interactive?'button:not([data-items-open]),input,select':'[data-items-results] button,[data-items-results] input')) {
+          if(interactive) el('results').setAttribute('aria-busy','true');
+          for (const control of interactive?root.querySelectorAll('button:not([data-items-open]),input,select'):[]) {
             control.dataset.itemsPreviouslyDisabled=String(control.disabled);
             control.disabled=true;
           }

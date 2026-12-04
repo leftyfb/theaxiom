@@ -17,6 +17,9 @@ from .acquisition_queue import Cancelled
 
 TIMEOUT = 10
 TOTAL_SECONDS = 25
+# Managed catalogs may contain publisher-generated, larger documents.
+CATALOG_TOTAL_SECONDS = 180
+CATALOG_IDLE_SECONDS = 30
 MAX_REDIRECTS = 3
 RETRY_DELAYS = (1, 2, 4)
 MAX_RETRY_AFTER = 30
@@ -144,8 +147,8 @@ def _public_addresses(host):
 
 
 class _PinnedHTTPS(http.client.HTTPSConnection):
-    def __init__(self, host, address, deadline):
-        super().__init__(host, timeout=TIMEOUT, context=ssl.create_default_context())
+    def __init__(self, host, address, deadline, *, idle_seconds=TIMEOUT):
+        super().__init__(host, timeout=idle_seconds, context=ssl.create_default_context())
         self.address = address
         self.deadline = deadline
 
@@ -153,9 +156,9 @@ class _PinnedHTTPS(http.client.HTTPSConnection):
         family, kind, proto, sockaddr = self.address
         raw = socket.socket(family, kind, proto)
         try:
-            raw.settimeout(min(TIMEOUT, _remaining(self.deadline)))
+            raw.settimeout(min(self.timeout, _remaining(self.deadline)))
             raw.connect(sockaddr)
-            raw.settimeout(min(TIMEOUT, _remaining(self.deadline)))
+            raw.settimeout(min(self.timeout, _remaining(self.deadline)))
             self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
         except BaseException:
             raw.close()
@@ -235,7 +238,7 @@ class ConnectionPool:
 
 
 @contextmanager
-def open_pdf(url, *, format_name="pdf", limit=None, total_seconds=None, offset=0, validator=None, required_etag=None, media_type=None, pool=None):
+def open_pdf(url, *, format_name="pdf", limit=None, total_seconds=None, offset=0, validator=None, required_etag=None, media_type=None, pool=None, idle_seconds=None):
     if format_name not in {"pdf", "epub", "zim"} or (format_name == "zim" and (limit is None or total_seconds is None)):
         raise ValueError("Unsupported document format")
     if offset and (format_name != "zim" or type(offset) is not int or not 0 < offset < limit
@@ -261,7 +264,8 @@ def open_pdf(url, *, format_name="pdf", limit=None, total_seconds=None, offset=0
             _remaining(deadline)
         # Each hop has its own DNS validation, numeric socket pin and TLS identity.
         connection = (pool.take(canonical.hostname, addresses, deadline) if pool is not None
-                      else _PinnedHTTPS(canonical.hostname, addresses[0], deadline))
+                      else _PinnedHTTPS(canonical.hostname, addresses[0], deadline,
+                          **({"idle_seconds": idle_seconds} if idle_seconds is not None else {})))
         reusable = False
         try:
             headers = {
@@ -357,10 +361,29 @@ def open_pdf(url, *, format_name="pdf", limit=None, total_seconds=None, offset=0
                 connection.close()
 
 
-def download(source_id, url, *, expected_size=None, expected_sha256=None, capture_validator=False, stop=None, limit=None):
+class ProgressBody:
+    """Report actual received bytes, never the storage reservation."""
+    def __init__(self, stream, progress):
+        self.stream, self.progress = stream, progress
+        self.total = getattr(stream, "total_size", None)
+        self.received = 0
+        self.progress("downloading", 0, self.total)
+
+    def read(self, size):
+        data = self.stream.read(size)
+        self.received += len(data)
+        self.progress("downloading" if data else "verifying", self.received, self.total)
+        return data
+
+
+def download(source_id, url, *, expected_size=None, expected_sha256=None, capture_validator=False, stop=None, limit=None,
+             progress=None, total_seconds=None, idle_seconds=None):
     options = {"max_bytes": limit} if limit is not None else {}
-    with open_pdf(url, **({"limit": limit} if limit is not None else {})) as stream:
-        artifact = pdf_source.install_stream(source_id, stream, expected_size=expected_size,
+    transport = {key: value for key, value in dict(limit=limit, total_seconds=total_seconds,
+                                                   idle_seconds=idle_seconds).items() if value is not None}
+    with open_pdf(url, **transport) as stream:
+        body = ProgressBody(stream, progress) if progress else stream
+        artifact = pdf_source.install_stream(source_id, body, expected_size=expected_size,
                                              expected_sha256=expected_sha256, **options, **({"stop": stop} if stop else {}))
         # Only expose the validator from the exact successful GET that was
         # installed. It is not independent evidence of a newer edition.

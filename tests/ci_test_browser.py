@@ -2856,7 +2856,12 @@ def exercise_managed_catalog_progress(browser, viewport):
                 # Record the visible busy state before delivering results.
                 page.evaluate("window.catalogSearchBusy = document.querySelector('[data-items-operation]').textContent")
             route.fulfill(json=dict(revision=1,catalog_count=965,match_count=2,selected_count=2,
-                checked_at=1795000000, stale=False, refresh="idle", items=[],download_summary=summary))
+                checked_at=1795000000, stale=False, refresh="idle", items=[dict(
+                    id="fixture-map",title="Fixture map",format="pdf",edition="",places=[],
+                    rights_confirmed=True,selected=True,installed=False,retained=False,
+                    downloadable=False,job=dict(id=1,state="running",operation="catalog-pdf",
+                    transfer=dict(phase="downloading",received=summary.get("received",1024),total=4096))
+                    if summary["running"] else None)],download_summary=summary))
         elif path == "sources":
             counts = dict(downloaded=summary["downloaded"], published=summary["published"], bytes=0, unavailable=0)
             route.fulfill(json=dict(sources=[dict(source, catalog_status=counts,
@@ -2891,6 +2896,13 @@ def exercise_managed_catalog_progress(browser, viewport):
         expect(card.locator("[data-items-download-label]")).to_contain_text("2 queued")
         summary.update(queued=1,running=1)
         expect(card.locator("[data-items-download-label]")).to_contain_text("1 downloading",timeout=10000)
+        row=card.locator('[data-item-id="fixture-map"]')
+        expect(row.locator(".item-row-status")).to_contain_text("1 KiB / 4 KiB (25%)")
+        row.evaluate("(node) => window.fixtureProgressRow=node")
+        summary["received"]=2048
+        expect(row.locator(".item-row-status")).to_contain_text("2 KiB / 4 KiB (50%)",timeout=10000)
+        assert row.evaluate("(node) => node === window.fixtureProgressRow")
+        expect(row.get_by_role("button", name="Cancel download")).to_be_enabled()
         summary.update(queued=0,running=0,completed=2,downloaded=2,publishable=2)
         expect(card.locator("[data-items-download-label]")).to_contain_text("2 of 2 jobs finished",timeout=10000)
         card.locator("[data-items-publish]").click()

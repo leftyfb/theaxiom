@@ -538,7 +538,8 @@ _DOCUMENT_RETRIES_LOCK = threading.Lock()
 
 
 def _acquire_document(sid, record, config, revision, is_epub, fields, *, adding=False,
-                      auto_title=False, stop=None, activity_trigger="manual", store=None, stream_limit=None, before_commit=None):
+                      auto_title=False, stop=None, activity_trigger="manual", store=None, stream_limit=None, before_commit=None,
+                      progress=None):
     """Acquire and commit a document using the caller's publication lock."""
     store = SOURCE_CATALOG if store is None else store
     stopping = stop or (lambda: False)
@@ -553,6 +554,8 @@ def _acquire_document(sid, record, config, revision, is_epub, fields, *, adding=
     settings = storage_settings.load_settings()
 
     def transfer():
+        if progress:
+            progress("connecting", 0, None)
         with _DOCUMENT_RETRIES_LOCK:
             if sid in _DOCUMENT_RETRIES:
                 _DOCUMENT_RETRIES[sid]["state"] = "downloading"
@@ -567,10 +570,16 @@ def _acquire_document(sid, record, config, revision, is_epub, fields, *, adding=
         observed, etag = pdf_transport.download(
             sid, url, expected_size=int(size) if size else None,
             expected_sha256=digest, capture_validator=True, **stop_options,
-            **({"limit": stream_limit} if stream_limit is not None else {}))
+            **({"limit": stream_limit} if stream_limit is not None else {}),
+            **(dict(progress=progress, total_seconds=pdf_transport.CATALOG_TOTAL_SECONDS,
+                     idle_seconds=pdf_transport.CATALOG_IDLE_SECONDS) if progress else {}))
+        if progress:
+            progress("installing", observed["bytes"], observed["bytes"])
         return observed, {}, etag
 
     def on_retry(count, delay, _error):
+        if progress:
+            progress("retrying", 0, None, retry=count, delay=delay)
         with _DOCUMENT_RETRIES_LOCK:
             _DOCUMENT_RETRIES[sid] = dict(state="retrying", automatic_retry_count=count,
                                           retry_delay_seconds=delay)

@@ -13,6 +13,9 @@ LOG = logging.getLogger(__name__)
 PROVIDERS = {nps_catalog.PROVIDER: nps_catalog}
 _LOCK = threading.Lock()
 _REFRESH = {}
+# Live advisory transfer state, scoped to a particular queue job. The durable
+# queue remains authoritative for completion, failure, and restart recovery.
+_TRANSFERS = {}
 FILTERS = {"query", "place", "format", "selected_only", "page", "count"}
 
 
@@ -230,6 +233,19 @@ def queue(provider, parent_id, revision, ids=None, *, replacing=False, checking=
 
 
 def execute_job(job, payload, stopping, shutdown, *, catalog, acquire):
+    job_id = job["id"]
+    def progress(phase, received, total, **extra):
+        with _LOCK:
+            _TRANSFERS[job_id] = dict(phase=phase, received=received, total=total, **extra)
+    try:
+        return _execute_job(job, payload, stopping, shutdown, catalog=catalog, acquire=acquire,
+                            progress=progress)
+    finally:
+        with _LOCK:
+            _TRANSFERS.pop(job_id, None)
+
+
+def _execute_job(job, payload, stopping, shutdown, *, catalog, acquire, progress):
     provider, item = payload["provider"], payload["item"]
     sid = child_id(provider, item["id"])
     if sid != job["source_id"]:
@@ -300,7 +316,7 @@ def execute_job(job, payload, stopping, shutdown, *, catalog, acquire):
             # content-addressed document remains the serving pin until commit.
             acquire(sid, record, candidate, snapshot["revision"], False, dict(candidate),
                     stop=lambda: stopping() or shutdown.is_set(), activity_trigger="batch",
-                    store=store, stream_limit=LIMIT, before_commit=check_review)
+                    store=store, stream_limit=LIMIT, before_commit=check_review, progress=progress)
             item_catalog.commit_reviewed(provider, previous_item, item)
             new = pin(records(provider).get(sid))
             if not pdf_source.ready(new, verify=True):
@@ -320,7 +336,7 @@ def execute_job(job, payload, stopping, shutdown, *, catalog, acquire):
         acquire(sid, record or {"profile": candidate, "configuration": config},
                 config, snapshot["revision"], False, {} if record else dict(candidate),
                 adding=record is None, stop=lambda: stopping() or shutdown.is_set(),
-                activity_trigger="batch", store=store, stream_limit=LIMIT)
+                activity_trigger="batch", store=store, stream_limit=LIMIT, progress=progress)
     return "completed", ""
 
 
@@ -426,7 +442,11 @@ def decorate(provider, result):
     # Advisory status: do not block on the lock held by a running transfer.
     installed, enabled = records(provider), publication.snapshot()
     jobs = {}
+    with _LOCK:
+        transfers = dict(_TRANSFERS)
     for job in acquisition_queue.status():
+        if job["state"] == "running" and job["id"] in transfers:
+            job["transfer"] = transfers[job["id"]]
         jobs.setdefault(job["source_id"], job)
     _, selected, current = item_catalog.selection(provider)
     retained = item_catalog.retained_items(provider)
@@ -440,6 +460,9 @@ def decorate(provider, result):
         job = jobs.get(sid)
         if job and job["state"] in ("queued", "running", "completed", "failed", "cancelled", "interrupted"):
             summary[job["state"]] += 1
+        if job and job["state"] == "running" and job["operation"] == "catalog-pdf":
+            summary["active_transfer"] = dict(title=item["title"], **job.get("transfer", dict(
+                phase="connecting", received=0, total=None)))
         if job and job["operation"] == "catalog-check" and job["state"] in acquisition_queue.PENDING:
             summary["checking"] += 1
         if pdf_source.ready(pin(installed.get(sid))):
