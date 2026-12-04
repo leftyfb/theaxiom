@@ -180,6 +180,28 @@ def adopt_current(provider, revision, item_id):
         return state["revision"]
 
 
+def commit_reviewed(provider, previous, reviewed):
+    """Record the exact metadata used for a verified replacement.
+
+    Concurrent discovery may already have found a newer edition; do not
+    silently accept it. Publication operations serialize selection changes.
+    """
+    validate_item(previous)
+    validate_item(reviewed)
+    if previous["id"] != reviewed["id"]:
+        raise ValueError("Catalog item identity changed")
+    with LOCK:
+        state = _load(provider)
+        selected = _items(state["selected"])
+        if selected.get(previous["id"]) != previous:
+            raise RevisionConflict("Selected item changed during replacement")
+        selected[reviewed["id"]] = reviewed
+        state["selected"] = list(selected.values())
+        state["revision"] += 1
+        _save(provider, state)
+        return state["revision"]
+
+
 def browse(provider, *, query="", place="", format="", selected_only=False, page=1, count=50):
     if (not all(_text(v) for v in (query, place, format))
             or type(selected_only) is not bool or type(page) is not int or page < 1

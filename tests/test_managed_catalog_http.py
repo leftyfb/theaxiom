@@ -79,6 +79,33 @@ def test_catalog_document_lifecycle(app, disk, monkeypatch):  # noqa: F811
     assert action("browse", query="no matching maps")["download_summary"]["published"] == 1
     assert item["title"] in request(managed_catalog.ROUTE_PREFIX + provider)
     assert request(route + "/document.pdf", raw=True)[0] == data
+    # A direct update retains the current public map until the new file
+    # has passed verification, then removes the superseded file.
+    changed = dict(item, edition="2026-12-04")
+    revision = item_catalog.replace(provider, [changed if i["id"] == item["id"] else i for i in rows])
+    row = next(i for i in action("browse")["items"] if i["id"] == item["id"])
+    assert row["update_available"] and not row["metadata_reviewable"] and row["published"]
+    old = managed_catalog.pin(managed_catalog.records(provider)[sid])
+    def broken(*args, **kwargs):
+        raise ValueError("invalid replacement")
+    monkeypatch.setattr(pdf_transport, "download", broken)
+    assert action("update", revision=revision, ids=[item["id"]])["queued"] == 1
+    assert acquisition_queue.run_next(admin_api._execute_batch_job, threading.Event())
+    assert acquisition_queue.status()[0]["state"] == "failed"
+    assert request(route + "/document.pdf", raw=True)[0] == data
+    assert item_catalog.selection(provider)[1][item["id"]] == item
+    # An appended PDF comment changes the digest without changing pages.
+    newer = data + b"\\n% updated map\\n"
+    monkeypatch.setattr(pdf_transport, "download", lambda sid, url, **kw: (
+        pdf_source.install_stream(sid, BytesIO(newer), max_bytes=kw["limit"]), ""))
+    assert action("update", revision=revision, ids=[item["id"]])["queued"] == 1
+    assert acquisition_queue.run_next(admin_api._execute_batch_job, threading.Event())
+    assert acquisition_queue.status()[0]["state"] == "completed"
+    assert request(route + "/document.pdf", raw=True)[0] == newer
+    assert not pdf_source.ready(old)
+    assert publication.load()[sid]
+    revision, selected, _ = item_catalog.selection(provider)
+    assert selected[item["id"]] == changed
     action("publish", revision=revision, item_id=item["id"], enabled=False)
     request(route, status=403)
     preview = action("delete", revision=revision, item_id=item["id"])

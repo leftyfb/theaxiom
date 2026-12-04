@@ -538,7 +538,7 @@ _DOCUMENT_RETRIES_LOCK = threading.Lock()
 
 
 def _acquire_document(sid, record, config, revision, is_epub, fields, *, adding=False,
-                      auto_title=False, stop=None, activity_trigger="manual", store=None, stream_limit=None):
+                      auto_title=False, stop=None, activity_trigger="manual", store=None, stream_limit=None, before_commit=None):
     """Acquire and commit a document using the caller's publication lock."""
     store = SOURCE_CATALOG if store is None else store
     stopping = stop or (lambda: False)
@@ -610,8 +610,11 @@ def _acquire_document(sid, record, config, revision, is_epub, fields, *, adding=
                                                 "Capability could not be established; policy unchanged.")
     if config.get("update_policy") == "recommend" and capability["recommended_policy"]:
         fields["update_policy"] = capability["recommended_policy"]
+    if before_commit:
+        before_commit()
     updated = store.mutate("add" if adding else "edit", sid, fields, revision,
-                           activity_action="downloaded", activity_trigger=activity_trigger)
+                           activity_action="updated" if before_commit else "downloaded",
+                           activity_trigger=activity_trigger)
     try:
         document_capability.save(next(row for row in updated["sources"] if row["source_id"] == sid), capability)
     except (OSError, ValueError):

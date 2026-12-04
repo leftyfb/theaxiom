@@ -77,9 +77,9 @@ def request(config, data):
                 raise ValueError("Downloaded or active items require a verified replacement")
             item_catalog.adopt_current(provider, **fields)
         fields = {}
-    elif action == "download" and fields.keys() in ({"revision"}, {"revision", "ids"}):
+    elif action in {"download", "update"} and fields.keys() in ({"revision"}, {"revision", "ids"}):
         with publication.LOCK:
-            return queue(provider, data["source_id"], **fields)
+            return queue(provider, data["source_id"], replacing=action == "update", **fields)
     elif action == "delete" and fields.keys() in ({"revision", "item_id"}, {"revision", "item_id", "confirmation"}):
         with publication.LOCK:
             return delete(provider, **fields)
@@ -148,7 +148,7 @@ def guard_deselection(provider, ids):
             raise ValueError("Unpublish or cancel the item before deselecting")
 
 
-def queue(provider, parent_id, revision, ids=None):
+def queue(provider, parent_id, revision, ids=None, *, replacing=False):
     selected, current = review(provider, revision)
     existing, jobs, enabled = records(provider), pending(), publication.load()
     ids = list(selected) if ids is None else ids
@@ -161,11 +161,18 @@ def queue(provider, parent_id, revision, ids=None):
         item = selected[item_id]
         sid = child_id(provider, item_id)
         record = existing.get(sid)
-        if (sid in jobs or enabled.get(sid) or pdf_source.ready(pin(record))
-                or current.get(item_id) != item):
+        if sid in jobs:
             continue
+        if replacing:
+            if not pdf_source.ready(pin(record)) or item_id not in current or current[item_id] == item:
+                continue
+            reviewed = current[item_id]
+        else:
+            if enabled.get(sid) or pdf_source.ready(pin(record)) or current.get(item_id) != item:
+                continue
+            reviewed = item
         try:
-            candidate = PROVIDERS[provider].document_candidate(item)
+            candidate = PROVIDERS[provider].document_candidate(reviewed)
         except ValueError:
             continue
         previous = record["configuration"] if record else None
@@ -173,10 +180,12 @@ def queue(provider, parent_id, revision, ids=None):
             raise ValueError("Installed item identity differs")
         batch.append(dict(source_id=sid, title=item["title"], operation="catalog-pdf",
                           configuration=dict(provider=provider, parent_id=parent_id,
-                                             item=item, candidate=candidate, previous=previous),
+                                             item=reviewed, candidate=candidate, previous=previous,
+                                             replacing=replacing, previous_item=item),
                           bytes=LIMIT))
     if not batch:
-        raise ValueError("No selected items eligible for download")
+        raise ValueError("No selected items eligible for update" if replacing else
+                         "No selected items eligible for download")
     settings = storage_settings.load_settings()
     sample = storage.inspect_storage(settings, formats=("pdf",))
     if not sample["write_ready"]:
@@ -196,10 +205,14 @@ def execute_job(job, payload, stopping, shutdown, *, catalog, acquire):
         if not any(r["source_id"] == payload["parent_id"] and provider_for(r["configuration"]) == provider
                    for r in catalog["sources"]):
             raise ValueError("Parent catalog no longer configured")
-        _, selected, current = item_catalog.selection(provider)
-        if selected.get(item["id"]) != item or current.get(item["id"]) != item:
-            raise ValueError("Catalog selection changed; review before downloading")
-        if publication.load().get(sid):
+        replacing = payload.get("replacing", False)
+        previous_item = payload.get("previous_item", item)
+        def check_review():
+            _, selected, current = item_catalog.selection(provider)
+            if selected.get(item["id"]) != previous_item or current.get(item["id"]) != item:
+                raise ValueError("Catalog selection changed; review before downloading")
+        check_review()
+        if not replacing and publication.load().get(sid):
             raise ValueError("Unpublish item before downloading")
         candidate = PROVIDERS[provider].document_candidate(item)
         if candidate != payload["candidate"]:
@@ -218,6 +231,30 @@ def execute_job(job, payload, stopping, shutdown, *, catalog, acquire):
             raise ValueError("Catalog item configuration changed")
         if stopping() or shutdown.is_set():
             raise acquisition_queue.Cancelled()
+        if replacing:
+            old = pin(record)
+            if not pdf_source.ready(old, verify=True):
+                raise ValueError("Previously installed document failed verification")
+            # Download and verify under a fresh, unpinned candidate. The old
+            # content-addressed document remains the serving pin until commit.
+            acquire(sid, record, candidate, snapshot["revision"], False, dict(candidate),
+                    stop=lambda: stopping() or shutdown.is_set(), activity_trigger="batch",
+                    store=store, stream_limit=LIMIT, before_commit=check_review)
+            item_catalog.commit_reviewed(provider, previous_item, item)
+            new = pin(records(provider).get(sid))
+            if not pdf_source.ready(new, verify=True):
+                raise ValueError("Replacement document failed verification")
+            if old["filename"] != new["filename"]:
+                try:
+                    with pdf_source.downloaded_documents(sid, "pdf", max_bytes=LIMIT) as (directory, files):
+                        for name, stream, _ in files:
+                            if name == old["filename"]:
+                                pdf_source.unlink_managed_file(directory, stream, name)
+                        os.fsync(directory)
+                except (OSError, ValueError):
+                    LOG.exception("Verified catalog update committed; superseded file cleanup failed")
+                    return "completed", "Updated; superseded file cleanup failed"
+            return "completed", "Updated; publication preserved"
         config = previous if record else candidate
         acquire(sid, record or {"profile": candidate, "configuration": config},
                 config, snapshot["revision"], False, {} if record else dict(candidate),
@@ -327,6 +364,10 @@ def decorate(provider, result):
         ready = pdf_source.ready(artifact)
         item.update(installed=ready, installed_bytes=artifact["bytes"] if ready else None,
                     retained=record is not None,
+                    update_available=bool(ready and item["metadata_changed"]
+                        and current[item["id"]]["format"] == "pdf"
+                        and current[item["id"]]["rights_confirmed"]
+                        and not (jobs.get(sid) and jobs[sid]["state"] in acquisition_queue.PENDING)),
                     metadata_reviewable=bool(item["metadata_changed"] and record is None
                         and not enabled.get(sid) and not (jobs.get(sid) and jobs[sid]["state"] in acquisition_queue.PENDING)),
                     published=bool(ready and item["selected"] and enabled.get(sid) and item["rights_confirmed"]),

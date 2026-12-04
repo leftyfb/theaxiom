@@ -2027,8 +2027,9 @@
               ...(item.metadata_changed?['Upstream metadata changed']:[])].join(' · ');
             row.append(details);
             const status = document.createElement('div');status.className='item-row-status';
-            status.textContent = item.published?'Published':item.installed?'Downloaded':
-              active?(item.job.state==='running'?'Downloading…':'Queued'):item.job && ['failed','cancelled','interrupted'].includes(item.job.state)?'Download '+item.job.state+(item.job.detail?' · '+item.job.detail:''):
+            status.textContent = active?(item.job.state==='running'?'Downloading…':'Queued'):
+              item.update_available?'Update available'+(item.published?' · Published':' · Downloaded'):
+              item.published?'Published':item.installed?'Downloaded':item.job && ['failed','cancelled','interrupted'].includes(item.job.state)?'Download '+item.job.state+(item.job.detail?' · '+item.job.detail:''):
               item.format!=='pdf'?'Not yet supported for download':'Not downloaded';
             if(item.installed_bytes) status.textContent += ' · '+(item.installed_bytes/1048576).toFixed(1)+' MiB';
             else if(item.format==='pdf') status.textContent += ' · Download size unknown';
@@ -2041,6 +2042,10 @@
             if (item.metadata_reviewable && !active) button('Accept updated metadata',()=>{
               if(window.confirm('Accept the current upstream metadata for this selection? No file will be downloaded or published.'))
                 perform({action:'accept-metadata',revision,item_id:item.id});
+            });
+            if (item.update_available && !active) button('Update',()=>{
+              if(window.confirm('Download and verify the updated map? The old version is removed after successful replacement; publication is preserved.'))
+                perform({action:'update',revision,ids:[item.id]});
             });
             if (item.downloadable && !active) button('Download',()=>perform({action:'download',revision,ids:[item.id]}));
             if (item.published) {
@@ -2078,7 +2083,7 @@
           clearTimeout(poll);
           busy=true;
           if(interactive) {
-            operationMessage(message || ({download:'Queuing selected downloads…','publish-selected':'Verifying and publishing selected files…',publish:'Updating publication…',refresh:'Starting catalog refresh…',select:'Saving selection…','accept-metadata':'Saving updated metadata…','select-matching':'Saving selection…',delete:'Deleting files…'})[action?.action] || 'Working…');
+            operationMessage(message || ({download:'Queuing selected downloads…',update:'Queuing map update…','publish-selected':'Verifying and publishing selected files…',publish:'Updating publication…',refresh:'Starting catalog refresh…',select:'Saving selection…','accept-metadata':'Saving updated metadata…','select-matching':'Saving selection…',delete:'Deleting files…'})[action?.action] || 'Working…');
             el('loading').hidden=false;
           }
           el('results').setAttribute('aria-busy','true');
@@ -2091,6 +2096,7 @@
             if (action) {
               const response=await send(action);
               if(action.action==='download') outcome=response.queued+' download(s) queued';
+              if(action.action==='update') outcome=response.queued+' update(s) queued';
               if(action.action==='publish-selected') outcome=response.published+' published · '+response.already_published+' already published · '+response.skipped+' not ready'+(response.failed?' · '+response.failed+' failed':'');
             }
           } catch(error) {errorText=error.message;}
