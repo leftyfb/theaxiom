@@ -1832,9 +1832,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 sources=sources, groups=results, filter_groups=groups, selected=selected,
                 query=query, error=error, sections=sections, homepage_tiles=homepage_tiles, search_source=search_source,
                 artwork_credits={} if search_page else {
-                    card["source_id"]: {
-                        "visible": source_catalog.source_artwork_notices([card], visible=True),
-                    }
+                    card["source_id"]: source_catalog.compact_artwork_notices([card])
                     for card in sources
                 },
                 progressive=search_mode == "progressive").encode("utf-8")

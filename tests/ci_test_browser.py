@@ -355,20 +355,22 @@ def exercise_artwork_rendering(browser, base, viewport):
                     tile = page.locator(".grid > .source-tile").filter(
                         has=page.locator(f'a[href="{source["entry_path"]}"]'))
                     expect(tile).to_have_count(1)
-                    visible = source_catalog.source_artwork_notices([source], visible=True)
-                    visible_credits = tile.locator(".source-credit-visible")
+                    visible = source_catalog.compact_artwork_notices([source])
+                    expect(tile.locator(".source-credit-visible")).to_have_count(0)
+                    visible_credits = tile.locator(".eyebrow .source-mark-notice")
                     expect(visible_credits).to_have_count(len(visible))
-                    if visible:
-                        expect(visible_credits).to_have_text(visible)
-                        for credit in visible_credits.all():
-                            expect(credit).to_be_visible()
+                    for credit, notice in zip(visible_credits.all(), visible):
+                        expect(credit).to_contain_text(notice)
+                        expect(credit).to_be_visible()
+                    for notice in source_catalog.source_artwork_notices([source]):
+                        expect(tile).not_to_contain_text(notice)
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
             assert len(source_catalog.source_artwork_notices(sources)) == 11
             check_credits(sources)
-            # A shared mark must retain the same notice on every displaying card.
-            first_text = page.locator('.grid > .source-tile > a[href="/fixture/openstreetmap"]').locator("..").locator(".source-credit-visible")
-            second_text = page.locator('.grid > .source-tile > a[href="/fixture/openstreetmap-world"]').locator("..").locator(".source-credit-visible")
+            # Shared artwork retains the same compact notice inside existing metadata.
+            first_text = page.locator('.grid > .source-tile > a[href="/fixture/openstreetmap"] .source-mark-notice')
+            second_text = page.locator('.grid > .source-tile > a[href="/fixture/openstreetmap-world"] .source-mark-notice')
             assert first_text.all_text_contents() == second_text.all_text_contents() != []
             expect(page.get_by_role("link", name="Notices", exact=True)).to_have_attribute("href", "/api/notices")
             response = page.request.get(base + "/api/notices")
@@ -377,7 +379,8 @@ def exercise_artwork_rendering(browser, base, viewport):
             assert "Apache License" in notices_text
             for notice in source_catalog.source_artwork_notices(sources):
                 assert notice in notices_text
-            expect(page.locator(".grid > .source-tile > .source-credit-visible")).to_have_count(2)
+            expect(page.locator(".source-credit-visible")).to_have_count(0)
+            expect(page.locator(".grid > .source-tile .source-mark-notice")).to_have_count(2)
             for selector, png in expected.items():
                 image = page.locator(selector)
                 expect(image).to_be_visible()
@@ -458,7 +461,11 @@ def exercise_inline_collections(browser, base, viewport):
             assert members.locator("a.card").evaluate_all("links => links.map(a => a.getAttribute('href'))") == [
                 "/fixture/" + ids[1], "/fixture/" + ids[0]]
             expect(page.locator('a[href="/fixture/unpublished-fixture"]')).to_have_count(0)
-            expect(members.locator(".source-credit-visible")).to_be_visible()
+            expect(members.locator(".source-credit-visible")).to_have_count(0)
+            expect(members.locator(".eyebrow .source-mark-notice")).to_be_visible()
+            expect(members.locator(".eyebrow .source-mark-notice")).to_contain_text("OpenStreetMap Foundation trademark")
+            for notice in source_catalog.source_artwork_notices(sources):
+                expect(members).not_to_contain_text(notice)
             expect(members.locator(".source-credits")).to_have_count(0)
             expect(first).to_have_attribute("open", "")
             other = second.locator(":scope > summary")

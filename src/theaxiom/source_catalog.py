@@ -49,6 +49,13 @@ def source_artwork_notices(cards, *, visible=None):
             and (visible is None or (sid in always_visible) == visible)]
 
 
+def compact_artwork_notices(cards):
+    """Short required public notices for actual displayed marks; full credits stay in Notices."""
+    icons = {card.get("icon_png") for card in cards if card.get("tile_kind") != "group"}
+    return [notice for sid, notice in _CATALOG.get("artwork_compact_notices", {}).items()
+            if _BY_ID[sid]["icon_png"] in icons]
+
+
 def _artwork_identity(config):
     """Match configured publisher endpoints, not display titles or generated IDs.
 

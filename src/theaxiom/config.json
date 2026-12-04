@@ -1224,6 +1224,9 @@
     }
   },
   "artwork_visible_notices": ["openstreetmap"],
+  "artwork_compact_notices": {
+    "openstreetmap": "OpenStreetMap Foundation trademark; independent project"
+  },
   "artwork_notices": {
     "openstreetmap": "The OpenStreetMap name and logo are trademarks of the OpenStreetMap Foundation. The Axiom is an independent project. OpenStreetMap logo by Ken Vermette, licensed CC BY-SA 2.0.",
     "epa-water": "The EPA logo identifies an EPA publication. The Axiom is independent of and is not endorsed by the U.S. Environmental Protection Agency.",
