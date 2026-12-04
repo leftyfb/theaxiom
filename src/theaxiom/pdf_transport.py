@@ -239,7 +239,7 @@ class ConnectionPool:
 
 @contextmanager
 def open_pdf(url, *, format_name="pdf", limit=None, total_seconds=None, offset=0, validator=None, required_etag=None, media_type=None, pool=None, idle_seconds=None):
-    if format_name not in {"pdf", "epub", "zim"} or (format_name == "zim" and (limit is None or total_seconds is None)):
+    if format_name not in {"pdf", "epub", "zim", "jpeg", "zip"} or (format_name == "zim" and (limit is None or total_seconds is None)):
         raise ValueError("Unsupported document format")
     if offset and (format_name != "zim" or type(offset) is not int or not 0 < offset < limit
                    or not isinstance(validator, str) or not validator
@@ -269,7 +269,8 @@ def open_pdf(url, *, format_name="pdf", limit=None, total_seconds=None, offset=0
         reusable = False
         try:
             headers = {
-                "Accept": (media_type or {"epub": "application/epub+zip", "pdf": "application/pdf", "zim": "application/octet-stream"}[format_name]) + ", application/octet-stream",
+                "Accept": (media_type or {"epub": "application/epub+zip", "pdf": "application/pdf", "zim": "application/octet-stream",
+                                    "jpeg": "image/jpeg", "zip": "application/zip"}[format_name]) + ", application/octet-stream",
                 "Accept-Encoding": "identity", "Connection": "keep-alive" if pool is not None else "close",
                 "User-Agent": "The-Axiom PDF acquisition",
             }
