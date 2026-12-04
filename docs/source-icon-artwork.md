@@ -8,7 +8,7 @@ The public library footer links to an offline Notices document containing the bu
 NOTICE and publisher artwork notices, without a separate disclosure on each card.
 Notices that need to appear near first use remain visible adjacent to matching cards,
 configured by bundled artwork identity. This changes placement only, not permission
-status. The admin source card's Technical details contains separate editable content and artwork rights evidence (#254). Packaged evidence is matched to the displayed artwork, and a changed icon does not inherit saved artwork permission. Unknown status is not approval. Per-source metadata JSON export/import is explicit, private to the admin interface, and does not alter publication controls or mandatory public credits.
+status. The admin source card's independent License / permissions dropdown contains editable content and artwork rights evidence. Packaged evidence is matched to the displayed artwork, and a changed icon does not inherit saved artwork permission. Unknown status is not approval. Per-source metadata JSON export/import is explicit, private to the admin interface, and does not alter publication controls or mandatory public credits.
 
 ## Publisher marks
 

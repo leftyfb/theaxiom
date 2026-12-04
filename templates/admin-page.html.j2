@@ -213,11 +213,9 @@
     .source-more-actions > summary::-webkit-details-marker { display: none; }
     .source-more-actions > summary::before { content: '▸' / ''; }
     .source-more-actions[open] > summary::before { content: '▾' / ''; }
-    .source-technical { margin-top:.6rem; font-size:.9rem; }
-    .source-technical summary { cursor:pointer; color:var(--green); font-weight:650; }
-    .source-technical .storage-status { gap:.25rem .6rem; margin:.5rem 0; }
-    .source-rights { border-top:1px solid var(--line, #cfdfd6); margin-top:.75rem; padding-top:.5rem; min-width:0; }
-    .source-rights h4 { margin:.3rem 0; font-size:.95rem; }
+    .source-technical, .source-rights { margin-top:.6rem; font-size:.9rem; min-width:0; }
+    .source-technical > summary, .source-rights > summary { cursor:pointer; color:var(--green); font-weight:650; }
+    .source-technical .storage-status, .source-rights .storage-status { gap:.25rem .6rem; margin:.5rem 0; }
     .source-rights dl { overflow-wrap:anywhere; }
     .source-rights-editor { display:grid; grid-template-columns:minmax(0,1fr); gap:.5rem; margin:.5rem 0; }
     .source-rights-editor[hidden] { display:none; }
@@ -1799,12 +1797,14 @@
             <dt>Recent download attempts</dt><dd data-field="acquisition-history">No attempts recorded.</dd>
             {% endif %}
           </dl>
+        </details>
           {% set rights = source.rights|default({}) %}
           {% set values = rights.get('values', {}) %}
           {% set rights_labels = [["content_license","Content license / redistribution note"],["content_policy_url","Content license / policy URL"],["content_attribution","Content attribution / restrictions"],["artwork_holder","Artwork rights holder"],["artwork_license","Artwork copyright license"],["artwork_license_url","Artwork copyright license URL"],["artwork_attribution","Artwork attribution"],["artwork_provenance","Artwork provenance"],["artwork_policy_url","Artwork policy / license URL"],["permission_status","Logo / trademark permission"],["artwork_restrictions","Artwork conditions / non-endorsement"]] %}
           {% set statuses = dict([["unknown","Unknown / not verified"],["not_requested","Not requested"],["pending","Requested / pending"],["granted","Granted / confirmed permitted"],["conditional","Conditional"],["denied","Denied"],["not_applicable","Not applicable (generic / project artwork)"]]) %}
-          <section class="source-rights" data-source-rights aria-label="License / permissions">
-            <h4>License / permissions</h4>
+        <details class="source-rights" data-source-rights>
+          <summary>License / permissions</summary>
+          <div class="source-rights-body">
             <p class="source-note">Content rights and artwork copyright are separate from logo/trademark permission. These records do not authorize publication or change the existing publication safeguards.</p>
             <dl class="storage-status source-details">
               <dt>Content publisher</dt><dd data-rights-context="publisher">{{ rights.get('publisher') or source.profile.get('publisher') or 'Unknown' }}</dd>
@@ -1825,7 +1825,7 @@
               <div class="source-rights-actions"><button type="submit" class="button">Save permissions</button><button type="button" class="button" data-rights-cancel>Cancel</button></div>
             </form>
             <p class="source-note" data-rights-feedback role="status"></p>
-          </section>
+          </div>
         </details>
         </div>
       </details></div>
@@ -2438,6 +2438,8 @@
             card.open = saved.open.includes(card.dataset.sourceId);
             const organization = card.querySelector('[data-source-organization]');
             if (organization) organization.open = card.open && (saved.organizationOpen || []).includes(card.dataset.sourceId);
+            const rights = card.querySelector('[data-source-rights]');
+            if (rights) rights.open = card.open && (saved.rightsOpen || []).includes(card.dataset.sourceId);
           });
           document.querySelectorAll("[data-group-select]").forEach(item => { item.checked = (saved.selected || []).includes(item.value); });
           document.getElementById("group-panel").open = !!saved.groupsOpen;
@@ -2452,6 +2454,7 @@
           sessionStorage.setItem(stateKey, JSON.stringify({
             open: Array.from(document.querySelectorAll('.source-card[open]'), card => card.dataset.sourceId),
             organizationOpen: Array.from(document.querySelectorAll('.source-card[open] [data-source-organization][open]'), panel => panel.closest('.source-card').dataset.sourceId),
+            rightsOpen: Array.from(document.querySelectorAll('.source-card[open] [data-source-rights][open]'), panel => panel.closest('.source-card').dataset.sourceId),
             scroll: window.scrollY,
             selected: Array.from(document.querySelectorAll("[data-group-select]:checked"), item => item.value),
             groupsOpen: document.getElementById("group-panel").open,
