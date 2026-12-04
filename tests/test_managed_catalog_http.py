@@ -31,6 +31,8 @@ def test_managed_catalog_browse_select_and_bulk(app):  # noqa: F811
                     filters=dict(query="Alaska", page=1, count=1))
     assert result["selected_count"] == 2
     assert result["match_count"] == 3 and len(result["items"]) == 1
+    cleared = action("clear-selection", revision=result["revision"])
+    assert cleared["selected_count"] == 0 and not any(row["selected"] for row in cleared["items"])
     assert not acquisition_queue.status() and not publication.load()
     assert "National Park Service Maps" not in request("/")
     request("/api/item-catalog", dict(source_id=sid, action="browse"), origin="", status=403)
@@ -90,7 +92,14 @@ def test_catalog_document_lifecycle(app, disk, monkeypatch):  # noqa: F811
     revision = action("select", revision=revision, ids=[other["id"]], enabled=True)["revision"]
     assert action("publish-selected", revision=revision) == dict(published=1, already_published=0, skipped=1, failed=0)
     assert action("publish-selected", revision=revision) == dict(published=0, already_published=1, skipped=1, failed=0)
+    cleared = action("clear-selection", revision=revision)
+    revision = cleared["revision"]
+    assert cleared["selected_count"] == 0
+    published_row = next(i for i in cleared["items"] if i["id"] == item["id"])
+    assert published_row["published"] and not published_row["selected"]
+    assert request(route + "/document.pdf", raw=True)[0] == data
     assert action("browse", query="no matching maps")["download_summary"]["published"] == 1
+    revision = action("select", revision=revision, ids=[item["id"]], enabled=True)["revision"]
     parent = source(request("/api/sources"), provider)
     assert parent["publication_filter"] == "published"
     assert parent["catalog_status"]["published"] == 1
@@ -165,10 +174,11 @@ def test_catalog_document_lifecycle(app, disk, monkeypatch):  # noqa: F811
     assert row["installed"] and not row["selected"] and row["can_publish"]
     result = action("publish", revision=revision, item_id=item["id"], enabled=True)
     revision = result["revision"]
-    assert item_catalog.selection(provider)[1][item["id"]] == changed
+    assert item["id"] not in item_catalog.selection(provider)[1]
+    assert item_catalog.retained_items(provider)[item["id"]] == changed
     assert request(route + "/document.pdf", raw=True)[0] == newest
     row = next(i for i in result["items"] if i["id"] == item["id"])
-    assert row["published"] and not row["can_publish"]
+    assert row["published"] and not row["selected"] and not row["can_publish"]
     action("publish", revision=revision, item_id=item["id"], enabled=False)
     preview = action("delete", revision=revision, item_id=item["id"])
     assert action("delete", revision=revision, item_id=item["id"], confirmation=preview["confirmation"])["deleted"] == 1

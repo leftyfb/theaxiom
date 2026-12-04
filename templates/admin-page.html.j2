@@ -152,7 +152,12 @@
     .item-filters label { display:flex; gap:.3rem; align-items:center; }
     .item-caption,.item-message { font-size:.8rem; color:var(--muted); margin:.45rem 0 0; overflow-wrap:anywhere; }
     .item-message { color:var(--dark); font-weight:600; }
-    .item-action-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.4rem; }
+    .item-action-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.4rem; align-items:start; }
+    .item-catalog .item-action-menu { margin:0; padding:0; border:0; min-width:0; }
+    .item-action-menu > summary { width:100%; list-style:none; }
+    .item-action-menu > summary::-webkit-details-marker { display:none; }
+    .item-menu-options { display:grid; gap:.3rem; margin-top:.3rem; }
+    .item-menu-options > button { width:100%; }
     .item-catalog .item-primary { background:var(--green); border-color:var(--green); color:white; }
     .item-download-status { margin-top:.6rem; padding-top:.55rem; border-top:1px solid var(--line); }
     .item-download-status p { margin:0 0 .3rem; font-size:.8rem; overflow-wrap:anywhere; }
@@ -1687,12 +1692,23 @@
               </div>
               <div class="item-selection">
                 <div class="item-action-grid">
-                  <button class="button" type="button" data-items-select-all>Select matching</button>
-                  <button class="button" type="button" data-items-deselect-all>Deselect matching</button>
                   <button class="button item-primary" type="button" data-items-download disabled>Download selected PDFs</button>
                   <button class="button item-primary" type="button" data-items-publish disabled>Publish selected</button>
-                  <button class="button" type="button" data-items-check disabled>Check selected for changes</button>
-                  <button class="button item-primary" type="button" data-items-update disabled>Update selected</button>
+                  <details class="item-action-menu" data-items-selection-menu>
+                    <summary class="button">Selection ▾</summary>
+                    <div class="item-menu-options">
+                      <button class="button" type="button" data-items-select-all>Select matching</button>
+                      <button class="button" type="button" data-items-deselect-all>Deselect matching</button>
+                      <button class="button" type="button" data-items-clear-selection>Deselect all</button>
+                    </div>
+                  </details>
+                  <details class="item-action-menu" data-items-update-menu>
+                    <summary class="button">Updates ▾</summary>
+                    <div class="item-menu-options">
+                      <button class="button" type="button" data-items-check disabled>Check selected for changes</button>
+                      <button class="button" type="button" data-items-update disabled>Update selected</button>
+                    </div>
+                  </details>
                 </div>
                 <div data-items-download-status class="item-download-status" hidden>
                   <p data-items-download-label role="status" aria-live="polite"></p>
@@ -2059,7 +2075,7 @@
             row.dataset.itemId=item.id;row.dataset.signature=signature;
             const label = document.createElement('label');
             const check = document.createElement('input'); check.type='checkbox'; check.checked=item.selected;
-            check.disabled = Boolean(active || item.published || (item.upstream_missing && !item.selected && !item.installed));
+            check.disabled = Boolean(item.upstream_missing && !item.selected && !item.installed);
             check.id='catalog-check-'+sid+'-'+item.id;
             label.htmlFor=check.id;label.className='item-title';label.textContent=item.title;row.append(check,label);
             const details = document.createElement('div'); details.className='item-row-detail';
@@ -2126,7 +2142,7 @@
           clearTimeout(poll);
           busy=true;
           if(interactive && !quietSelection) {
-            operationMessage(message || ({download:'Queuing selected downloads…',update:'Queuing map updates…','check-content':'Queuing content checks…','publish-selected':'Verifying and publishing selected files…',publish:'Updating publication…',refresh:'Starting catalog refresh…',select:'Saving selection…','accept-metadata':'Saving updated metadata…','select-matching':'Saving selection…',delete:'Deleting files…'})[action?.action] || 'Working…');
+            operationMessage(message || ({download:'Queuing selected downloads…',update:'Queuing map updates…','check-content':'Queuing content checks…','publish-selected':'Verifying and publishing selected files…',publish:'Updating publication…',refresh:'Starting catalog refresh…',select:'Saving selection…','accept-metadata':'Saving updated metadata…','select-matching':'Saving selection…','clear-selection':'Clearing selection…',delete:'Deleting files…'})[action?.action] || 'Working…');
             el('loading').hidden=false;
           }
           if(interactive) el('results').setAttribute('aria-busy','true');
@@ -2186,7 +2202,14 @@
         el('prev').addEventListener('click',()=>{if(page>1){page--;perform(undefined,'Loading results…');}});
         el('next').addEventListener('click',()=>{page++;perform(undefined,'Loading results…');});
         for (const [name,enabled] of [['select-all',true],['deselect-all',false]])
-          el(name).addEventListener('click',()=>perform({action:'select-matching',revision,enabled,filters}));
+          el(name).addEventListener('click',()=>{el('selection-menu').open=false;perform({action:'select-matching',revision,enabled,filters});});
+        el('clear-selection').addEventListener('click',()=>{
+          el('selection-menu').open=false;
+          perform({action:'clear-selection',revision});
+        });
+        for(const name of ['selection-menu','update-menu']) el(name).addEventListener('toggle',()=>{
+          if(el(name).open) el(name==='selection-menu'?'update-menu':'selection-menu').open=false;
+        });
       }
       // Native educational selection is intentionally explicit and scoped.
       for (const panel of document.querySelectorAll('[data-kolibri-controls]')) {

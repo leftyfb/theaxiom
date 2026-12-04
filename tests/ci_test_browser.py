@@ -2913,6 +2913,7 @@ def exercise_managed_catalog_progress(browser, viewport):
         expect(card).to_have_attribute("data-filter-publication","published")
         expect(card.locator('[data-field="publication-toggle"]')).to_have_count(0)
         expect(card.locator("[data-items-update]")).to_be_disabled()
+        card.locator("[data-items-update-menu] > summary").click()
         card.locator("[data-items-check]").click()
         expect(card.locator("[data-items-operation]")).to_contain_text("2 content check(s) queued")
         expect(card.locator("[data-items-download-label]")).to_contain_text("Checking or downloading selected files")

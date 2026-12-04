@@ -61,18 +61,9 @@ def request(config, data):
         if not isinstance(filters, dict) or filters.keys() - FILTERS:
             raise ValueError("Invalid catalog selection filters")
         with publication.LOCK:
-            if fields["enabled"] is False:
-                guard_deselection(provider, fields["ids"])
-            # A retained installed file must keep its reviewed metadata on
-            # reselection; new upstream metadata requires a verified update.
-            if fields["enabled"] is True and isinstance(fields["ids"], list):
-                installed = records(provider)
-                if any(child_id(provider, item_id) in installed for item_id in fields["ids"]):
-                    item_catalog.select(provider, **fields, restore_retained=True)
-                else:
-                    item_catalog.select(provider, **fields)
-            else:
-                item_catalog.select(provider, **fields)
+            # Selection changes never change publication or a queued operation's
+            # reviewed metadata. Preserve retained metadata on reselection.
+            item_catalog.select(provider, **fields, restore_retained=True)
         fields = filters
     elif action == "select-matching" and set(fields) == {"revision", "enabled", "filters"}:
         filters = fields["filters"]
@@ -80,10 +71,13 @@ def request(config, data):
                 or type(fields["enabled"]) is not bool or type(fields["revision"]) is not int):
             raise ValueError("Invalid catalog filter selection")
         with publication.LOCK:
+            item_catalog.select_matching(provider, fields["revision"], fields["enabled"], restore_retained=True, **filters)
+        fields = {}
+    elif action == "clear-selection" and set(fields) == {"revision"}:
+        with publication.LOCK:
             selected, _ = review(provider, fields["revision"])
-            if not fields["enabled"]:
-                guard_deselection(provider, set(item_catalog.matching_ids(provider, **filters)) & selected.keys())
-            item_catalog.select_matching(provider, fields["revision"], fields["enabled"], **filters)
+            if selected:
+                item_catalog.select(provider, fields["revision"], list(selected), False)
         fields = {}
     elif action == "accept-metadata" and set(fields) == {"revision", "item_id"}:
         with publication.LOCK:
@@ -152,16 +146,6 @@ def review(provider, revision):
 def pending():
     return {j["source_id"]: j for j in acquisition_queue.status()
             if j["state"] in acquisition_queue.PENDING}
-
-
-def guard_deselection(provider, ids):
-    if not isinstance(ids, (list, set)) or any(not isinstance(i, str) for i in ids):
-        raise ValueError("Invalid catalog selection")
-    jobs, enabled = pending(), publication.load()
-    for item_id in ids:
-        sid = child_id(provider, item_id)
-        if sid in jobs or enabled.get(sid):
-            raise ValueError("Unpublish or cancel the item before deselecting")
 
 
 def update_candidate(provider, item, current, record):
@@ -260,9 +244,9 @@ def _execute_job(job, payload, stopping, shutdown, *, catalog, acquire, progress
         checking = payload.get("checking", False)
         previous_item = payload.get("previous_item", item)
         def check_review():
-            _, selected, current = item_catalog.selection(provider)
-            if selected.get(item["id"]) != previous_item or current.get(item["id"]) != item:
-                raise ValueError("Catalog selection changed; review before downloading")
+            _, selected, current, retained = item_catalog.selection_state(provider)
+            if (selected.get(item["id"]) or retained.get(item["id"])) != previous_item or current.get(item["id"]) != item:
+                raise ValueError("Reviewed catalog metadata changed; review before downloading")
         check_review()
         if not (replacing or checking) and publication.load().get(sid):
             raise ValueError("Unpublish item before downloading")
@@ -346,13 +330,11 @@ def publish(provider, revision, item_id, enabled):
     if type(enabled) is not bool or sid in pending():
         raise ValueError("Invalid publication request or pending transfer")
     if enabled:
-        # Individual Publish is an explicit selection of an existing file.
+        # Individual publication is independent of batch checkbox state.
         # Use the original reviewed metadata, not a newly discovered edition.
         item = selected.get(item_id) or item_catalog.retained_items(provider).get(item_id)
         if not item or not item["rights_confirmed"] or not pdf_source.ready(pin(records(provider).get(sid)), verify=True):
             raise ValueError("Verified document with confirmed rights required")
-        if item_id not in selected:
-            item_catalog.select(provider, revision, [item_id], True, restore_retained=True)
     publication.save(sid, enabled)
 
 
@@ -386,14 +368,14 @@ def source_status(provider):
     """Aggregate local child state without changing selection or publication.
 
     Retained downloads count even if deselected. Published counts require
-    a selected, rights-confirmed, available document, as in public_entries.
+    a reviewed, rights-confirmed, available document, as in public_entries.
     Use the lock-free publication snapshot so admin polling stays responsive.
     """
     if provider not in PROVIDERS:
         raise ValueError("Unknown catalog provider")
-    _, selected, _ = item_catalog.selection(provider)
+    _, selected, _, retained = item_catalog.selection_state(provider)
     enabled = publication.snapshot()
-    selected_ids = {child_id(provider, item_id) for item_id, item in selected.items()
+    selected_ids = {child_id(provider, item_id) for item_id, item in (retained | selected).items()
                     if item["rights_confirmed"]}
     result = dict(downloaded=0, published=0, bytes=0, unavailable=0)
     for sid, record in records(provider).items():
@@ -412,12 +394,13 @@ def public_entries(parent):
     provider = provider_for(parent["configuration"])
     if not provider:
         return []
-    _, selected, _ = item_catalog.selection(provider)
-    if not selected:
+    _, selected, _, retained = item_catalog.selection_state(provider)
+    reviewed = retained | selected
+    if not reviewed:
         return []
     enabled, installed = publication.load(), records(provider)
     result = []
-    for item_id, item in selected.items():
+    for item_id, item in reviewed.items():
         sid = child_id(provider, item_id)
         if not enabled.get(sid) or not item["rights_confirmed"]:
             continue
@@ -448,14 +431,15 @@ def decorate(provider, result):
         if job["state"] == "running" and job["id"] in transfers:
             job["transfer"] = transfers[job["id"]]
         jobs.setdefault(job["source_id"], job)
-    _, selected, current = item_catalog.selection(provider)
-    retained = item_catalog.retained_items(provider)
-    # Include every selected item, even if outside the current filter/page.
+    _, selected, current, retained = item_catalog.selection_state(provider)
+    # Counts include retained downloads and queued work; bulk eligibility
+    # depends only on the current checkbox selection, not publication.
     # Job bytes represent reservations, not actual transfer progress.
     summary = dict(queued=0, running=0, completed=0, failed=0, cancelled=0,
                    interrupted=0, downloaded=0, published=0, publishable=0, downloadable=0,
                    updatable=0, checkable=0, checking=0)
-    for item_id, item in selected.items():
+    for item_id, item in (retained | selected).items():
+        chosen = item_id in selected
         sid = child_id(provider, item_id)
         job = jobs.get(sid)
         if job and job["state"] in ("queued", "running", "completed", "failed", "cancelled", "interrupted"):
@@ -467,7 +451,7 @@ def decorate(provider, result):
             summary["checking"] += 1
         if pdf_source.ready(pin(installed.get(sid))):
             summary["downloaded"] += 1
-            if not (job and job["state"] in acquisition_queue.PENDING):
+            if chosen and not (job and job["state"] in acquisition_queue.PENDING):
                 upstream = current.get(item_id)
                 if upstream and upstream["format"] == "pdf" and upstream["rights_confirmed"]:
                     summary["checkable"] += 1
@@ -475,10 +459,10 @@ def decorate(provider, result):
                     summary["updatable"] += 1
             if enabled.get(sid) and item["rights_confirmed"]:
                 summary["published"] += 1
-            elif not enabled.get(sid) and item["rights_confirmed"] and not (
+            elif chosen and not enabled.get(sid) and item["rights_confirmed"] and not (
                     job and job["state"] in acquisition_queue.PENDING):
                 summary["publishable"] += 1
-        elif (not enabled.get(sid) and current.get(item_id) == item and item["format"] == "pdf"
+        elif (chosen and not enabled.get(sid) and current.get(item_id) == item and item["format"] == "pdf"
               and item["rights_confirmed"] and not (job and job["state"] in acquisition_queue.PENDING)):
             summary["downloadable"] += 1
     result["download_summary"] = summary
@@ -490,6 +474,11 @@ def decorate(provider, result):
         upstream = current.get(item["id"])
         chosen = selected.get(item["id"])
         reviewed = chosen or retained.get(item["id"])
+        if ready and reviewed:
+            # Installed files display their reviewed identity, not unrelated
+            # changes in discovery metadata.
+            item.update(reviewed)
+            item["metadata_changed"] = bool(upstream and upstream != reviewed)
         evidence = catalog_content_check.load(record, upstream) if ready and upstream else None
         item.update(installed=ready, installed_bytes=artifact["bytes"] if ready else None,
                     retained=record is not None,
@@ -499,7 +488,7 @@ def decorate(provider, result):
                         and not (jobs.get(sid) and jobs[sid]["state"] in acquisition_queue.PENDING)),
                     metadata_reviewable=bool(item["metadata_changed"] and record is None
                         and not enabled.get(sid) and not (jobs.get(sid) and jobs[sid]["state"] in acquisition_queue.PENDING)),
-                    published=bool(ready and item["selected"] and enabled.get(sid) and item["rights_confirmed"]),
+                    published=bool(ready and reviewed and enabled.get(sid) and reviewed["rights_confirmed"]),
                     can_publish=bool(ready and reviewed and reviewed["rights_confirmed"]
                         and not enabled.get(sid) and not (jobs.get(sid) and jobs[sid]["state"] in acquisition_queue.PENDING)),
                     job=jobs.get(sid), downloadable=bool(item["selected"] and not ready

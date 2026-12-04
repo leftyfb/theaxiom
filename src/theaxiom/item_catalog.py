@@ -192,11 +192,13 @@ def commit_reviewed(provider, previous, reviewed):
         raise ValueError("Catalog item identity changed")
     with LOCK:
         state = _load(provider)
-        selected = _items(state["selected"])
-        if selected.get(previous["id"]) != previous:
-            raise RevisionConflict("Selected item changed during replacement")
-        selected[reviewed["id"]] = reviewed
+        selected, retained = _items(state["selected"]), _items(state["retained"])
+        destination = selected if previous["id"] in selected else retained
+        if destination.get(previous["id"]) != previous:
+            raise RevisionConflict("Reviewed item changed during replacement")
+        destination[reviewed["id"]] = reviewed
         state["selected"] = list(selected.values())
+        state["retained"] = list(retained.values())
         state["revision"] += 1
         _save(provider, state)
         return state["revision"]
@@ -249,10 +251,15 @@ def matching_ids(provider, **filters):
             page += 1
 
 
-def selection(provider):
+def selection_state(provider):
+    """Read selection, discovery and retained reviewed metadata atomically."""
     with LOCK:
         state = _load(provider)
-        return state["revision"], _items(state["selected"]), _items(state["items"])
+        return state["revision"], _items(state["selected"]), _items(state["items"]), _items(state["retained"])
+
+
+def selection(provider):
+    return selection_state(provider)[:3]
 
 
 def retained_items(provider):
@@ -261,7 +268,7 @@ def retained_items(provider):
         return _items(_load(provider)["retained"])
 
 
-def select_matching(provider, revision, enabled, **filters):
+def select_matching(provider, revision, enabled, *, restore_retained=False, **filters):
     """Apply a reviewed filter to all matching pages, not only visible rows."""
     with LOCK:
         state = _load(provider)
@@ -276,4 +283,4 @@ def select_matching(provider, revision, enabled, **filters):
             if page * MAX_PAGE >= result["match_count"]:
                 break
             page += 1
-        return select(provider, revision, ids, enabled) if ids else revision
+        return select(provider, revision, ids, enabled, restore_retained=restore_retained) if ids else revision
