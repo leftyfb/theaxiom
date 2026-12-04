@@ -552,7 +552,7 @@ def exercise_catalog_assets(browser, base, viewport, paths):
         page.goto(base + paths["jpeg"])
         image = page.locator(".viewer img")
         expect(image).to_be_visible()
-        page.wait_for_function("document.querySelector('.viewer img').naturalWidth === 1024")
+        assert image.evaluate("(node) => node.complete && node.naturalWidth === 1024")
         assert image.evaluate("(node) => node.getBoundingClientRect().width") <= viewport["width"]
         zoom = page.get_by_role("radio", name="200%")
         zoom.focus()
@@ -562,7 +562,10 @@ def exercise_catalog_assets(browser, base, viewport, paths):
         assert viewer.evaluate("(node) => node.scrollWidth > node.clientWidth")
         viewer.focus()
         page.keyboard.press("ArrowRight")
-        page.wait_for_function("document.querySelector('.viewer').scrollLeft > 0")
+        deadline = time.monotonic() + 5
+        while viewer.evaluate("(node) => node.scrollLeft") <= 0 and time.monotonic() < deadline:
+            page.wait_for_timeout(50)
+        assert viewer.evaluate("(node) => node.scrollLeft") > 0
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.goto(base + paths["zip"])
         expect(page.get_by_text("verified original ZIP archive", exact=False)).to_be_visible()
