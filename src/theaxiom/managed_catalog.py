@@ -275,6 +275,8 @@ def execute_job(job, payload, stopping, shutdown, *, catalog, acquire):
                 raise ValueError("Previously installed document failed verification")
             digest, size = catalog_content_check.inspect(candidate["source_url"], LIMIT,
                 stopped=lambda: stopping() or shutdown.is_set())
+            if stopping() or shutdown.is_set():
+                raise acquisition_queue.Cancelled()
             check_review()
             catalog_content_check.save(record, item, digest, size)
             return "completed", "Content differs; update available" if digest != old["sha256"] else "Content unchanged"

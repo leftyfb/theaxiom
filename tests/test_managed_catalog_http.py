@@ -153,3 +153,55 @@ def test_catalog_accept_updated_metadata_without_acquisition(app):  # noqa: F811
     assert row["title"] == changed["title"] and row["selected"] and row["downloadable"]
     assert not row["metadata_changed"] and not row["metadata_reviewable"]
     assert not acquisition_queue.status() and not publication.load()
+
+
+def test_catalog_bulk_content_checks_and_updates_are_independent(app, disk, monkeypatch):  # noqa: F811
+    from contextlib import nullcontext
+    from theaxiom import catalog_content_check
+    request, _ = app
+    provider = nps_catalog.PROVIDER
+    _, _, rows = nps_catalog.parse_page(response(1, 5), 1, 5)
+    items = [row for row in rows if row["format"] == "pdf" and row["rights_confirmed"]][:2]
+    assert len(items) == 2
+    revision = item_catalog.replace(provider, rows)
+    data = document()
+    monkeypatch.setattr(storage, "inspect_storage", lambda *a, **kw: dict(write_ready=True, free_bytes=10**10))
+    remote = {nps_catalog.document_candidate(item)["source_url"]: data for item in items}
+    def download(sid, url, **kw):
+        return pdf_source.install_stream(sid, BytesIO(remote[url]), max_bytes=kw["limit"],
+            expected_sha256=kw["expected_sha256"], expected_size=kw["expected_size"]), ""
+    monkeypatch.setattr(pdf_transport, "download", download)
+    monkeypatch.setattr(pdf_transport, "open_pdf", lambda url, **kw: nullcontext(BytesIO(remote[url])))
+    def action(name, **fields):
+        return request("/api/item-catalog", dict(source_id=provider, action=name, **fields))
+    def drain(count):
+        for _ in range(count):
+            assert acquisition_queue.run_next(admin_api._execute_batch_job, threading.Event())
+    revision = action("select", revision=revision, ids=[i["id"] for i in items], enabled=True)["revision"]
+    assert action("download", revision=revision)["queued"] == 2
+    drain(2)
+    assert action("publish-selected", revision=revision)["published"] == 2
+    assert action("check-content", revision=revision)["queued"] == 2
+    drain(2)
+    assert action("browse")["download_summary"]["updatable"] == 0
+    for url in remote:
+        remote[url] = data + b" "
+    assert action("check-content", revision=revision)["queued"] == 2
+    assert action("browse")["download_summary"]["checking"] == 2
+    drain(2)
+    assert action("browse", count=1, query="not a matching title")["download_summary"]["updatable"] == 2
+    assert action("update", revision=revision)["queued"] == 2
+    # A publisher changing one file again after review must not replace it.
+    remote[nps_catalog.document_candidate(items[0])["source_url"]] = data + b"  "
+    drain(2)
+    states = {job["source_id"]: job["state"] for job in reversed(acquisition_queue.status())}
+    first, second = [managed_catalog.child_id(provider, item["id"]) for item in items]
+    assert states[first] == "failed" and states[second] == "completed"
+    assert request(pdf_source.ROUTE_PREFIX + first + "/document.pdf", raw=True)[0] == data
+    assert request(pdf_source.ROUTE_PREFIX + second + "/document.pdf", raw=True)[0] == data + b" "
+    assert publication.load()[first] and publication.load()[second]
+    # Old evidence expires and cannot authorize a later byte replacement.
+    monkeypatch.setattr(catalog_content_check, "MAX_AGE", -1)
+    assert action("browse")["download_summary"]["updatable"] == 0
+    request("/api/item-catalog", dict(source_id=provider, action="update",
+        revision=item_catalog.selection(provider)[0]), status=409)

@@ -7,7 +7,7 @@ import stat
 import tempfile
 import time
 
-from . import acquisition_queue, pdf_transport, storage_settings
+from . import acquisition_queue, pdf_source, pdf_transport, storage_settings
 
 MAX_RECORD = 4096
 MAX_AGE = 48 * 60 * 60
@@ -40,6 +40,8 @@ def inspect(url, limit, *, stopped):
                 if size > limit:
                     raise ValueError("Content exceeds check limit")
                 digest.update(block)
+        if stopped():
+            raise acquisition_queue.Cancelled()
         if not size:
             raise ValueError("Empty upstream document")
         return digest.hexdigest(), size
@@ -83,7 +85,7 @@ def load(record, item):
         if (set(data) != {"base", "metadata", "digest", "bytes", "checked_at"}
                 or any(data[key] != value for key, value in identity.items())
                 or not re.fullmatch(r"[a-f0-9]{64}", data["digest"])
-                or type(data["bytes"]) is not int or not 0 < data["bytes"] <= 128 * 1024 * 1024
+                or type(data["bytes"]) is not int or not 0 < data["bytes"] <= pdf_source.MAX_STREAM_BYTES
                 or type(data["checked_at"]) not in (int, float)
                 or not 0 <= time.time() - data["checked_at"] <= MAX_AGE):
             return None
