@@ -166,3 +166,20 @@ def test_older_hfc_unknown_grant_with_explicit_public_domain_notice():
     fields["ConstraintsInformation"]["GrantingRights"] = "Unknown"
     fields["Publisher"] = "Other publisher"
     assert not nps_catalog.parse_page(response(1, 2, 1, [row]), 1, 2)[2][0]["rights_confirmed"]
+
+
+def test_adopt_changed_selection_is_explicit_and_revision_checked(isolated):
+    provider = nps_catalog.PROVIDER
+    _, _, rows = nps_catalog.parse_page(response(1, 2), 1, 2)
+    item = rows[0]
+    rev = item_catalog.replace(provider, rows)
+    rev = item_catalog.select(provider, rev, [item["id"]], True)
+    changed = dict(item, title="New title", rights_confirmed=False)
+    rev = item_catalog.replace(provider, [changed, rows[1]])
+    assert item_catalog.selection(provider)[1][item["id"]] == item
+    with pytest.raises(item_catalog.RevisionConflict):
+        item_catalog.adopt_current(provider, rev-1, item["id"])
+    rev = item_catalog.adopt_current(provider, rev, item["id"])
+    assert item_catalog.selection(provider)[1][item["id"]] == changed
+    with pytest.raises(ValueError, match="No changed metadata"):
+        item_catalog.adopt_current(provider, rev, item["id"])

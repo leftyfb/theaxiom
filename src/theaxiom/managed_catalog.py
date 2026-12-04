@@ -70,6 +70,13 @@ def request(config, data):
                 guard_deselection(provider, set(item_catalog.matching_ids(provider, **filters)) & selected.keys())
             item_catalog.select_matching(provider, fields["revision"], fields["enabled"], **filters)
         fields = {}
+    elif action == "accept-metadata" and set(fields) == {"revision", "item_id"}:
+        with publication.LOCK:
+            sid = child_id(provider, fields["item_id"])
+            if sid in records(provider) or sid in pending() or publication.load().get(sid):
+                raise ValueError("Downloaded or active items require a verified replacement")
+            item_catalog.adopt_current(provider, **fields)
+        fields = {}
     elif action == "download" and fields.keys() in ({"revision"}, {"revision", "ids"}):
         with publication.LOCK:
             return queue(provider, data["source_id"], **fields)
@@ -320,6 +327,8 @@ def decorate(provider, result):
         ready = pdf_source.ready(artifact)
         item.update(installed=ready, installed_bytes=artifact["bytes"] if ready else None,
                     retained=record is not None,
+                    metadata_reviewable=bool(item["metadata_changed"] and record is None
+                        and not enabled.get(sid) and not (jobs.get(sid) and jobs[sid]["state"] in acquisition_queue.PENDING)),
                     published=bool(ready and item["selected"] and enabled.get(sid) and item["rights_confirmed"]),
                     job=jobs.get(sid), downloadable=bool(item["selected"] and not ready
                        and not item["metadata_changed"] and not item["upstream_missing"]

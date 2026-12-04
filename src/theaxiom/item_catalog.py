@@ -162,6 +162,24 @@ def select(provider, revision, ids, enabled):
         return state["revision"]
 
 
+def adopt_current(provider, revision, item_id):
+    """Explicitly accept changed discovery metadata for a selected item."""
+    if type(revision) is not int or not isinstance(item_id, str) or not ID.fullmatch(item_id):
+        raise ValueError("Invalid catalog metadata review")
+    with LOCK:
+        state = _load(provider)
+        if state["revision"] != revision:
+            raise RevisionConflict("Catalog revision changed")
+        selected, current = _items(state["selected"]), _items(state["items"])
+        if item_id not in selected or item_id not in current or selected[item_id] == current[item_id]:
+            raise ValueError("No changed metadata available for the selected item")
+        selected[item_id] = current[item_id]
+        state["selected"] = list(selected.values())
+        state["revision"] += 1
+        _save(provider, state)
+        return state["revision"]
+
+
 def browse(provider, *, query="", place="", format="", selected_only=False, page=1, count=50):
     if (not all(_text(v) for v in (query, place, format))
             or type(selected_only) is not bool or type(page) is not int or page < 1

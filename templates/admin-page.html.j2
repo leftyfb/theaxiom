@@ -2038,6 +2038,10 @@
               const b=document.createElement('button'); b.type='button'; b.className='button';
               b.textContent=title;if(title==='Delete downloaded files')b.classList.add('danger-action'); b.addEventListener('click',fn); actions.append(b);
             };
+            if (item.metadata_reviewable && !active) button('Accept updated metadata',()=>{
+              if(window.confirm('Accept the current upstream metadata for this selection? No file will be downloaded or published.'))
+                perform({action:'accept-metadata',revision,item_id:item.id});
+            });
             if (item.downloadable && !active) button('Download',()=>perform({action:'download',revision,ids:[item.id]}));
             if (item.published) {
               const link=document.createElement('a'); link.href=item.read_path; link.textContent='Open map'; actions.append(link);
@@ -2074,7 +2078,7 @@
           clearTimeout(poll);
           busy=true;
           if(interactive) {
-            operationMessage(message || ({download:'Queuing selected downloads…','publish-selected':'Verifying and publishing selected files…',publish:'Updating publication…',refresh:'Starting catalog refresh…',select:'Saving selection…','select-matching':'Saving selection…',delete:'Deleting files…'})[action?.action] || 'Working…');
+            operationMessage(message || ({download:'Queuing selected downloads…','publish-selected':'Verifying and publishing selected files…',publish:'Updating publication…',refresh:'Starting catalog refresh…',select:'Saving selection…','accept-metadata':'Saving updated metadata…','select-matching':'Saving selection…',delete:'Deleting files…'})[action?.action] || 'Working…');
             el('loading').hidden=false;
           }
           el('results').setAttribute('aria-busy','true');

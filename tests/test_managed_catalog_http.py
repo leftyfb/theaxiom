@@ -84,3 +84,23 @@ def test_catalog_document_lifecycle(app, disk, monkeypatch):  # noqa: F811
     preview = action("delete", revision=revision, item_id=item["id"])
     assert action("delete", revision=revision, item_id=item["id"], confirmation=preview["confirmation"])["deleted"] == 1
     assert not managed_catalog.records(provider)
+
+
+def test_catalog_accept_updated_metadata_without_acquisition(app):  # noqa: F811
+    request, _ = app
+    provider = nps_catalog.PROVIDER
+    _, _, rows = nps_catalog.parse_page(response(1, 5), 1, 5)
+    revision = item_catalog.replace(provider, rows)
+    item = next(i for i in rows if i["format"] == "pdf" and i["rights_confirmed"])
+    def action(name, **fields):
+        return request("/api/item-catalog", dict(source_id=provider, action=name, **fields))
+    revision = action("select", revision=revision, ids=[item["id"]], enabled=True)["revision"]
+    changed = dict(item, title="Updated map title")
+    revision = item_catalog.replace(provider, [changed if i["id"] == item["id"] else i for i in rows])
+    row = action("browse", selected_only=True)["items"][0]
+    assert row["metadata_changed"] and row["metadata_reviewable"] and not row["downloadable"]
+    result = action("accept-metadata", revision=revision, item_id=item["id"])
+    row = next(i for i in result["items"] if i["id"] == item["id"])
+    assert row["title"] == changed["title"] and row["selected"] and row["downloadable"]
+    assert not row["metadata_changed"] and not row["metadata_reviewable"]
+    assert not acquisition_queue.status() and not publication.load()
