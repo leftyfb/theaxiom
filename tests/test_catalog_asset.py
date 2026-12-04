@@ -24,7 +24,9 @@ def jpeg(width=12132, height=9021):
 def archive(name="map.ai", data=b"original production document"):
     result = io.BytesIO()
     with zipfile.ZipFile(result, "w", compression=zipfile.ZIP_DEFLATED) as z:
-        z.writestr(name, data)
+        info = zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
+        info.compress_type = zipfile.ZIP_DEFLATED
+        z.writestr(info, data)
     return result.getvalue()
 
 
@@ -90,3 +92,8 @@ def real_jpeg():
 
 def test_real_jpeg_fixture():
     assert catalog_asset.jpeg_dimensions(io.BytesIO(real_jpeg())) == (16, 12)
+
+
+def wide_jpeg():
+    import base64
+    return base64.b64decode("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAoHBwgHBgoICAgLCgoLDhgQDg0NDh0VFhEYIx8lJCIfIiEmKzcvJik0KSEiMEExNDk7Pj4+JS5ESUM8SDc9Pjv/wAALCAAQBAABAREA/8QAFQABAQAAAAAAAAAAAAAAAAAAAAL/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oACAEBAAA/AKAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAf/9k=")

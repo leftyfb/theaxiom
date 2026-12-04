@@ -19,7 +19,7 @@ from playwright.sync_api import expect, sync_playwright
 from browser_timing import timed_case
 from theaxiom import (
     admin_api, admin_sessions, catalog_store, pdf_source, epub_source,
-    publication, storage, storage_settings,
+    publication, storage, storage_settings, catalog_asset, managed_catalog, item_catalog, nps_catalog,
 )
 from theaxiom.admin_security import PasswordStore, ServerConfig
 
@@ -521,6 +521,60 @@ def exercise_bulk(browser, base, artifacts, catalog):
         context.close()
 
 
+def seed_catalog_assets():
+    from test_catalog_asset import wide_jpeg, archive
+    provider = nps_catalog.PROVIDER
+    paths = {}
+    items = []
+    for index, (kind, data) in enumerate((("jpeg", wide_jpeg()), ("zip", archive())), 1):
+        aid = f"00000000-0000-0000-0000-{index:012d}"
+        item = dict(id=aid, title=f"Fixture catalog {kind}", description="Offline asset",
+                    places=["Fixture park"], keywords=[], edition="2026-01-01", format=kind,
+                    rights="Synthetic test content", rights_confirmed=True,
+                    detail_url=f"https://{nps_catalog.HOST}/HFC/AssetDetail/{aid}")
+        items.append(item)
+        sid = managed_catalog.child_id(provider, aid)
+        artifact = catalog_asset.install_stream(sid, kind, io.BytesIO(data))
+        fields = dict(nps_catalog.document_candidate(item), expected_size_bytes=str(len(data)), sha256=artifact["sha256"])
+        store = managed_catalog.record_store(provider)
+        store.mutate("add", sid, fields, store.get()["revision"])
+        publication.save(sid, True)
+        paths[kind] = catalog_asset.ROUTE_PREFIX+sid
+    revision = item_catalog.replace(provider, items)
+    item_catalog.select(provider, revision, [i["id"] for i in items], True)
+    return paths
+
+
+def exercise_catalog_assets(browser, base, viewport, paths):
+    context = browser.new_context(viewport=viewport, accept_downloads=True)
+    page = context.new_page()
+    try:
+        page.goto(base + paths["jpeg"])
+        image = page.locator(".viewer img")
+        expect(image).to_be_visible()
+        page.wait_for_function("document.querySelector('.viewer img').naturalWidth === 1024")
+        assert image.evaluate("(node) => node.getBoundingClientRect().width") <= viewport["width"]
+        zoom = page.get_by_role("radio", name="200%")
+        zoom.focus()
+        page.keyboard.press("Space")
+        expect(zoom).to_be_checked()
+        viewer = page.get_by_role("region", name="Scrollable map image")
+        assert viewer.evaluate("(node) => node.scrollWidth > node.clientWidth")
+        viewer.focus()
+        page.keyboard.press("ArrowRight")
+        page.wait_for_function("document.querySelector('.viewer').scrollLeft > 0")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.goto(base + paths["zip"])
+        expect(page.get_by_text("verified original ZIP archive", exact=False)).to_be_visible()
+        with page.expect_download() as pending:
+            page.get_by_role("link", name="Download original ZIP").click()
+        download = pending.value
+        assert download.suggested_filename.endswith(".zip")
+        assert Path(download.path()).read_bytes().startswith(b"PK\x03\x04")
+    finally:
+        context.close()
+
+
 def main():
     artifacts = Path(os.environ.get("AXIOM_BROWSER_ARTIFACTS", "/tmp/axiom-browser-artifacts"))
     pdfjs_root = Path(os.environ["AXIOM_TEST_PDFJS_ROOT"]).resolve()
@@ -573,6 +627,14 @@ def main():
                                        artifacts)
                         timed_case("reader-bulk", "desktop", exercise_bulk, browser, f"http://{host}:{port}",
                                    artifacts, catalog)
+                        asset_paths = seed_catalog_assets()
+                        for name, viewport in (("desktop", {"width": 1366, "height": 900}),
+                                               ("mobile", {"width": 390, "height": 844}),
+                                               ("narrow", {"width": 320, "height": 640})):
+                            timed_case("catalog-assets", name, exercise_catalog_assets, browser,
+                                       f"http://{host}:{port}", viewport, asset_paths)
+                        for path in asset_paths.values():
+                            publication.save(path.rsplit("/", 1)[-1], False)
                         # Publication is independent of browser sessions. Withdraw only the
                         # disposable fixtures, then verify every reader entry/asset fails closed.
                         publication.save("reader-pdf", False)
@@ -585,6 +647,8 @@ def main():
                                 "/api/library/epub/reader-epub",
                                 "/api/library/epub/reader-epub/chapter/1",
                                 "/api/library/epub/reader-epub/document.epub",
+                                *asset_paths.values(),
+                                *(path+"/original" for path in asset_paths.values()),
                             ):
                                 response = guard.goto(f"http://{host}:{port}" + route)
                                 assert response.status == 403, (route, response.status)
