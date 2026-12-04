@@ -201,8 +201,9 @@ def _main():
     resource.setrlimit(resource.RLIMIT_CPU, (8, 8))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     kind = sys.argv[1]
-    data = sys.stdin.buffer.read(pdf_source.MAX_BYTES + 1)
-    if kind not in {"pdf", "epub"} or not 0 < len(data) <= pdf_source.MAX_BYTES:
+    limit = pdf_source.MAX_STREAM_BYTES if kind == "pdf" else pdf_source.MAX_BYTES
+    data = sys.stdin.buffer.read(limit + 1)
+    if kind not in {"pdf", "epub"} or not 0 < len(data) <= limit:
         return 1
     sections, partial = _sections(data, kind)
     print(json.dumps(dict(sections=sections, partial=partial)))

@@ -357,10 +357,11 @@ def open_pdf(url, *, format_name="pdf", limit=None, total_seconds=None, offset=0
                 connection.close()
 
 
-def download(source_id, url, *, expected_size=None, expected_sha256=None, capture_validator=False, stop=None):
-    with open_pdf(url) as stream:
+def download(source_id, url, *, expected_size=None, expected_sha256=None, capture_validator=False, stop=None, limit=None):
+    options = {"max_bytes": limit} if limit is not None else {}
+    with open_pdf(url, **({"limit": limit} if limit is not None else {})) as stream:
         artifact = pdf_source.install_stream(source_id, stream, expected_size=expected_size,
-                                             expected_sha256=expected_sha256, **({"stop": stop} if stop else {}))
+                                             expected_sha256=expected_sha256, **options, **({"stop": stop} if stop else {}))
         # Only expose the validator from the exact successful GET that was
         # installed. It is not independent evidence of a newer edition.
         return (artifact, stream.etag) if capture_validator else artifact

@@ -25,7 +25,7 @@ SCHEMA_VERSION = 2
 PROFILE_FIELDS = {"title", "description", "publisher", "edition", "language", "author", "icon_png"}
 CANDIDATE_FIELDS = {"source_url", "expected_size_bytes", "sha256", "publisher_sha1", "publisher_md5", "provenance", "license"}
 KOLIBRI_FIELDS = {"kolibri_channel_id"}
-ITEM_CATALOG_FIELDS = {"catalog_provider"}
+ITEM_CATALOG_FIELDS = {"catalog_provider", "catalog_item_id"}
 DATA_FIELDS = {"data_record_path", "data_columns", "data_title_field", "data_range_labels", "data_index"}
 ARTIFACT_CONFIG_FIELDS = CANDIDATE_FIELDS | DATA_FIELDS | KOLIBRI_FIELDS | ITEM_CATALOG_FIELDS | {"format"}
 DISCOVERY_FIELDS = {"update_method", "update_endpoint", "update_periodic"}
@@ -58,7 +58,10 @@ class RevisionConflict(CatalogError):
 
 
 class CatalogStore:
-    def __init__(self, path: str | Path):
+    def __init__(self, path: str | Path, *, seed_defaults=True, max_entries=MAX_ENTRIES, max_bytes=MAX_CATALOG_BYTES):
+        self.seed_defaults = seed_defaults
+        self.max_entries = max_entries
+        self.max_bytes = max_bytes
         self.path = Path(path)
         self.lock_path = self.path.with_suffix(self.path.suffix + ".lock")
 
@@ -78,20 +81,20 @@ class CatalogStore:
         existing_v2 = False
         try:
             with self.path.open("rb") as stream:
-                raw = stream.read(MAX_CATALOG_BYTES + 1)
+                raw = stream.read(self.max_bytes + 1)
         except FileNotFoundError:
             if self.path.is_symlink():
                 raise CatalogError("catalog cannot be read safely")
-            sources = [self._seed_record(entry) for entry in source_catalog.builtin_sources()]
+            sources = [self._seed_record(entry) for entry in source_catalog.builtin_sources()] if self.seed_defaults else []
             state = {"schema_version": SCHEMA_VERSION, "revision": 0, "updated_at": None,
                      "sources": sources,
-                     "groups": self._default_groups(record["source_id"] for record in sources),
+                     "groups": self._default_groups(record["source_id"] for record in sources) if self.seed_defaults else [],
                      "starter_groups_initialized": True,
                      "seed_version": source_catalog.SEED_CATALOG_VERSION}
         except OSError as exc:
             raise CatalogError("catalog cannot be read safely") from exc
         else:
-            if len(raw) > MAX_CATALOG_BYTES:
+            if len(raw) > self.max_bytes:
                 raise CatalogError("catalog exceeds size limit")
             try:
                 state = json.loads(raw, object_pairs_hook=self._unique_object)
@@ -114,6 +117,12 @@ class CatalogStore:
             else:
                 raise CatalogError("invalid catalog schema")
 
+        if not self.seed_defaults:
+            # Item records use the same validated source format but no starter
+            # sources, organization, or versioned source seeding.
+            if initialize and not existing_v2:
+                self._atomic_write(self._validated_payload(state))
+            return state
         if not state.get("starter_groups_initialized"):
             self._merge_starter_groups(state)
             state["starter_groups_initialized"] = True
@@ -287,15 +296,14 @@ class CatalogStore:
                 raise CatalogError("invalid source tombstones")
             deleted.add(sid)
 
-    @staticmethod
-    def _validate_collection(state):
+    def _validate_collection(self, state):
         required = HEADER_FIELDS | {"sources"}
         if (not required <= state.keys() or state.keys() - (required | {"groups", "starter_groups_initialized", "library_layout", "seed_version", "added_at"})
                 or not isinstance(state["sources"], list)
                 or ("seed_version" in state and (type(state["seed_version"]) is not int or state["seed_version"] < 0))
                 or ("starter_groups_initialized" in state and state["starter_groups_initialized"] is not True)):
             raise CatalogError("invalid catalog schema")
-        if len(state["sources"]) > MAX_ENTRIES:
+        if len(state["sources"]) > self.max_entries:
             raise CatalogError("catalog entry limit exceeded")
 
     def _validate_v2(self, state):
@@ -405,7 +413,7 @@ class CatalogStore:
     def _validated_payload(self, state):
         self._validate_v2(state)
         payload = json.dumps(state, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
-        if len(payload) > MAX_CATALOG_BYTES:
+        if len(payload) > self.max_bytes:
             raise CatalogError("catalog exceeds size limit")
         return payload
 
@@ -446,7 +454,7 @@ class CatalogStore:
             raise CatalogError("title is required")
         if key == "search_enabled" and value not in {"", "yes", "no"}:
             raise CatalogError("search_enabled must be yes or no")
-        if key == "catalog_provider" and value and not ID_RE.fullmatch(value):
+        if key in {"catalog_provider", "catalog_item_id"} and value and not ID_RE.fullmatch(value):
             raise CatalogError("invalid catalog provider")
         if key == "format" and not ID_RE.fullmatch(value):
             raise CatalogError("invalid source format")
@@ -569,6 +577,8 @@ class CatalogStore:
                 if operation == "add":
                     if source_id in records:
                         raise CatalogError("source ID already exists")
+                    if self.seed_defaults and source_id.startswith("catalog-item-"):
+                        raise CatalogError("Reserved managed item ID")
                     record = self._record(source_id, fields)
                     artwork = source_catalog.artwork_default(record)
                     if artwork is not None and "icon_png" in artwork and "icon_png" not in record["profile"]:

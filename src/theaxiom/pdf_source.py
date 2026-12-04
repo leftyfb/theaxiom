@@ -11,6 +11,7 @@ from uuid import uuid4
 from . import acquisition_queue, catalog_store, storage, storage_settings
 
 MAX_BYTES = 16 * 1024 * 1024
+MAX_STREAM_BYTES = 128 * 1024 * 1024
 CHUNK = 128 * 1024
 LOCAL_FILESYSTEMS = storage.LOCAL_FILESYSTEMS
 NETWORK_FILESYSTEMS = storage.NETWORK_FILESYSTEMS
@@ -43,7 +44,7 @@ def valid_source_url(url):
     return bool(valid_url)
 
 
-def pin(source_id, config, *, require_rights=True):
+def pin(source_id, config, *, require_rights=True, max_bytes=MAX_BYTES):
     """Return an import pin only for explicitly documented, bounded PDF content."""
     url = config.get("source_url", "")
     size, digest = config.get("expected_size_bytes", ""), config.get("sha256", "")
@@ -51,9 +52,9 @@ def pin(source_id, config, *, require_rights=True):
     if (not catalog_store.ID_RE.fullmatch(source_id) or config.get("format") != "pdf"
             or (url and not valid_url) or not config.get("provenance", "").strip()
             or (require_rights and not config.get("license", "").strip())
-            or not re.fullmatch(r"[1-9][0-9]{0,7}", size) or int(size) > MAX_BYTES
+            or not re.fullmatch(r"[1-9][0-9]{0,8}", size) or int(size) > max_bytes
             or not re.fullmatch(r"[a-fA-F0-9]{64}", digest)):
-        raise ValueError("PDF publication requires provenance, redistribution rights, size (up to 16 MiB) and SHA-256; any source URL must be plain HTTPS.")
+        raise ValueError(f"PDF publication requires provenance, redistribution rights, size (up to {max_bytes // (1024 * 1024)} MiB) and SHA-256; any source URL must be plain HTTPS.")
     return {"filename": f"{source_id}.{digest.lower()}.pdf", "source_url": url,
             "bytes": int(size), "sha256": digest.lower()}
 
@@ -181,7 +182,7 @@ def unlink_managed_file(directory, stream, name):
 
 
 @contextmanager
-def downloaded_documents(sid, kind):
+def downloaded_documents(sid, kind, *, max_bytes=MAX_BYTES):
     """Hold descriptors for this source's current and retained document files."""
     if not catalog_store.ID_RE.fullmatch(sid) or kind not in {"pdf", "epub"}:
         raise ValueError("Invalid managed document source")
@@ -195,7 +196,7 @@ def downloaded_documents(sid, kind):
                 if not pattern.fullmatch(entry.name):
                     continue
                 size = entry.stat(follow_symlinks=False).st_size
-                if not 0 < size <= MAX_BYTES:
+                if not 0 < size <= max_bytes:
                     raise ValueError("Unexpected downloaded document size")
                 stream = opened.enter_context(_file(directory, mount, entry.name, size))
                 files.append((entry.name, stream, size))
@@ -345,12 +346,12 @@ def import_local(source_id, artifact):
 
 
 
-def install_stream(source_id, stream, *, expected_size=None, expected_sha256=None, stop=None):
-    return _install_stream(source_id, stream, expected_size=expected_size, expected_sha256=expected_sha256, stop=stop)
+def install_stream(source_id, stream, *, expected_size=None, expected_sha256=None, stop=None, max_bytes=MAX_BYTES):
+    return _install_stream(source_id, stream, expected_size=expected_size, expected_sha256=expected_sha256, stop=stop, max_bytes=max_bytes)
 
 
 def _install_stream(source_id, stream, *, expected_size=None, expected_sha256=None,
-                    format_name="pdf", verify=None, stop=None):
+                    format_name="pdf", verify=None, stop=None, max_bytes=MAX_BYTES):
     """Install bounded incoming PDF bytes, returning their observed identity.
 
     The caller must authorize acquisition and persist provenance separately.
@@ -358,10 +359,12 @@ def _install_stream(source_id, stream, *, expected_size=None, expected_sha256=No
     """
     if format_name not in {"pdf", "epub"} or (format_name == "epub" and verify is None):
         raise ValueError("Unsupported document format or missing validator")
+    if type(max_bytes) is not int or not 0 < max_bytes <= (MAX_STREAM_BYTES if format_name == "pdf" else MAX_BYTES):
+        raise ValueError("Invalid bounded document size limit")
     verify = verify or _verify
     if not catalog_store.ID_RE.fullmatch(source_id):
         raise ValueError("Invalid PDF source ID")
-    if expected_size is not None and (type(expected_size) is not int or not 0 < expected_size <= MAX_BYTES):
+    if expected_size is not None and (type(expected_size) is not int or not 0 < expected_size <= max_bytes):
         raise ValueError("Invalid expected PDF size")
     if expected_sha256 is not None and not re.fullmatch(r"[a-fA-F0-9]{64}", expected_sha256):
         raise ValueError("Invalid expected PDF SHA-256")
@@ -370,7 +373,7 @@ def _install_stream(source_id, stream, *, expected_size=None, expected_sha256=No
         if smount != lmount:
             raise ValueError("PDF staging and library must share one mount")
         capacity = os.fstatvfs(staging)
-        budget = min(MAX_BYTES, capacity.f_bavail * capacity.f_frsize - minimum)
+        budget = min(max_bytes, capacity.f_bavail * capacity.f_frsize - minimum)
         if capacity.f_flag & os.ST_RDONLY or budget < (expected_size or 1):
             raise ValueError("Insufficient writable PDF storage capacity")
         temporary = ".import-" + uuid4().hex
@@ -380,7 +383,7 @@ def _install_stream(source_id, stream, *, expected_size=None, expected_sha256=No
             with os.fdopen(fd, "w+b") as target:
                 count = 0
                 digest = hashlib.sha256()
-                limit = min(budget, expected_size or MAX_BYTES)
+                limit = min(budget, expected_size or max_bytes)
                 while True:
                     if stop and stop():
                         raise acquisition_queue.Cancelled()

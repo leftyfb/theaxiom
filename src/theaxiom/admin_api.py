@@ -538,8 +538,9 @@ _DOCUMENT_RETRIES_LOCK = threading.Lock()
 
 
 def _acquire_document(sid, record, config, revision, is_epub, fields, *, adding=False,
-                      auto_title=False, stop=None, activity_trigger="manual"):
+                      auto_title=False, stop=None, activity_trigger="manual", store=None, stream_limit=None):
     """Acquire and commit a document using the caller's publication lock."""
+    store = SOURCE_CATALOG if store is None else store
     stopping = stop or (lambda: False)
     stop_options = {"stop": stop} if stop else {}
     url = config.get("source_url", "")
@@ -565,7 +566,8 @@ def _acquire_document(sid, record, config, revision, is_epub, fields, *, adding=
                 return observed, extracted, getattr(stream, "etag", None)
         observed, etag = pdf_transport.download(
             sid, url, expected_size=int(size) if size else None,
-            expected_sha256=digest, capture_validator=True, **stop_options)
+            expected_sha256=digest, capture_validator=True, **stop_options,
+            **({"limit": stream_limit} if stream_limit is not None else {}))
         return observed, {}, etag
 
     def on_retry(count, delay, _error):
@@ -579,7 +581,7 @@ def _acquire_document(sid, record, config, revision, is_epub, fields, *, adding=
     finally:
         with _DOCUMENT_RETRIES_LOCK:
             _DOCUMENT_RETRIES.pop(sid, None)
-    if not is_epub:
+    if not is_epub and observed["bytes"] <= pdf_source.MAX_BYTES:
         if not record["profile"].get("language"):
             language = pdf_language.installed_language(observed)
             if language:
@@ -608,8 +610,8 @@ def _acquire_document(sid, record, config, revision, is_epub, fields, *, adding=
                                                 "Capability could not be established; policy unchanged.")
     if config.get("update_policy") == "recommend" and capability["recommended_policy"]:
         fields["update_policy"] = capability["recommended_policy"]
-    updated = SOURCE_CATALOG.mutate("add" if adding else "edit", sid, fields, revision,
-                                    activity_action="downloaded", activity_trigger=activity_trigger)
+    updated = store.mutate("add" if adding else "edit", sid, fields, revision,
+                           activity_action="downloaded", activity_trigger=activity_trigger)
     try:
         document_capability.save(next(row for row in updated["sources"] if row["source_id"] == sid), capability)
     except (OSError, ValueError):

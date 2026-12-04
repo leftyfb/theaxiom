@@ -70,7 +70,7 @@ def _load(provider):
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
-        return dict(version=1, revision=0, checked_at=None, items=[], selected=[])
+        return dict(version=1, revision=0, checked_at=None, items=[], selected=[], retained=[])
     with os.fdopen(fd, "rb") as stream:
         info = os.fstat(stream.fileno())
         if (not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077
@@ -81,7 +81,7 @@ def _load(provider):
         raise ValueError("Catalog snapshot exceeds byte limit")
     try:
         state = json.loads(raw)
-        if (set(state) != {"version", "revision", "checked_at", "items", "selected"}
+        if (set(state) != {"version", "revision", "checked_at", "items", "selected", "retained"}
                 or state["version"] != 1
                 or type(state["revision"]) is not int or state["revision"] < 0
                 or type(state["checked_at"]) not in (int, float)
@@ -89,6 +89,7 @@ def _load(provider):
             raise ValueError("Invalid catalog snapshot")
         _items(state["items"])
         _items(state["selected"])
+        _items(state["retained"])
     except (KeyError, TypeError, RecursionError) as exc:
         raise ValueError("Invalid catalog snapshot") from exc
     return state
@@ -142,15 +143,19 @@ def select(provider, revision, ids, enabled):
         state = _load(provider)
         if state["revision"] != revision:
             raise RevisionConflict("Catalog revision changed")
-        available, selected = _items(state["items"]), _items(state["selected"])
+        current, selected, retained = _items(state["items"]), _items(state["selected"]), _items(state["retained"])
+        available = retained | current
         if any(i not in (available if enabled else selected) for i in ids):
             raise ValueError("Unknown catalog item")
         for i in ids:
             if enabled:
                 selected.setdefault(i, available[i])
+                retained.pop(i, None)
             else:
-                selected.pop(i)
+                retained[i] = selected.pop(i)
         state["selected"] = list(selected.values())
+        state["retained"] = list(retained.values())
+        _items(state["retained"])
         state["revision"] += 1
         _items(state["selected"])
         _save(provider, state)
@@ -166,8 +171,7 @@ def browse(provider, *, query="", place="", format="", selected_only=False, page
         state = _load(provider)
     current, selected = _items(state["items"]), _items(state["selected"])
     # Retain selected records missing upstream, including pinned old metadata.
-    records = dict(current)
-    records.update(selected)
+    records = _items(state["retained"]) | current | selected
     matches = []
     for key, item in records.items():
         if selected_only and key not in selected:
@@ -191,6 +195,24 @@ def browse(provider, *, query="", place="", format="", selected_only=False, page
                 catalog_count=len(current), selected_count=len(selected),
                 match_count=len(matches), page=page, count=count,
                 items=matches[start:start + count])
+
+
+def matching_ids(provider, **filters):
+    with LOCK:
+        ids = []
+        page = 1
+        while True:
+            result = browse(provider, page=page, count=MAX_PAGE, **filters)
+            ids.extend(item["id"] for item in result["items"])
+            if page * MAX_PAGE >= result["match_count"]:
+                return ids
+            page += 1
+
+
+def selection(provider):
+    with LOCK:
+        state = _load(provider)
+        return state["revision"], _items(state["selected"]), _items(state["items"])
 
 
 def select_matching(provider, revision, enabled, **filters):
