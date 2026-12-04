@@ -124,3 +124,29 @@ def test_transient_page_timeout_retries_without_partial_cache(isolated, monkeypa
         nps_catalog.refresh()
     assert calls == [1, 2, 2, 2]
     assert item_catalog.browse(nps_catalog.PROVIDER) == before
+
+
+@pytest.mark.parametrize("grant", [None, "", "Full"])
+def test_hfc_public_domain_policy_accepts_older_metadata(grant):
+    row = asset(1)
+    fields = row["Asset"]
+    fields.pop("Copyright", None)
+    fields["ConstraintsInformation"] = {"Constraint": "Public domain"}
+    if grant is not None:
+        fields["ConstraintsInformation"]["GrantingRights"] = grant
+    _, _, items = nps_catalog.parse_page(response(1, 2, 1, [row]), 1, 2)
+    assert items[0]["rights_confirmed"]
+    assert nps_catalog.HFC_POLICY in items[0]["rights"]
+    assert nps_catalog.HFC_POLICY in nps_catalog.document_candidate(items[0])["license"]
+
+
+@pytest.mark.parametrize("constraint,grant", [
+    ("Copyrighted", "Full"), ("Public domain", "Restricted"),
+    ("Public domain", "Unknown"), (None, "Full")])
+def test_hfc_policy_does_not_override_explicit_restrictions(constraint, grant):
+    row = asset(1)
+    row["Asset"]["ConstraintsInformation"] = {"Constraint": constraint, "GrantingRights": grant}
+    _, _, items = nps_catalog.parse_page(response(1, 2, 1, [row]), 1, 2)
+    assert not items[0]["rights_confirmed"]
+    with pytest.raises(ValueError, match="rights"):
+        nps_catalog.document_candidate(items[0])

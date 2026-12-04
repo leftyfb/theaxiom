@@ -31,6 +31,26 @@ def _strings(values):
     return list(dict.fromkeys(_clean(v) for v in values if _clean(v)))[:64]
 
 
+HFC_POLICY = "https://www.nps.gov/subjects/hfc/map-information.htm"
+PUBLIC_DOMAIN_NOTICE = "NPS Harpers Ferry Center Carto maps are in the public domain. Publisher policy: " + HFC_POLICY
+
+
+def _rights(asset):
+    """Use the explicit item classification and Carto-wide publisher policy.
+
+    Older records need not repeat the optional grant or copyright text.
+    Never override an explicit non-public-domain constraint or restricted grant.
+    """
+    constraints = asset.get("ConstraintsInformation") or {}
+    grant = constraints.get("GrantingRights")
+    confirmed = (constraints.get("Constraint") == "Public domain"
+                 and grant in (None, "", "Full"))
+    rights = _clean(asset.get("Copyright"))
+    if confirmed:
+        rights = (PUBLIC_DOMAIN_NOTICE + (" " + rights if rights else ""))[:item_catalog.MAX_FIELD]
+    return rights, confirmed
+
+
 def parse_page(raw, page, count):
     if not isinstance(raw, bytes) or not 0 < len(raw) <= MAX_PAGE_BYTES:
         raise ValueError("Invalid NPS metadata response size")
@@ -72,15 +92,12 @@ def parse_page(raw, page, count):
                 date = datetime.strptime(date, "%m/%d/%Y").date().isoformat()
             except ValueError:
                 date = ""
-            rights = _clean(asset.get("Copyright"))
-            constraints = asset.get("ConstraintsInformation") or {}
+            rights, confirmed = _rights(asset)
             item = dict(id=aid, title=_clean(asset["Title"]),
                         description=_clean(asset.get("AltText") or asset.get("Description")),
                         places=places, keywords=keywords, edition=date,
                         format=_clean(asset.get("ResourceFormat") or asset.get("SubType")).lower(),
-                        rights=rights, rights_confirmed=bool(rights
-                            and constraints.get("Constraint") == "Public domain"
-                            and constraints.get("GrantingRights") == "Full"),
+                        rights=rights, rights_confirmed=confirmed,
                         detail_url=f"https://{HOST}/HFC/AssetDetail/{aid}")
             rows.append(item_catalog.validate_item(item))
         return total, pages, rows
