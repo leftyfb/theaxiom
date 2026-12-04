@@ -349,6 +349,32 @@ def publish_selected(provider, revision):
     return dict(published=published, already_published=already, skipped=skipped, failed=0)
 
 
+def source_status(provider):
+    """Aggregate local child state without changing selection or publication.
+
+    Retained downloads count even if deselected. Published counts require
+    a selected, rights-confirmed, available document, as in public_entries.
+    Use the lock-free publication snapshot so admin polling stays responsive.
+    """
+    if provider not in PROVIDERS:
+        raise ValueError("Unknown catalog provider")
+    _, selected, _ = item_catalog.selection(provider)
+    enabled = publication.snapshot()
+    selected_ids = {child_id(provider, item_id) for item_id, item in selected.items()
+                    if item["rights_confirmed"]}
+    result = dict(downloaded=0, published=0, bytes=0, unavailable=0)
+    for sid, record in records(provider).items():
+        artifact = pin(record)
+        if pdf_source.ready(artifact):
+            result["downloaded"] += 1
+            result["bytes"] += artifact["bytes"]
+            if sid in selected_ids and enabled.get(sid):
+                result["published"] += 1
+        else:
+            result["unavailable"] += 1
+    return result
+
+
 def public_entries(parent):
     provider = provider_for(parent["configuration"])
     if not provider:

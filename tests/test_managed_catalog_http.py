@@ -12,6 +12,9 @@ def test_managed_catalog_browse_select_and_bulk(app):  # noqa: F811
     catalog = request("/api/sources")
     assert source(catalog, sid)["adapter"] == "catalog"
     assert not source(catalog, sid)["installed_verified"]
+    assert source(catalog, sid)["catalog_status"] == dict(downloaded=0, published=0, bytes=0, unavailable=0)
+    assert source(catalog, sid)["download_filter"] == "not-downloaded"
+    assert source(catalog, sid)["publication_filter"] == "unpublished"
     assert "data-item-catalog" in request("/admin")
     def action(name, **fields):
         return request("/api/item-catalog", dict(source_id=sid, action=name, **fields))
@@ -68,6 +71,12 @@ def test_catalog_document_lifecycle(app, disk, monkeypatch):  # noqa: F811
     assert acquisition_queue.run_next(admin_api._execute_batch_job, threading.Event())
     assert acquisition_queue.status()[0]["state"] == "completed"
     assert len(managed_catalog.records(provider)) == 1
+    parent = source(request("/api/sources"), provider)
+    assert parent["installed_verified"] and parent["download_filter"] == "downloaded"
+    assert parent["publication_filter"] == "unpublished"
+    assert parent["catalog_status"] == dict(downloaded=1, published=0, bytes=len(data), unavailable=0)
+    assert "1 downloaded · 0 published" in request("/admin")
+    assert parent["artifact"] is None and parent["publication"] is None
     route = pdf_source.ROUTE_PREFIX + sid
     request(route, status=403)
     progress = action("browse", query="no matching maps")["download_summary"]
@@ -77,6 +86,10 @@ def test_catalog_document_lifecycle(app, disk, monkeypatch):  # noqa: F811
     assert action("publish-selected", revision=revision) == dict(published=1, already_published=0, skipped=1, failed=0)
     assert action("publish-selected", revision=revision) == dict(published=0, already_published=1, skipped=1, failed=0)
     assert action("browse", query="no matching maps")["download_summary"]["published"] == 1
+    parent = source(request("/api/sources"), provider)
+    assert parent["publication_filter"] == "published"
+    assert parent["catalog_status"]["published"] == 1
+    assert "1 downloaded · 1 published" in request("/admin")
     assert item["title"] in request(managed_catalog.ROUTE_PREFIX + provider)
     assert request(route + "/document.pdf", raw=True)[0] == data
     # A direct update retains the current public map until the new file
@@ -133,6 +146,10 @@ def test_catalog_document_lifecycle(app, disk, monkeypatch):  # noqa: F811
     preview = action("delete", revision=revision, item_id=item["id"])
     assert action("delete", revision=revision, item_id=item["id"], confirmation=preview["confirmation"])["deleted"] == 1
     assert not managed_catalog.records(provider)
+    parent = source(request("/api/sources"), provider)
+    assert not parent["installed_verified"] and parent["download_filter"] == "not-downloaded"
+    assert parent["publication_filter"] == "unpublished"
+    assert parent["catalog_status"]["downloaded"] == parent["catalog_status"]["published"] == 0
 
 
 def test_catalog_accept_updated_metadata_without_acquisition(app):  # noqa: F811

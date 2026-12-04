@@ -1922,13 +1922,14 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 sources = self._source_profiles(SOURCE_CATALOG.get(initialize=False))["sources"]
                 enabled = publication.load()
                 installed = [source for source in sources if source["installed_verified"]]
-                published = sum(bool(enabled.get(source["source_id"])) or bool(source.get("kolibri") and source["kolibri"].get("published")) for source in sources)
+                published = sum(bool(enabled.get(source["source_id"])) or bool(source.get("kolibri") and source["kolibri"].get("published"))
+                                or bool((source.get("catalog_status") or {}).get("published")) for source in sources)
                 archives = {source["artifact"]["filename"]: source["artifact"]["bytes"]
                             for source in installed if source.get("artifact")}
                 self._send_json(200, {
                     "total_sources": len(sources), "installed_sources": len(installed),
                     "enabled_sources": published, "disabled_sources": len(sources) - published,
-                    "installed_bytes": sum(archives.values()), "revision": RELEASE_REVISION,
+                    "installed_bytes": sum(archives.values()) + sum((source.get("catalog_status") or {}).get("bytes", 0) for source in installed), "revision": RELEASE_REVISION,
                 })
             except (OSError, ValueError, KeyError, TypeError):
                 self._send_json(503, {"error": "Library overview unavailable"})
@@ -2783,6 +2784,13 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                              "ready_for_publication": verified, "entry_path": "/kolibri/en/learn/"}
                 except (OSError, ValueError, KeyError, sqlite3.Error):
                     native_status = {"configured": False, "error": "Native service unavailable"}
+            catalog_status = None
+            if lifecycles[sid]["adapter"] == "catalog":
+                try:
+                    catalog_status = managed_catalog.source_status(managed_catalog.provider_for(record["configuration"]))
+                    verified = catalog_status["downloaded"] > 0
+                except (catalog_store.CatalogError, OSError, ValueError, sqlite3.Error):
+                    catalog_status = {"error": "Catalog status unavailable"}
             publication_filter = ("unknown" if state and state.get("error") else
                                   "published" if state and state["published"] else "unpublished")
             download_filter = "unknown"
@@ -2803,6 +2811,12 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                     download_filter = "not-downloaded"
             if native_status is not None and not verified and not busy:
                 download_filter = "not-downloaded"
+            if catalog_status is not None:
+                publication_filter = ("unknown" if catalog_status.get("error") else
+                                      "published" if catalog_status["published"] else "unpublished")
+                download_filter = ("unknown" if catalog_status.get("error") else
+                                   "downloaded" if verified else
+                                   "unknown" if catalog_status["unavailable"] else "not-downloaded")
             replacement = candidate = None
             if native_status and native_status.get("candidate"):
                 replacement = {"state": "verified", "sha256": native_status["candidate_digest"]}
@@ -2839,7 +2853,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             sources.append(dict(record, **lifecycles[sid], acquisition=_public_acquisition(job), replacement=replacement, replacement_available=replacement_available,
                                 update_check=update_check if discovery["method"] != "manual" else None,
                                 discovery=discovery, automatic_update=automatic, rights=source_rights.describe(record),
-                                document_capability=document_capability.status(record), kolibri=native_status,
+                                document_capability=document_capability.status(record), kolibri=native_status, catalog_status=catalog_status,
                                 installed_verified=verified, installed_edition=installed_edition,
                                 publication=state, mutation_blocked=busy,
                                 publication_filter=publication_filter, download_filter=download_filter))

@@ -1590,7 +1590,7 @@
           </div>
           {% set update_row = header_state.rows|selectattr('source_id', 'equalto', source.source_id)|first|default({}) %}
           <span class="badge enabled" data-field="update-status" role="status"{% if not update_row %} hidden{% endif %}>{{ update_row.label|default('') }}</span>
-          <span class="badge{% if source.installed_verified %} enabled{% endif %}" data-field="status" role="status">{% if not source.adapter %}Not yet supported{% elif source.installed_verified %}{{ source.artifact.bytes | filesizeformat if source.artifact and source.artifact.bytes is number and source.artifact.bytes > 0 else 'Installed · size unavailable' }}{% elif source.adapter in ('pdf','epub') %}{{ 'Not installed or invalid' if source.artifact else 'Not downloaded' }}{% elif source.acquisition and not catalog.acquisition_stale %}{{ {'downloading':'Downloading','verifying':'Verifying','publishing':'Installing','failed':'Failed','retrying':'Retrying','interrupted':'Interrupted','not_started':'Not downloaded','unavailable':'Service unavailable'}.get(source.acquisition.state,'Waiting for status') }}{% elif catalog.acquisition_stale %}Status unavailable{% elif not source.artifact and not source.mutation_blocked %}Not downloaded{% else %}Waiting for status…{% endif %}</span>
+          <span class="badge{% if source.installed_verified %} enabled{% endif %}" data-field="status" role="status">{% if not source.adapter %}Not yet supported{% elif source.adapter == 'catalog' %}{% set counts = source.catalog_status|default({}, true) %}{% if counts.error %}Status unavailable{% elif counts.downloaded %}{{ counts.downloaded }} downloaded · {{ counts.published }} published{% elif counts.unavailable %}Not installed or invalid{% else %}Not downloaded{% endif %}{% elif source.installed_verified %}{{ source.artifact.bytes | filesizeformat if source.artifact and source.artifact.bytes is number and source.artifact.bytes > 0 else 'Installed · size unavailable' }}{% elif source.adapter in ('pdf','epub') %}{{ 'Not installed or invalid' if source.artifact else 'Not downloaded' }}{% elif source.acquisition and not catalog.acquisition_stale %}{{ {'downloading':'Downloading','verifying':'Verifying','publishing':'Installing','failed':'Failed','retrying':'Retrying','interrupted':'Interrupted','not_started':'Not downloaded','unavailable':'Service unavailable'}.get(source.acquisition.state,'Waiting for status') }}{% elif catalog.acquisition_stale %}Status unavailable{% elif not source.artifact and not source.mutation_blocked %}Not downloaded{% else %}Waiting for status…{% endif %}</span>
           <span class="badge" data-batch-status role="status" hidden></span>
           <progress class="summary-progress" data-field="summary-progress" max="100" value="0" aria-label="Active download progress" hidden></progress>
         </summary>
@@ -4747,6 +4747,13 @@
 
             if (source && !source.adapter) {
               card.querySelector('[data-field="status"]').textContent = 'Not yet supported';
+            } else if (source?.adapter === 'catalog') {
+              const counts = source.catalog_status;
+              const badge = card.querySelector('[data-field="status"]');
+              badge.textContent = !counts || counts.error ? 'Status unavailable' :
+                counts.downloaded ? counts.downloaded+' downloaded · '+counts.published+' published' :
+                counts.unavailable ? 'Not installed or invalid' : 'Not downloaded';
+              badge.className = 'badge' + (counts?.downloaded ? ' enabled' : '');
             } else if (['pdf','epub'].includes(source?.adapter)) {
               card.querySelector('[data-field="status"]').textContent = source.installed_verified ? size(source.artifact?.bytes) : (source.artifact ? 'Not installed or invalid' : 'Not downloaded');
               card.querySelector('[data-field="status"]').className = 'badge' + (source.installed_verified ? ' enabled' : '');

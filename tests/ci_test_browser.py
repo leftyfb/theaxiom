@@ -2803,12 +2803,17 @@ def exercise_managed_catalog_progress(browser, viewport):
             route.fulfill(json=dict(revision=1,catalog_count=965,match_count=2,selected_count=2,
                 checked_at=1795000000, stale=False, refresh="idle", items=[],download_summary=summary))
         elif path == "sources":
-            route.fulfill(json=dict(sources=[source],revision=1,available_updates=0))
+            counts = dict(downloaded=summary["downloaded"], published=summary["published"], bytes=0, unavailable=0)
+            route.fulfill(json=dict(sources=[dict(source, catalog_status=counts,
+                installed_verified=bool(counts["downloaded"]),
+                download_filter="downloaded" if counts["downloaded"] else "not-downloaded",
+                publication_filter="published" if counts["published"] else "unpublished")],
+                revision=1,available_updates=0))
         else:
             route.fulfill(json={})
     try:
         page.route("http://fixture.local/admin/sources", lambda route: route.fulfill(
-            content_type="text/html", body=render([source],admin_page="sources",session_csrf_token="fixture")))
+            content_type="text/html", body=render([dict(source, catalog_status=dict(downloaded=0,published=0,bytes=0,unavailable=0))],admin_page="sources",session_csrf_token="fixture")))
         page.route("http://fixture.local/api/*",api)
         mock_idle_update_notifications(page)
         page.on("dialog",lambda dialog: dialog.accept())
@@ -2831,6 +2836,10 @@ def exercise_managed_catalog_progress(browser, viewport):
         card.locator("[data-items-publish]").click()
         expect(card.locator("[data-items-operation]")).to_contain_text("2 published")
         assert calls.count("publish-selected")==1
+        expect(card.locator('[data-field="status"]')).to_have_text("2 downloaded · 2 published",timeout=10000)
+        expect(card).to_have_attribute("data-filter-download","downloaded")
+        expect(card).to_have_attribute("data-filter-publication","published")
+        expect(card.locator('[data-field="publication-toggle"]')).to_have_count(0)
         expect(card.locator("[data-items-update]")).to_be_disabled()
         card.locator("[data-items-check]").click()
         expect(card.locator("[data-items-operation]")).to_contain_text("2 content check(s) queued")
