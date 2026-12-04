@@ -12,6 +12,7 @@ from . import acquisition_queue, catalog_store, storage, storage_settings
 
 MAX_BYTES = 16 * 1024 * 1024
 MAX_STREAM_BYTES = 128 * 1024 * 1024
+MAX_CATALOG_ASSET_BYTES = 256 * 1024 * 1024
 CHUNK = 128 * 1024
 LOCAL_FILESYSTEMS = storage.LOCAL_FILESYSTEMS
 NETWORK_FILESYSTEMS = storage.NETWORK_FILESYSTEMS
@@ -78,7 +79,7 @@ def _check_directory(fd, mount_id):
 
 @contextmanager
 def _directory(branch, *, writing=False, format_name="pdf"):
-    if format_name not in {"pdf", "epub", "zim", "pmtiles", "json", "csv", "kolibri"}:
+    if format_name not in {"pdf", "epub", "zim", "pmtiles", "json", "csv", "kolibri", "jpeg", "zip"}:
         raise ValueError("Unsupported storage format")
     config = storage_settings.load_settings()
     root = Path(config["storage_root"])
@@ -186,7 +187,7 @@ def unlink_managed_file(directory, stream, name):
 def downloaded_documents(sid, kind, *, max_bytes=None):
     """Hold descriptors for this source's current and retained document files."""
     max_bytes = MAX_BYTES if max_bytes is None else max_bytes
-    if not catalog_store.ID_RE.fullmatch(sid) or kind not in {"pdf", "epub"}:
+    if not catalog_store.ID_RE.fullmatch(sid) or kind not in {"pdf", "epub", "jpeg", "zip"}:
         raise ValueError("Invalid managed document source")
     pattern = re.compile(re.escape(sid) + r"\.[a-f0-9]{64}\." + kind)
     with _directory("library", writing=True, format_name=kind) as (directory, mount, _), ExitStack() as opened:
@@ -359,10 +360,12 @@ def _install_stream(source_id, stream, *, expected_size=None, expected_sha256=No
     The caller must authorize acquisition and persist provenance separately.
     A computed digest is not an independent publisher attestation.
     """
-    if format_name not in {"pdf", "epub"} or (format_name == "epub" and verify is None):
+    if format_name not in {"pdf", "epub", "jpeg", "zip"} or (format_name != "pdf" and verify is None):
         raise ValueError("Unsupported document format or missing validator")
     max_bytes = MAX_BYTES if max_bytes is None else max_bytes
-    if type(max_bytes) is not int or not 0 < max_bytes <= (MAX_STREAM_BYTES if format_name == "pdf" else MAX_BYTES):
+    ceiling = (MAX_STREAM_BYTES if format_name == "pdf" else
+               MAX_BYTES if format_name == "epub" else MAX_CATALOG_ASSET_BYTES)
+    if type(max_bytes) is not int or not 0 < max_bytes <= ceiling:
         raise ValueError("Invalid bounded document size limit")
     verify = verify or _verify
     if not catalog_store.ID_RE.fullmatch(source_id):
