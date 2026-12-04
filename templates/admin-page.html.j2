@@ -140,6 +140,33 @@
     .source-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
     .button:disabled { opacity: .55; cursor: not-allowed; }
     .source-card progress { width: 100%; accent-color: var(--green); height: .9rem; }
+    .item-catalog { min-width:0; margin:.5rem 0; font-size:.9rem; }
+    .item-catalog [hidden] { display:none !important; }
+    .item-catalog .button { box-sizing:border-box; min-height:36px; padding:.35rem .6rem; font-size:.85rem; line-height:1.3; white-space:normal; }
+    .item-catalog-toolbar { display:flex; gap:.45rem; flex-wrap:wrap; }
+    .item-catalog-controls,.item-selection { margin-top:.65rem; padding:.7rem; border:1px solid var(--line); border-radius:.55rem; min-width:0; }
+    .item-search { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.4rem; }
+    .item-search input,.item-filters select { font:inherit; min-width:0; max-width:100%; box-sizing:border-box; border:1px solid var(--line); background:var(--paper); border-radius:.35rem; padding:.45rem; color:inherit; }
+    .item-filters { display:flex; flex-wrap:wrap; align-items:center; gap:.6rem; margin-top:.5rem; }
+    .item-filters label { display:flex; gap:.3rem; align-items:center; }
+    .item-caption,.item-message { font-size:.8rem; color:var(--muted); margin:.45rem 0 0; overflow-wrap:anywhere; }
+    .item-message { color:var(--dark); font-weight:600; }
+    .item-action-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.4rem; }
+    .item-catalog .item-primary { background:var(--green); border-color:var(--green); color:white; }
+    .item-download-status { margin-top:.6rem; padding-top:.55rem; border-top:1px solid var(--line); }
+    .item-download-status p { margin:0 0 .3rem; font-size:.8rem; overflow-wrap:anywhere; }
+    .item-results { margin-top:.55rem; }
+    .item-row { display:grid; grid-template-columns:auto minmax(0,1fr); gap:.25rem .45rem; padding:.7rem 0; border-bottom:1px solid var(--line); }
+    .item-row input[type=checkbox] { margin:.2rem 0 0; align-self:start; accent-color:var(--green); }
+    .item-title { font-weight:650; color:var(--dark); overflow-wrap:anywhere; }
+    .item-row-detail { grid-column:2; font-size:.8rem; color:var(--muted); overflow-wrap:anywhere; }
+    .item-row-status { grid-column:2; font-size:.8rem; font-weight:600; color:var(--green); overflow-wrap:anywhere; }
+    .item-row-actions { grid-column:2; display:flex; gap:.35rem; flex-wrap:wrap; align-items:center; }
+    .item-row-actions .button { font-size:.8rem; }
+    .item-row-actions .danger-action { color:#a12820; border-color:#d7aaa5; }
+    .item-pagination { display:flex; justify-content:space-between; gap:.35rem; align-items:center; margin-top:.55rem; font-size:.8rem; color:var(--muted); }
+    @media (pointer:coarse) { .item-catalog .button,.item-search input,.item-filters select { min-height:44px; } }
+    @media (max-width:360px) { .item-catalog-controls,.item-selection { padding:.45rem; } .item-action-grid { grid-template-columns:1fr; } }
     .source-card { padding: 0; margin: .65rem 0; }
     .source-row { position:relative; margin:.65rem 0; }
     .source-row > .source-card { margin:0; }
@@ -1638,31 +1665,39 @@
           {% endif %}
           {% endif %}
           {% if source.adapter == "catalog" %}
-          <section data-item-catalog>
-            <button class="button" type="button" data-items-open aria-expanded="false">Browse catalog</button>
+          <section data-item-catalog class="item-catalog">
+            <div class="item-catalog-toolbar">
+              <button class="button" type="button" data-items-open aria-expanded="false">Browse catalog</button>
+              <button class="button" type="button" data-items-refresh hidden>Refresh catalog</button>
+            </div>
             <div data-items-panel hidden>
-              <div class="source-actions">
-                <button class="button" type="button" data-items-refresh>Refresh catalog</button>
-                <label>Search catalog <input type="search" data-items-query maxlength="256"></label>
-                <label>Format <select data-items-format><option value="">All formats</option><option value="pdf">PDF</option><option value="jpg">JPEG</option><option value="jpeg">JPEG (alternate)</option><option value="zip">ZIP</option></select></label>
-                <label><input type="checkbox" data-items-selected> Selected only</label>
-                <button class="button" type="button" data-items-search>Search</button>
+              <div class="item-catalog-controls">
+                <div class="item-search">
+                  <input type="search" aria-label="Search catalog" placeholder="Search maps, parks, states…" data-items-query maxlength="256">
+                  <button class="button" type="button" data-items-search>Search</button>
+                </div>
+                <div class="item-filters">
+                  <label>Format <select data-items-format><option value="">All formats</option><option value="pdf">PDF</option><option value="jpeg">JPEG</option><option value="zip">ZIP</option></select></label>
+                  <label><input type="checkbox" data-items-selected> Selected only</label>
+                </div>
+                <p data-items-feedback class="item-caption" role="status" aria-live="polite"></p>
+                <progress data-items-loading aria-label="Catalog operation in progress" hidden></progress>
+                <p data-items-operation class="item-message" role="status" aria-live="polite" hidden></p>
               </div>
-              <p data-items-feedback role="status" aria-live="polite"></p>
-              <progress data-items-loading aria-label="Catalog operation in progress" hidden></progress>
-              <p data-items-operation role="status" aria-live="polite" hidden></p>
-              <div class="source-actions">
-                <button class="button" type="button" data-items-select-all>Select matching</button>
-                <button class="button" type="button" data-items-deselect-all>Deselect matching</button>
-                <button class="button" type="button" data-items-download>Download selected PDFs</button>
-                <button class="button" type="button" data-items-publish>Publish selected</button>
+              <div class="item-selection">
+                <div class="item-action-grid">
+                  <button class="button" type="button" data-items-select-all>Select matching</button>
+                  <button class="button" type="button" data-items-deselect-all>Deselect matching</button>
+                  <button class="button item-primary" type="button" data-items-download disabled>Download selected PDFs</button>
+                  <button class="button item-primary" type="button" data-items-publish disabled>Publish selected</button>
+                </div>
+                <div data-items-download-status class="item-download-status" hidden>
+                  <p data-items-download-label role="status" aria-live="polite"></p>
+                  <progress data-items-download-progress aria-label="Selected file download progress" max="1" value="0"></progress>
+                </div>
               </div>
-              <div data-items-download-status hidden>
-                <p data-items-download-label role="status" aria-live="polite"></p>
-                <progress data-items-download-progress aria-label="Selected file download progress" max="1" value="0"></progress>
-              </div>
-              <div data-items-results></div>
-              <div class="source-actions"><button class="button" type="button" data-items-prev>Previous</button><span data-items-page></span><button class="button" type="button" data-items-next>Next</button></div>
+              <div data-items-results class="item-results"></div>
+              <div class="item-pagination"><button class="button" type="button" data-items-prev>Previous</button><span data-items-page></span><button class="button" type="button" data-items-next>Next</button></div>
             </div>
           </section>
           {% endif %}
@@ -1937,7 +1972,7 @@
       for (const root of document.querySelectorAll('[data-item-catalog]')) {
         const sid = root.closest('[data-source-id]').dataset.sourceId;
         const el = name => root.querySelector('[data-items-'+name+']');
-        let page = 1, revision = 0, busy = false, poll = null;
+        let page = 1, revision = 0, busy = false, poll = null, deferred = null;
         let downloadSummary = null;
         const operationMessage = message => {el('operation').textContent=message;el('operation').hidden=!message;};
         const renderDownload = summary => {
@@ -1956,6 +1991,7 @@
             summary.published+' published'].filter(Boolean).join(' · ');
           const bar=el('download-progress');bar.hidden=!total;bar.max=Math.max(1,total);bar.value=finished;
           el('publish').disabled=busy || !summary.publishable;
+          el('download').disabled=busy || !summary.downloadable;
         };
         let filters = {query:'', format:'', selected_only:false};
         const send = async data => {
@@ -1970,38 +2006,41 @@
         const render = result => {
           revision = result.revision;
           renderDownload(result.download_summary);
-          el('feedback').textContent = (result.catalog_count ? result.catalog_count+' catalog items · ' : 'No cached catalog · ')+
+          el('feedback').textContent = (result.catalog_count ? result.match_count+' matching / '+result.catalog_count+' catalog items · ' : 'No cached catalog · ')+
             result.selected_count+' selected'+(result.checked_at ? ' · Refreshed '+new Date(result.checked_at*1000).toLocaleString() : '')+
             (result.stale ? ' · Cache stale' : '')+(result.refresh==='running' ? ' · Refreshing…' :
             result.refresh==='failed' ? ' · Refresh failed; previous cache retained' : '');
           const list = el('results'); list.replaceChildren();
+          if(!result.items.length) {const empty=document.createElement('p');empty.className='item-caption';empty.textContent=result.catalog_count?'No matching items.':'Refresh catalog to load available items.';list.append(empty);}
           for (const item of result.items) {
-            const row = document.createElement('div'); row.className = 'source-note';
+            const row = document.createElement('div'); row.className = 'item-row';
             const label = document.createElement('label');
             const check = document.createElement('input'); check.type='checkbox'; check.checked=item.selected;
             const active = item.job && ['queued','running'].includes(item.job.state);
             check.disabled = Boolean(active || item.published || (item.upstream_missing && !item.selected && !item.installed));
-            label.append(check, document.createTextNode(' '+item.title)); row.append(label);
-            const details = document.createElement('div');
+            check.id='catalog-check-'+sid+'-'+item.id;
+            label.htmlFor=check.id;label.className='item-title';label.textContent=item.title;row.append(check,label);
+            const details = document.createElement('div'); details.className='item-row-detail';
             details.textContent = [item.format.toUpperCase() || 'Unknown format',item.edition || 'Date unknown',
               ...item.places,item.rights_confirmed?'Public domain (publisher metadata)':'Rights need review',
               ...(item.upstream_missing?['No longer listed upstream']:[]),
               ...(item.metadata_changed?['Upstream metadata changed']:[])].join(' · ');
             row.append(details);
-            const status = document.createElement('div');
+            const status = document.createElement('div');status.className='item-row-status';
             status.textContent = item.published?'Published':item.installed?'Downloaded':
-              active?item.job.state:item.job && item.job.state==='failed'?'Download failed: '+item.job.detail:
+              active?(item.job.state==='running'?'Downloading…':'Queued'):item.job && ['failed','cancelled','interrupted'].includes(item.job.state)?'Download '+item.job.state+(item.job.detail?' · '+item.job.detail:''):
               item.format!=='pdf'?'Not yet supported for download':'Not downloaded';
             if(item.installed_bytes) status.textContent += ' · '+(item.installed_bytes/1048576).toFixed(1)+' MiB';
             else if(item.format==='pdf') status.textContent += ' · Download size unknown';
             row.append(status);
+            const actions=document.createElement('div');actions.className='item-row-actions';row.append(actions);
             const button = (title, fn) => {
               const b=document.createElement('button'); b.type='button'; b.className='button';
-              b.textContent=title; b.addEventListener('click',fn); row.append(b);
+              b.textContent=title;if(title==='Delete downloaded files')b.classList.add('danger-action'); b.addEventListener('click',fn); actions.append(b);
             };
             if (item.downloadable && !active) button('Download',()=>perform({action:'download',revision,ids:[item.id]}));
             if (item.published) {
-              const link=document.createElement('a'); link.href=item.read_path; link.textContent='Open map'; row.append(link);
+              const link=document.createElement('a'); link.href=item.read_path; link.textContent='Open map'; actions.append(link);
               button('Unpublish',()=>perform({action:'publish',revision,item_id:item.id,enabled:false}));
             } else if(item.installed && item.selected && item.rights_confirmed && !active) {
               button('Publish',()=>perform({action:'publish',revision,item_id:item.id,enabled:true}));
@@ -2030,16 +2069,16 @@
           if ((result.refresh==='running' || (downloadSummary && (downloadSummary.queued || downloadSummary.running)) || result.items.some(i=>i.job && ['queued','running'].includes(i.job.state))) && !el('panel').hidden) poll=setTimeout(()=>perform(),1200);
         };
         async function perform(action, message) {
-          if (busy) return;
+          const interactive=Boolean(action || message);
+          if (busy) {if(interactive) {deferred=[action,message]; if(message)operationMessage(message);} return;}
           clearTimeout(poll);
           busy=true;
-          const interactive=Boolean(action || message);
           if(interactive) {
             operationMessage(message || ({download:'Queuing selected downloads…','publish-selected':'Verifying and publishing selected files…',publish:'Updating publication…',refresh:'Starting catalog refresh…',select:'Saving selection…','select-matching':'Saving selection…',delete:'Deleting files…'})[action?.action] || 'Working…');
             el('loading').hidden=false;
           }
           el('results').setAttribute('aria-busy','true');
-          for (const control of root.querySelectorAll('button:not([data-items-open]),input,select')) {
+          for (const control of root.querySelectorAll(interactive?'button:not([data-items-open]),input,select':'[data-items-results] button,[data-items-results] input')) {
             control.dataset.itemsPreviouslyDisabled=String(control.disabled);
             control.disabled=true;
           }
@@ -2068,13 +2107,15 @@
               control.disabled=control.dataset.itemsPreviouslyDisabled==='true';
               delete control.dataset.itemsPreviouslyDisabled;
             }
-            if(downloadSummary) el('publish').disabled=!downloadSummary.publishable;
+            if(downloadSummary) {el('publish').disabled=!downloadSummary.publishable;el('download').disabled=!downloadSummary.downloadable;}
             el('results').removeAttribute('aria-busy');el('loading').hidden=true;
             if(errorText || outcome || interactive) operationMessage(errorText || outcome);
+            if(deferred) {const next=deferred;deferred=null;perform(...next);}
           }
         }
         el('open').addEventListener('click',()=>{el('panel').hidden=!el('panel').hidden;
           el('open').setAttribute('aria-expanded',String(!el('panel').hidden));
+          el('open').textContent=el('panel').hidden?'Browse catalog':'Hide catalog';el('refresh').hidden=el('panel').hidden;
           if (!el('panel').hidden) perform(undefined,'Loading catalog…'); else clearTimeout(poll);});
         el('refresh').addEventListener('click',()=>perform({action:'refresh'}));
         el('download').addEventListener('click',()=>{if(window.confirm('Download eligible selected PDFs? Up to 128 MiB per item will be reserved.')) perform({action:'download',revision});});

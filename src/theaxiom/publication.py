@@ -16,16 +16,25 @@ def state_path():
     return storage_settings.SETTINGS_PATH.with_name("publication.json")
 
 
+def snapshot():
+    """Atomic file snapshot for advisory admin display only, never authorization.
+
+    A download holds LOCK for its transaction; status polling must not wait
+    for the transfer. Writers replace the complete publication file atomically.
+    """
+    try:
+        data = json.loads(state_path().read_text())
+    except FileNotFoundError:
+        return {}
+    if not isinstance(data, dict) or any(not catalog_store.ID_RE.fullmatch(k) or type(v) is not bool
+                                         for k, v in data.items()):
+        raise ValueError("invalid publication state")
+    return data
+
+
 def load():
     with LOCK:
-        try:
-            data = json.loads(state_path().read_text())
-        except FileNotFoundError:
-            return {}
-        if not isinstance(data, dict) or any(not catalog_store.ID_RE.fullmatch(k) or type(v) is not bool
-                                             for k, v in data.items()):
-            raise ValueError("invalid publication state")
-        return data
+        return snapshot()
 
 
 def save(source_id, enabled):

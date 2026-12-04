@@ -287,15 +287,16 @@ def public_record(catalog, sid):
 
 
 def decorate(provider, result):
-    installed, enabled = records(provider), publication.load()
+    # Advisory status: do not block on the lock held by a running transfer.
+    installed, enabled = records(provider), publication.snapshot()
     jobs = {}
     for job in acquisition_queue.status():
         jobs.setdefault(job["source_id"], job)
-    _, selected, _ = item_catalog.selection(provider)
+    _, selected, current = item_catalog.selection(provider)
     # Include every selected item, even if outside the current filter/page.
     # Job bytes represent reservations, not actual transfer progress.
     summary = dict(queued=0, running=0, completed=0, failed=0, cancelled=0,
-                   interrupted=0, downloaded=0, published=0, publishable=0)
+                   interrupted=0, downloaded=0, published=0, publishable=0, downloadable=0)
     for item_id, item in selected.items():
         sid = child_id(provider, item_id)
         job = jobs.get(sid)
@@ -308,6 +309,9 @@ def decorate(provider, result):
             elif not enabled.get(sid) and item["rights_confirmed"] and not (
                     job and job["state"] in acquisition_queue.PENDING):
                 summary["publishable"] += 1
+        elif (not enabled.get(sid) and current.get(item_id) == item and item["format"] == "pdf"
+              and item["rights_confirmed"] and not (job and job["state"] in acquisition_queue.PENDING)):
+            summary["downloadable"] += 1
     result["download_summary"] = summary
     for item in result["items"]:
         sid = child_id(provider, item["id"])

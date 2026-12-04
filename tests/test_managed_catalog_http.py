@@ -53,6 +53,18 @@ def test_catalog_document_lifecycle(app, disk, monkeypatch):  # noqa: F811
     assert action("download", revision=revision, ids=[item["id"]])["queued"] == 1
     progress = action("browse", query="no matching maps")["download_summary"]
     assert progress["queued"] == 1 and progress["downloaded"] == 0
+    # The acquisition transaction holds publication.LOCK; status must still respond.
+    finished = threading.Event()
+    observed = []
+    def poll():
+        observed.append(action("browse", query="no matching maps")["download_summary"])
+        finished.set()
+    with publication.LOCK:
+        worker = threading.Thread(target=poll, daemon=True)
+        worker.start()
+        assert finished.wait(3), "catalog status blocked by acquisition lock"
+    worker.join(timeout=3)
+    assert observed[0]["queued"] == 1
     assert acquisition_queue.run_next(admin_api._execute_batch_job, threading.Event())
     assert acquisition_queue.status()[0]["state"] == "completed"
     assert len(managed_catalog.records(provider)) == 1

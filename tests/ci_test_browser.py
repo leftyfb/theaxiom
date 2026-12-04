@@ -2760,6 +2760,71 @@ def exercise_structured_reader(browser, viewport):
         page.close()
 
 
+
+def exercise_managed_catalog_progress(browser, viewport):
+    from test_admin_page_template import profile, render
+    from playwright.sync_api import expect
+
+    page = browser.new_page(viewport=viewport)
+    source = profile("nps-maps", "National Park Service Maps", format="catalog", catalog_provider="nps-maps")
+    summary = dict(queued=0, running=0, completed=0, failed=0, cancelled=0, interrupted=0,
+                   downloaded=0, published=0, publishable=0, downloadable=2)
+    calls = []
+    search_delay = False
+    def api(route):
+        nonlocal search_delay
+        path = route.request.url.rsplit("/", 1)[-1]
+        if path == "item-catalog":
+            req = route.request.post_data_json
+            calls.append(req["action"])
+            if req["action"] == "download":
+                summary.update(queued=2, downloadable=0)
+                route.fulfill(json={"queued":2})
+                return
+            if req["action"] == "publish-selected":
+                summary.update(published=2, publishable=0)
+                route.fulfill(json=dict(published=2, already_published=0, skipped=0, failed=0))
+                return
+            if req.get("query") == "Massachusetts" and not search_delay:
+                search_delay=True
+                # Record the visible busy state before delivering results.
+                page.evaluate("window.catalogSearchBusy = document.querySelector('[data-items-operation]').textContent")
+            route.fulfill(json=dict(revision=1,catalog_count=965,match_count=2,selected_count=2,
+                checked_at=1795000000, stale=False, refresh="idle", items=[],download_summary=summary))
+        elif path == "sources":
+            route.fulfill(json=dict(sources=[source],revision=1,available_updates=0))
+        else:
+            route.fulfill(json={})
+    try:
+        page.route("http://fixture.local/admin/sources", lambda route: route.fulfill(
+            content_type="text/html", body=render([source],admin_page="sources",session_csrf_token="fixture")))
+        page.route("http://fixture.local/api/*",api)
+        mock_idle_update_notifications(page)
+        page.on("dialog",lambda dialog: dialog.accept())
+        page.goto("http://fixture.local/admin/sources")
+        card=page.locator("#source-nps-maps")
+        card.locator("summary").click()
+        card.locator("[data-items-open]").click()
+        expect(card.locator("[data-items-feedback]")).to_contain_text("965 catalog items")
+        card.locator("[data-items-query]").fill("Massachusetts")
+        card.locator("[data-items-search]").click()
+        expect(card.locator("[data-items-loading]")).to_be_hidden()
+        assert page.evaluate("window.catalogSearchBusy") == "Searching catalog…"
+        card.locator("[data-items-download]").click()
+        expect(card.locator("[data-items-operation]")).to_contain_text("2 download(s) queued")
+        expect(card.locator("[data-items-download-label]")).to_contain_text("2 queued")
+        summary.update(queued=1,running=1)
+        expect(card.locator("[data-items-download-label]")).to_contain_text("1 downloading",timeout=10000)
+        summary.update(queued=0,running=0,completed=2,downloaded=2,publishable=2)
+        expect(card.locator("[data-items-download-label]")).to_contain_text("2 of 2 jobs finished",timeout=10000)
+        card.locator("[data-items-publish]").click()
+        expect(card.locator("[data-items-operation]")).to_contain_text("2 published")
+        assert calls.count("publish-selected")==1
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    finally:
+        page.close()
+
+
 def main():
     # Keep the unsharded local entry point identical. CI isolates only the
     # two expensive, fully route-mocked polling scenarios per viewport;
@@ -2768,6 +2833,7 @@ def main():
     polling_scenarios = (
         ("batch-update", exercise_batch_update_journey),
         ("kolibri-transfer-poll", exercise_kolibri_transfer_poll),
+        ("managed-catalog-progress", exercise_managed_catalog_progress),
     )
     viewports = (
         ("desktop", {"width": 1366, "height": 900}),
@@ -2841,6 +2907,7 @@ def main():
                                         ("batch-update", exercise_batch_update_journey),
                                         ("history-poll", exercise_history_poll),
                                         ("kolibri-transfer-poll", exercise_kolibri_transfer_poll),
+                                        ("managed-catalog-progress", exercise_managed_catalog_progress),
                                         ("automatic-eligibility", exercise_automatic_eligibility),
                                         ("source-order", exercise_source_order),
                                         ("source-reconciliation", exercise_source_revision_reconciliation),
