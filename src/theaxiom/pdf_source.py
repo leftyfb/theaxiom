@@ -437,6 +437,39 @@ def installed(artifact, *, verify=False):
             yield stream
 
 
+def verified_document_batch(artifacts, *, format_name, verify):
+    """Fully verify each pinned file using one checked storage directory per pass.
+
+    No cross-request integrity cache: even same-size in-place changes are checked.
+    Direct readers and administrative verification retain their existing paths.
+    """
+    if format_name not in {"pdf", "epub"}:
+        raise ValueError("Unsupported document format")
+    if not artifacts:
+        return set()
+    verified = set()
+    try:
+        with _directory("library", format_name=format_name) as (directory, mount, _):
+            for artifact in artifacts:
+                filename = artifact["filename"]
+                if not re.fullmatch(r"[a-z0-9-]{1,63}\.[a-f0-9]{64}\." + format_name, filename):
+                    continue
+                try:
+                    with _file(directory, mount, filename, artifact["bytes"]) as stream:
+                        verify(stream, artifact)
+                    verified.add(filename)
+                except (OSError, ValueError):
+                    continue
+            # Reject the entire pass if the named directory or mount changed.
+            with _directory("library", format_name=format_name) as (current, current_mount, _):
+                before, after = os.fstat(directory), os.fstat(current)
+                if mount != current_mount or (before.st_dev, before.st_ino) != (after.st_dev, after.st_ino):
+                    return set()
+    except (OSError, ValueError):
+        return set()
+    return verified
+
+
 def ready(artifact, *, verify=False):
     if artifact:
         try:

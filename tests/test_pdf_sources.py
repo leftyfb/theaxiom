@@ -744,3 +744,29 @@ def test_archive_reference_metadata_and_text_search_is_publication_gated(pdf_app
     lookup("offline lathe", 404)
     lookup("University", 404)
     request(path, status=403)
+
+
+def test_document_batch_verifies_bytes_and_reuses_checked_directory(disk, monkeypatch):
+    from contextlib import contextmanager
+    from io import BytesIO
+
+    artifacts = [pdf_source.install_stream(sid, BytesIO(document())) for sid in ("batch-first", "batch-second", "batch-third")]
+    original = pdf_source._directory
+    openings = []
+    @contextmanager
+    def track(*args, **kwargs):
+        openings.append(kwargs.get("format_name"))
+        with original(*args, **kwargs) as result:
+            yield result
+    monkeypatch.setattr(pdf_source, "_directory", track)
+    def check():
+        return pdf_source.verified_document_batch(artifacts, format_name="pdf", verify=pdf_source._verify)
+    assert check() == {a["filename"] for a in artifacts}
+    assert openings == ["pdf", "pdf"]
+    # A same-size edit must fail even when the previous request verified it.
+    with original("library") as (directory, _, __):
+        fd = os.open(artifacts[0]["filename"], os.O_WRONLY, dir_fd=directory)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(document(b"Changed"))
+        os.unlink(artifacts[1]["filename"], dir_fd=directory)
+    assert check() == {artifacts[2]["filename"]}

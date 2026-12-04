@@ -2440,9 +2440,32 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 catalog = SOURCE_CATALOG.get()
             except (catalog_store.CatalogError, OSError):
                 return
+        if enabled is not None:
+            # Public callers hold publication.LOCK and already loaded intent.
+            # Keep full pin verification, but share mount and directory checks.
+            candidates = []
+            batches = {"pdf": [], "epub": []}
+            for record in catalog["sources"]:
+                sid = record["source_id"]
+                if not enabled.get(sid):
+                    continue
+                kind = "pdf" if self._pdf_record(record) else "epub" if self._epub_record(record) else None
+                if kind is None or not record["configuration"].get("license", "").strip():
+                    continue
+                artifact = select_lifecycle(sid, record["configuration"])["artifact"]
+                if artifact:
+                    candidates.append((record, kind, artifact))
+                    batches[kind].append(artifact)
+            verified = {
+                kind: pdf_source.verified_document_batch(batches[kind], format_name=kind, verify=adapter._verify)
+                for kind, adapter in (("pdf", pdf_source), ("epub", epub_source))
+            }
+            for record, kind, artifact in candidates:
+                if artifact["filename"] in verified[kind]:
+                    adapter = pdf_source if kind == "pdf" else epub_source
+                    yield record, {"published": True, "entry_path": adapter.ROUTE_PREFIX + record["source_id"]}
+            return
         for record in catalog["sources"]:
-            if enabled is not None and not enabled.get(record["source_id"]):
-                continue
             if self._pdf_record(record):
                 artifact = select_lifecycle(record["source_id"], record["configuration"])["artifact"]
                 yield record, pdf_source.status(record, artifact)
