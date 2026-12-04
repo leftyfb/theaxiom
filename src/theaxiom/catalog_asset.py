@@ -8,7 +8,9 @@ from contextlib import contextmanager
 import hashlib
 import re
 import stat
+import struct
 import zipfile
+import zlib
 
 from . import acquisition_queue, catalog_store, pdf_source, pdf_transport
 
@@ -20,7 +22,9 @@ MAX_ZIP_ENTRIES = 2048
 MAX_ZIP_UNCOMPRESSED = 1024 * 1024 * 1024
 MAX_ZIP_MEMBER = 512 * 1024 * 1024
 CHUNK = pdf_source.CHUNK
-_MARKER = re.compile(rb"\xff+([\x00-\xfe])")
+_MARKER = re.compile(rb"\xff([\x00-\xfe])")
+ROUTE_PREFIX = "/api/library/asset/"
+ROUTE = re.compile(ROUTE_PREFIX + r"(catalog-item-[a-f0-9]{48})(/original)?\Z")
 
 
 def _read_exact(stream, size):
@@ -156,16 +160,37 @@ def jpeg_dimensions(stream):
     return dimensions
 
 
+def _zip_directory_count(stream):
+    # Bound central-directory allocation before zipfile parses member objects.
+    stream.seek(0, 2)
+    length = stream.tell()
+    stream.seek(max(0, length - 65557))
+    tail = stream.read()
+    pos = tail.rfind(b"PK\x05\x06")
+    while pos >= 0:
+        if len(tail) - pos >= 22:
+            _, disk, cd_disk, disk_count, count, size, offset, comment = struct.unpack(
+                "<4s4H2IH", tail[pos:pos+22])
+            if pos + 22 + comment == len(tail):
+                if (disk or cd_disk or disk_count != count or not 1 <= count <= MAX_ZIP_ENTRIES
+                        or size > 8 * 1024 * 1024 or offset + size != length - len(tail) + pos):
+                    raise ValueError("ZIP directory exceeds limits or uses unsupported spanning")
+                return count
+        pos = tail.rfind(b"PK\x05\x06", 0, pos)
+    raise ValueError("Missing ZIP end record")
+
+
 def verify_zip(stream, *, stopped=None):
     """Verify bounded, opaque original archive without writing its members."""
     stream.seek(0)
     if stream.read(4) != b"PK\x03\x04":
         raise ValueError("Invalid ZIP signature or empty archive")
+    count = _zip_directory_count(stream)
     stream.seek(0)
     try:
         with zipfile.ZipFile(stream) as archive:
             entries = archive.infolist()
-            if not 1 <= len(entries) <= MAX_ZIP_ENTRIES:
+            if len(entries) != count:
                 raise ValueError("ZIP entry count exceeds limit")
             total, seen, files = 0, set(), 0
             for member in entries:
@@ -207,7 +232,7 @@ def verify_zip(stream, *, stopped=None):
                     raise ValueError("Incomplete ZIP member")
             if not files:
                 raise ValueError("ZIP contains no files")
-    except (zipfile.BadZipFile, RuntimeError, NotImplementedError, EOFError) as exc:
+    except (zipfile.BadZipFile, RuntimeError, NotImplementedError, EOFError, zlib.error) as exc:
         raise ValueError("Invalid ZIP archive") from exc
     stream.seek(0)
 

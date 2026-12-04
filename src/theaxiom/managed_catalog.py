@@ -7,7 +7,7 @@ import re
 import threading
 import time
 
-from . import acquisition_queue, catalog_content_check, catalog_store, item_catalog, nps_catalog, pdf_source, publication, storage, storage_settings
+from . import acquisition_queue, catalog_asset, catalog_content_check, catalog_store, item_catalog, nps_catalog, pdf_source, pdf_transport, publication, storage, storage_settings
 
 LOG = logging.getLogger(__name__)
 PROVIDERS = {nps_catalog.PROVIDER: nps_catalog}
@@ -111,6 +111,27 @@ def request(config, data):
 LIMIT = pdf_source.MAX_STREAM_BYTES
 
 
+def limit_for(kind):
+    if kind == "pdf":
+        return LIMIT
+    if kind in catalog_asset.FORMATS:
+        return catalog_asset.MAX_BYTES
+    raise ValueError("Unsupported catalog asset format")
+
+
+def supported(provider, item):
+    return item["format"] in getattr(PROVIDERS[provider], "SUPPORTED_FORMATS", {"pdf"})
+
+
+def _ready(artifact, *, verify=False):
+    return (catalog_asset.ready(artifact, verify=verify) if artifact and artifact.get("format") in catalog_asset.FORMATS
+            else pdf_source.ready(artifact, verify=verify))
+
+
+def reader_path(sid, kind):
+    return (pdf_source.ROUTE_PREFIX if kind == "pdf" else catalog_asset.ROUTE_PREFIX) + sid
+
+
 def child_id(provider, item_id):
     if provider not in PROVIDERS or not isinstance(item_id, str) or not item_catalog.ID.fullmatch(item_id):
         raise ValueError("Invalid catalog item")
@@ -131,7 +152,12 @@ def records(provider):
 
 def pin(record):
     try:
-        return pdf_source.pin(record["source_id"], record["configuration"], max_bytes=LIMIT) if record else None
+        if not record:
+            return None
+        config = record["configuration"]
+        kind = config["format"]
+        adapter = pdf_source if kind == "pdf" else catalog_asset
+        return adapter.pin(record["source_id"], config, max_bytes=limit_for(kind))
     except ValueError:
         return None
 
@@ -179,11 +205,11 @@ def queue(provider, parent_id, revision, ids=None, *, replacing=False, checking=
         if sid in jobs:
             continue
         if replacing or checking:
-            if not pdf_source.ready(pin(record)) or item_id not in current:
+            if not _ready(pin(record)) or item_id not in current:
                 continue
             reviewed = current[item_id]
         else:
-            if enabled.get(sid) or pdf_source.ready(pin(record)) or current.get(item_id) != item:
+            if enabled.get(sid) or _ready(pin(record)) or current.get(item_id) != item:
                 continue
             reviewed = item
         try:
@@ -194,14 +220,17 @@ def queue(provider, parent_id, revision, ids=None, *, replacing=False, checking=
         if candidate is None:
             continue
         previous = record["configuration"] if record else None
-        if previous and previous.get("source_url") != candidate["source_url"]:
+        kind = candidate["format"]
+        maximum = limit_for(kind)
+        if previous and (previous.get("format") != kind
+                         or (kind == "pdf" and previous.get("source_url") != candidate["source_url"])):
             raise ValueError("Installed item identity differs")
         batch.append(dict(source_id=sid, title=item["title"],
-                          operation="catalog-check" if checking else "catalog-pdf",
+                          operation="catalog-check" if checking else "catalog-pdf" if kind == "pdf" else "catalog-asset",
                           configuration=dict(provider=provider, parent_id=parent_id,
                                              item=reviewed, candidate=candidate, previous=previous,
                                              replacing=replacing, checking=checking, check_first=check_first, previous_item=item),
-                          bytes=0 if checking else LIMIT))
+                          bytes=0 if checking else maximum))
     if not batch:
         raise ValueError("No selected items eligible for content check" if checking else
                          "No selected items eligible for update" if replacing else
@@ -209,7 +238,7 @@ def queue(provider, parent_id, revision, ids=None, *, replacing=False, checking=
     settings = storage_settings.load_settings()
     if checking:
         return dict(queued=len(acquisition_queue.enqueue(batch, None, settings)))
-    sample = storage.inspect_storage(settings, formats=("pdf",))
+    sample = storage.inspect_storage(settings, formats=tuple(sorted({job["configuration"]["candidate"]["format"] for job in batch})))
     if not sample["write_ready"]:
         raise ValueError("Configured storage is not ready for acquisition")
     ids = acquisition_queue.enqueue(batch, max(0, sample["free_bytes"] - settings["minimum_free_bytes"]), settings)
@@ -252,6 +281,11 @@ def _execute_job(job, payload, stopping, shutdown, *, catalog, acquire, progress
         if not (replacing or checking) and publication.load().get(sid):
             raise ValueError("Unpublish item before downloading")
         candidate = PROVIDERS[provider].document_candidate(item)
+        kind = candidate["format"]
+        maximum = limit_for(kind)
+        if (job["operation"] == "catalog-pdf" and kind != "pdf") or (
+                job["operation"] == "catalog-asset" and kind not in catalog_asset.FORMATS):
+            raise ValueError("Catalog job format changed")
         reviewed_candidate = dict(payload["candidate"])
         if replacing and not check_first:
             # A queued byte-change approval remains bound to the reviewed
@@ -262,16 +296,16 @@ def _execute_job(job, payload, stopping, shutdown, *, catalog, acquire, progress
                 raise ValueError("Content change has not been reviewed")
             if (expected_digest is not None and (not re.fullmatch(r"[a-f0-9]{64}", expected_digest)
                     or not isinstance(expected_bytes, str) or not expected_bytes.isdecimal()
-                    or not 0 < int(expected_bytes) <= LIMIT)):
+                    or not 0 < int(expected_bytes) <= maximum)):
                 raise ValueError("Invalid reviewed document identity")
         if candidate != reviewed_candidate:
             raise ValueError("Catalog document metadata changed")
-        candidate = payload["candidate"]
+        candidate = dict(payload["candidate"])
         settings = storage_settings.load_settings()
         if settings != json.loads(job["storage"]):
             raise ValueError("Storage settings changed")
         if not checking:
-            sample = storage.inspect_storage(settings, formats=("pdf",))
+            sample = storage.inspect_storage(settings, formats=(kind,))
             if not sample["write_ready"] or sample["free_bytes"] - settings["minimum_free_bytes"] < job["bytes"]:
                 raise ValueError("Insufficient writable storage for reserved document")
         store = record_store(provider)
@@ -282,12 +316,48 @@ def _execute_job(job, payload, stopping, shutdown, *, catalog, acquire, progress
             raise ValueError("Catalog item configuration changed")
         if stopping() or shutdown.is_set():
             raise acquisition_queue.Cancelled()
+        resolver = getattr(PROVIDERS[provider], "resolve_candidate", None)
+        if resolver and kind != "pdf":
+            progress("connecting", 0, None)
+            candidate = resolver(item, candidate)
+        if previous and previous.get("source_url") != candidate["source_url"]:
+            raise ValueError("Installed item original URL differs")
+        def stop():
+            return stopping() or shutdown.is_set()
+        if stop():
+            raise acquisition_queue.Cancelled()
+
+        def transfer(config, fields, *, replacing=False):
+            if kind == "pdf":
+                return acquire(sid, record or {"profile": candidate, "configuration": config},
+                    config, snapshot["revision"], False, fields, adding=record is None,
+                    stop=stop, activity_trigger="batch", store=store, stream_limit=maximum,
+                    before_commit=check_review if replacing else None, progress=progress)
+            def attempt():
+                progress("connecting", 0, None)
+                size = config.get("expected_size_bytes")
+                return catalog_asset.download(sid, kind, config["source_url"],
+                    expected_size=int(size) if size else None,
+                    expected_sha256=config.get("sha256") or None, stop=stop, progress=progress)
+            def retry(count, delay, error):
+                progress("retrying", 0, None, retry=count, delay=delay)
+            artifact = pdf_transport.run_with_download_retries(attempt, stopped=stop, on_retry=retry)
+            progress("installing", artifact["bytes"], artifact["bytes"])
+            if stop():
+                raise acquisition_queue.Cancelled()
+            check_review()
+            if storage_settings.load_settings() != settings:
+                raise ValueError("Catalog asset storage settings changed")
+            fields.update(expected_size_bytes=str(artifact["bytes"]), sha256=artifact["sha256"])
+            store.mutate("add" if record is None else "edit", sid, fields, snapshot["revision"],
+                         activity_action="updated" if replacing else "downloaded", activity_trigger="batch")
+
         if checking:
             old = pin(record)
-            if not pdf_source.ready(old, verify=True):
+            if not _ready(old, verify=True):
                 raise ValueError("Previously installed document failed verification")
-            digest, size = catalog_content_check.inspect(candidate["source_url"], LIMIT,
-                stopped=lambda: stopping() or shutdown.is_set())
+            digest, size = catalog_content_check.inspect(candidate["source_url"], maximum,
+                stopped=stop, format_name=kind, progress=progress)
             if stopping() or shutdown.is_set():
                 raise acquisition_queue.Cancelled()
             check_review()
@@ -295,11 +365,11 @@ def _execute_job(job, payload, stopping, shutdown, *, catalog, acquire, progress
             return "completed", "Content differs; update available" if digest != old["sha256"] else "Content unchanged"
         if replacing:
             old = pin(record)
-            if not pdf_source.ready(old, verify=True):
+            if not _ready(old, verify=True):
                 raise ValueError("Previously installed document failed verification")
             if check_first:
-                digest, size = catalog_content_check.inspect(candidate["source_url"], LIMIT,
-                    stopped=lambda: stopping() or shutdown.is_set(), progress=progress)
+                digest, size = catalog_content_check.inspect(candidate["source_url"], maximum,
+                    stopped=stop, format_name=kind, progress=progress)
                 check_review()
                 if stopping() or shutdown.is_set():
                     raise acquisition_queue.Cancelled()
@@ -309,16 +379,14 @@ def _execute_job(job, payload, stopping, shutdown, *, catalog, acquire, progress
                 candidate = dict(candidate, sha256=digest, expected_size_bytes=str(size))
             # Download and verify under a fresh, unpinned candidate. The old
             # content-addressed document remains the serving pin until commit.
-            acquire(sid, record, candidate, snapshot["revision"], False, dict(candidate),
-                    stop=lambda: stopping() or shutdown.is_set(), activity_trigger="batch",
-                    store=store, stream_limit=LIMIT, before_commit=check_review, progress=progress)
+            transfer(candidate, dict(candidate), replacing=True)
             item_catalog.commit_reviewed(provider, previous_item, item)
             new = pin(records(provider).get(sid))
-            if not pdf_source.ready(new, verify=True):
+            if not _ready(new, verify=True):
                 raise ValueError("Replacement document failed verification")
             if old["filename"] != new["filename"]:
                 try:
-                    with pdf_source.downloaded_documents(sid, "pdf", max_bytes=LIMIT) as (directory, files):
+                    with pdf_source.downloaded_documents(sid, kind, max_bytes=maximum) as (directory, files):
                         for name, stream, _ in files:
                             if name == old["filename"]:
                                 pdf_source.unlink_managed_file(directory, stream, name)
@@ -328,10 +396,7 @@ def _execute_job(job, payload, stopping, shutdown, *, catalog, acquire, progress
                     return "completed", "Updated; superseded file cleanup failed"
             return "completed", "Updated; publication preserved"
         config = previous if record else candidate
-        acquire(sid, record or {"profile": candidate, "configuration": config},
-                config, snapshot["revision"], False, {} if record else dict(candidate),
-                adding=record is None, stop=lambda: stopping() or shutdown.is_set(),
-                activity_trigger="batch", store=store, stream_limit=LIMIT, progress=progress)
+        transfer(config, {} if record else dict(candidate))
     return "completed", ""
 
 
@@ -344,7 +409,7 @@ def publish(provider, revision, item_id, enabled):
         # Individual publication is independent of batch checkbox state.
         # Use the original reviewed metadata, not a newly discovered edition.
         item = selected.get(item_id) or item_catalog.retained_items(provider).get(item_id)
-        if not item or not item["rights_confirmed"] or not pdf_source.ready(pin(records(provider).get(sid)), verify=True):
+        if not item or not item["rights_confirmed"] or not _ready(pin(records(provider).get(sid)), verify=True):
             raise ValueError("Verified document with confirmed rights required")
     publication.save(sid, enabled)
 
@@ -359,7 +424,7 @@ def publish_selected(provider, revision):
         if enabled.get(sid):
             already += 1
         elif (sid not in jobs and item["rights_confirmed"]
-              and pdf_source.ready(pin(installed.get(sid)), verify=True)):
+              and _ready(pin(installed.get(sid)), verify=True)):
             ready.append(sid)
         else:
             skipped += 1
@@ -391,7 +456,7 @@ def source_status(provider):
     result = dict(downloaded=0, published=0, bytes=0, unavailable=0)
     for sid, record in records(provider).items():
         artifact = pin(record)
-        if pdf_source.ready(artifact):
+        if _ready(artifact):
             result["downloaded"] += 1
             result["bytes"] += artifact["bytes"]
             if sid in selected_ids and enabled.get(sid):
@@ -417,8 +482,8 @@ def public_entries(parent):
             continue
         record = installed.get(sid)
         artifact = pin(record)
-        if pdf_source.ready(artifact):
-            result.append(dict(item=item, record=record, artifact=artifact, path=pdf_source.ROUTE_PREFIX+sid))
+        if _ready(artifact):
+            result.append(dict(item=item, record=record, artifact=artifact, path=reader_path(sid, record["configuration"]["format"])))
     return sorted(result, key=lambda r: (r["item"]["title"].casefold(), r["item"]["id"]))
 
 
@@ -455,16 +520,16 @@ def decorate(provider, result):
         job = jobs.get(sid)
         if job and job["state"] in ("queued", "running", "completed", "failed", "cancelled", "interrupted"):
             summary[job["state"]] += 1
-        if job and job["state"] == "running" and job["operation"] == "catalog-pdf":
+        if job and job["state"] == "running" and job["operation"] in {"catalog-pdf", "catalog-asset"}:
             summary["active_transfer"] = dict(title=item["title"], **job.get("transfer", dict(
                 phase="connecting", received=0, total=None)))
         if job and job["operation"] == "catalog-check" and job["state"] in acquisition_queue.PENDING:
             summary["checking"] += 1
-        if pdf_source.ready(pin(installed.get(sid))):
+        if _ready(pin(installed.get(sid))):
             summary["downloaded"] += 1
             if chosen and not (job and job["state"] in acquisition_queue.PENDING):
                 upstream = current.get(item_id)
-                if upstream and upstream["format"] == "pdf" and upstream["rights_confirmed"]:
+                if upstream and supported(provider, upstream) and upstream["rights_confirmed"]:
                     summary["checkable"] += 1
                 if update_candidate(provider, item, upstream, installed.get(sid)):
                     summary["updatable"] += 1
@@ -473,7 +538,7 @@ def decorate(provider, result):
             elif chosen and not enabled.get(sid) and item["rights_confirmed"] and not (
                     job and job["state"] in acquisition_queue.PENDING):
                 summary["publishable"] += 1
-        elif (chosen and not enabled.get(sid) and current.get(item_id) == item and item["format"] == "pdf"
+        elif (chosen and not enabled.get(sid) and current.get(item_id) == item and supported(provider, item)
               and item["rights_confirmed"] and not (job and job["state"] in acquisition_queue.PENDING)):
             summary["downloadable"] += 1
     result["download_summary"] = summary
@@ -481,7 +546,7 @@ def decorate(provider, result):
         sid = child_id(provider, item["id"])
         record = installed.get(sid)
         artifact = pin(record)
-        ready = pdf_source.ready(artifact)
+        ready = _ready(artifact)
         upstream = current.get(item["id"])
         chosen = selected.get(item["id"])
         reviewed = chosen or retained.get(item["id"])
@@ -504,8 +569,9 @@ def decorate(provider, result):
                         and not enabled.get(sid) and not (jobs.get(sid) and jobs[sid]["state"] in acquisition_queue.PENDING)),
                     job=jobs.get(sid), downloadable=bool(item["selected"] and not ready
                        and not item["metadata_changed"] and not item["upstream_missing"]
-                       and item["format"] == "pdf" and item["rights_confirmed"]),
-                    read_path=pdf_source.ROUTE_PREFIX+sid)
+                       and supported(provider, item) and item["rights_confirmed"]),
+                    supported=supported(provider, item),
+                    read_path=reader_path(sid, record["configuration"]["format"] if record else item["format"]))
     return result
 
 
@@ -538,9 +604,11 @@ def search_items(route, query):
         metadata = " · ".join([item["title"], item["description"], *item["places"],
                                *item["keywords"], item["edition"]])
         if all(term in metadata.casefold() for term in terms):
-            add(Result(item["title"], entry["path"] + "#page=1", metadata[:600]))
+            add(Result(item["title"], entry["path"] + ("#page=1" if item["format"] == "pdf" else ""), metadata[:600]))
         if len(matches) > MAX_RESULTS:
             return Page(matches[:MAX_RESULTS], has_more=True, partial=partial)
+        if entry["record"]["configuration"]["format"] != "pdf":
+            continue
         # Search existing local indexes and schedule bounded extraction when
         # needed; metadata results remain available for image-only maps.
         offset = 0
@@ -586,7 +654,8 @@ def delete(provider, revision, item_id, confirmation=None):
     record = next((r for r in snapshot["sources"] if r["source_id"] == sid), None)
     if not record or sid in pending():
         raise ValueError("No downloaded item available for deletion")
-    with pdf_source.downloaded_documents(sid, "pdf", max_bytes=LIMIT) as (directory, files):
+    kind = record["configuration"]["format"]
+    with pdf_source.downloaded_documents(sid, kind, max_bytes=limit_for(kind)) as (directory, files):
         listed = [dict(filename=name, bytes=size) for name, _, size in files]
         identities = []
         for _, stream, _ in files:

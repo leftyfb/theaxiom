@@ -72,6 +72,7 @@ library_selection = importlib.import_module(f"{__package__}.library_selection" i
 local_transfer = importlib.import_module(f"{__package__}.local_transfer" if __package__ else "theaxiom.local_transfer")
 upstream_catalog = importlib.import_module(f"{__package__}.upstream_catalog" if __package__ else "theaxiom.upstream_catalog")
 managed_catalog = importlib.import_module(f"{__package__ or 'theaxiom'}.managed_catalog")
+catalog_asset = importlib.import_module(f"{__package__ or 'theaxiom'}.catalog_asset")
 BIND_HOST = "127.0.0.1"
 BIND_PORT = 8080
 ADMIN_TEMPLATE_DIR = Path(__file__).resolve().parents[2] / "templates"
@@ -1281,7 +1282,7 @@ def _execute_batch_job(job, stopping, shutdown):
     sid, operation = job["source_id"], job["operation"]
     recovering = job["state"] == "running"
     config = json.loads(job["configuration"])
-    if operation in {"catalog-pdf", "catalog-check"}:
+    if operation in {"catalog-pdf", "catalog-check", "catalog-asset"}:
         return managed_catalog.execute_job(job, config, stopping, shutdown,
             catalog=SOURCE_CATALOG.get(), acquire=_acquire_document)
     if config.get("document") is True and operation in {"automatic-update", "download-update", "publish-update"}:
@@ -1458,6 +1459,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         if not post and (self.path in public_paths or self.path == "/admin/login"
                          or self.path.split("?", 1)[0] in {"/", "/index.html", "/search"}
                          or managed_catalog.ROUTE.fullmatch(self.path.split("?", 1)[0])
+                         or catalog_asset.ROUTE.fullmatch(self.path)
                          or pdf_source.ROUTE.fullmatch(self.path) or epub_source.ROUTE.fullmatch(self.path)
                          or pmtiles_source.ROUTE.fullmatch(self.path) or _map_asset_path(self.path)
                          or structured_source.ROUTE.fullmatch(self.path.split("?", 1)[0])
@@ -1731,6 +1733,10 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         catalog_route = managed_catalog.ROUTE.fullmatch(self.path.split("?", 1)[0])
         if catalog_route:
             self._serve_item_catalog(catalog_route.group(1))
+            return
+        asset_route = catalog_asset.ROUTE.fullmatch(self.path)
+        if asset_route:
+            self._serve_catalog_asset(*asset_route.groups())
             return
         pdf_route = pdf_source.ROUTE.fullmatch(self.path)
         if pdf_route:
@@ -2614,6 +2620,47 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
         self.end_headers()
         self.wfile.write(body)
+
+    def _serve_catalog_asset(self, sid, original):
+        with ExitStack() as files:
+            try:
+                with publication.LOCK:
+                    if not publication.load().get(sid):
+                        raise ValueError
+                    record = managed_catalog.public_record(SOURCE_CATALOG.get(), sid)
+                    if not record:
+                        raise ValueError
+                    artifact = catalog_asset.pin(sid, record["configuration"])
+                    stream = files.enter_context(catalog_asset.installed(artifact, verify=True))
+                    kind = artifact["format"]
+                    dimensions = catalog_asset.jpeg_dimensions(stream) if kind == "jpeg" and not original else None
+            except (OSError, ValueError):
+                self._send_json(403, {"error": "catalog asset unavailable"})
+                return
+            if not original:
+                body = Environment(loader=FileSystemLoader(ADMIN_TEMPLATE_DIR), autoescape=True).get_template(
+                    "catalog-asset-reader.html.j2").render(record=record, kind=kind,
+                        path=catalog_asset.ROUTE_PREFIX+sid+"/original",
+                        dimensions=dimensions, size=artifact["bytes"]).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg" if kind == "jpeg" else "application/zip")
+            self.send_header("Content-Disposition", ('inline' if kind == "jpeg" else 'attachment') + f'; filename="{sid}.{kind}"')
+            self.send_header("Content-Security-Policy", "sandbox; default-src 'none'")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Length", str(artifact["bytes"]))
+            self.end_headers()
+            remaining = artifact["bytes"]
+            while remaining and (block := stream.read(min(remaining, pdf_source.CHUNK))):
+                self.wfile.write(block)
+                remaining -= len(block)
 
     def _serve_pdf(self, sid, document):
         with ExitStack() as files:

@@ -1692,7 +1692,7 @@
               </div>
               <div class="item-selection">
                 <div class="item-action-grid">
-                  <button class="button item-primary" type="button" data-items-download disabled>Download selected PDFs</button>
+                  <button class="button item-primary" type="button" data-items-download disabled>Download selected</button>
                   <button class="button item-primary" type="button" data-items-publish disabled>Publish selected</button>
                   <details class="item-action-menu" data-items-selection-menu>
                     <summary class="button">Selection ▾</summary>
@@ -2046,7 +2046,7 @@
             const statusText = active?(item.job.state==='running'?(item.job.operation==='catalog-check'?'Checking content…':transferLabel(transfer)):'Queued'):
               item.update_available?'Update available'+(item.published?' · Published':' · Downloaded'):
               item.published?'Published':item.installed?'Downloaded':item.job && ['failed','cancelled','interrupted'].includes(item.job.state)?'Download '+item.job.state+(item.job.detail?' · '+item.job.detail:''):
-              item.format!=='pdf'?'Not yet supported for download':'Not downloaded';
+              (item.supported===false || (item.supported===undefined && item.format!=='pdf'))?'Not yet supported for download':'Not downloaded';
             const finalStatus = statusText+(item.installed && item.job && ['failed','cancelled','interrupted'].includes(item.job.state)
               ? ' · Last transfer '+item.job.state+(item.job.detail?' · '+item.job.detail:'') : '')+
               (!active && item.installed_bytes?' · '+bytesLabel(item.installed_bytes):'');
@@ -2183,7 +2183,7 @@
           el('open').textContent=el('panel').hidden?'Browse catalog':'Hide catalog';el('refresh').hidden=el('panel').hidden;
           if (!el('panel').hidden) perform(undefined,'Loading catalog…'); else clearTimeout(poll);});
         el('refresh').addEventListener('click',()=>perform({action:'refresh'}));
-        el('download').addEventListener('click',()=>{if(window.confirm('Download eligible selected PDFs? Up to 128 MiB per item will be reserved.')) perform({action:'download',revision});});
+        el('download').addEventListener('click',()=>{if(window.confirm('Download eligible selected files? Up to 128 MiB per PDF or 256 MiB per JPEG/ZIP will be reserved.')) perform({action:'download',revision});});
         el('update').addEventListener('click',()=>{if(downloadSummary?.checkable && window.confirm('Check and update '+downloadSummary.checkable+' installed selected file(s)? Unchanged files are kept; verified replacements preserve publication.')) perform({action:'update-selected',revision});});
         el('publish').addEventListener('click',()=>{if(downloadSummary?.publishable && window.confirm('Publish '+downloadSummary.publishable+' verified selected file(s) to the library?')) perform({action:'publish-selected',revision});});
         const filter = ()=>{filters={query:el('query').value,format:el('format').value,selected_only:el('selected').checked};page=1;perform(undefined,'Searching catalog…');};

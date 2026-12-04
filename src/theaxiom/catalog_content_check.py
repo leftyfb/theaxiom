@@ -25,7 +25,7 @@ def _identity(record, item):
                 metadata=hashlib.sha256(json.dumps(item, sort_keys=True).encode()).hexdigest())
 
 
-def inspect(url, limit, *, stopped, progress=None):
+def inspect(url, limit, *, stopped, progress=None, format_name="pdf"):
     """Hash bounded upstream bytes without installing or publishing them."""
     def attempt():
         digest, size = hashlib.sha256(), 0
@@ -33,7 +33,7 @@ def inspect(url, limit, *, stopped, progress=None):
             progress("connecting", 0, None)
         options = dict(total_seconds=pdf_transport.CATALOG_TOTAL_SECONDS,
                        idle_seconds=pdf_transport.CATALOG_IDLE_SECONDS) if progress else {}
-        with pdf_transport.open_pdf(url, limit=limit, **options) as stream:
+        with pdf_transport.open_pdf(url, limit=limit, format_name=format_name, **options) as stream:
             total = getattr(stream, "total_size", None)
             if progress:
                 progress("checking", 0, total)
@@ -97,7 +97,8 @@ def load(record, item):
         if (set(data) != {"base", "metadata", "digest", "bytes", "checked_at"}
                 or any(data[key] != value for key, value in identity.items())
                 or not re.fullmatch(r"[a-f0-9]{64}", data["digest"])
-                or type(data["bytes"]) is not int or not 0 < data["bytes"] <= pdf_source.MAX_STREAM_BYTES
+                or type(data["bytes"]) is not int or not 0 < data["bytes"] <= (pdf_source.MAX_STREAM_BYTES if record["configuration"].get("format") == "pdf"
+                                                      else pdf_source.MAX_CATALOG_ASSET_BYTES)
                 or type(data["checked_at"]) not in (int, float)
                 or not 0 <= time.time() - data["checked_at"] <= MAX_AGE):
             return None

@@ -9,7 +9,8 @@ import re
 import time
 import uuid
 from datetime import datetime
-from urllib.parse import urlencode
+from html.parser import HTMLParser
+from urllib.parse import urlencode, urljoin, urlsplit
 
 from . import item_catalog, pdf_transport
 
@@ -21,6 +22,7 @@ MAX_PAGE_BYTES = 2 * 1024 * 1024
 MAX_SECONDS = 300
 PAGE_ATTEMPTS = 3
 PAGE_TIMEOUT = 30
+SUPPORTED_FORMATS = frozenset({"pdf", "jpeg", "zip"})
 
 
 def _clean(value):
@@ -115,6 +117,10 @@ def _fetch(page, count, deadline):
     """Pinned public HTTPS; a fixed upstream path and generated query only."""
     path = "/HFC/SearchResults?" + urlencode(dict(collection=COLLECTION, view="list",
                                                    PageSize=count, Page=page))
+    return _fetch_path(path, deadline)
+
+
+def _fetch_path(path, deadline):
     addresses = pdf_transport._public_addresses(HOST)
     pdf_transport._remaining(deadline)
     conn = pdf_transport._PinnedHTTPS(HOST, addresses[0], min(deadline, time.monotonic() + PAGE_TIMEOUT))
@@ -188,14 +194,66 @@ def refresh():
 
 
 def document_candidate(item):
-    if item["format"] != "pdf" or not item["rights_confirmed"]:
-        raise ValueError("Original PDF or confirmed redistribution rights unavailable")
+    kind = item["format"]
+    if kind not in SUPPORTED_FORMATS or not item["rights_confirmed"]:
+        raise ValueError("Original supported asset or confirmed redistribution rights unavailable")
     aid = str(uuid.UUID(item["id"]))
     if aid != item["id"] or item["detail_url"] != f"https://{HOST}/HFC/AssetDetail/{aid}":
         raise ValueError("Invalid NPS asset provenance")
-    return dict(format="pdf", title=item["title"][:512],
+    return dict(format=kind, title=item["title"][:512],
                 description=" · ".join([item["description"], *item["places"], *item["keywords"]])[:512],
                 publisher="U.S. National Park Service", edition=item["edition"],
                 license=item["rights"][:512], provenance="Official NPGallery HFC asset: " + item["detail_url"],
-                source_url=f"https://{HOST}/HFC/GetAsset/{aid}/original.pdf",
+                source_url=f"https://{HOST}/HFC/GetAsset/{aid}/original.{kind}",
                 update_method="manual", update_policy="disabled")
+
+
+class _OriginalLinks(HTMLParser):
+    def __init__(self, aid, kind):
+        super().__init__()
+        self.links = set()
+        extensions = ("jpeg", "jpg") if kind == "jpeg" else (kind,)
+        self.paths = {f"/HFC/GetAsset/{aid}/original.{ext}" for ext in extensions}
+
+    def handle_starttag(self, tag, attrs):
+        if tag != "a":
+            return
+        href = dict(attrs).get("href")
+        if not isinstance(href, str):
+            return
+        try:
+            parsed = urlsplit(urljoin(f"https://{HOST}/", href))
+        except ValueError:
+            return
+        if (parsed.scheme == "https" and parsed.netloc == HOST
+                and parsed.path in self.paths and not parsed.query and not parsed.fragment):
+            self.links.add(f"https://{HOST}{parsed.path}")
+
+
+def parse_original_link(raw, item):
+    """Accept only the original link for the exact reviewed official asset ID."""
+    if not isinstance(raw, bytes) or not 0 < len(raw) <= MAX_PAGE_BYTES:
+        raise ValueError("Invalid original asset detail size")
+    document_candidate(item)
+    parser = _OriginalLinks(item["id"], item["format"])
+    try:
+        parser.feed(raw.decode("utf-8"))
+        parser.close()
+    except (UnicodeError, ValueError) as exc:
+        raise ValueError("Invalid original asset detail") from exc
+    if len(parser.links) != 1:
+        raise ValueError("Official original asset link missing or ambiguous")
+    return next(iter(parser.links))
+
+
+def resolve_candidate(item, candidate):
+    """Resolve non-PDF originals at acquisition, never during offline browse.
+
+    NPGallery advertises both original.jpg and original.jpeg for JPEG assets.
+    The detail link is authoritative; preserve the actual verified URL.
+    """
+    if item["format"] == "pdf":
+        return candidate
+    document_candidate(item)
+    raw = _fetch_path(urlsplit(item["detail_url"]).path, time.monotonic() + PAGE_TIMEOUT)
+    return dict(candidate, source_url=parse_original_link(raw, item))

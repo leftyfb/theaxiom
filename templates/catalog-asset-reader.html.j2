@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ record.profile.title }} · The Axiom</title>
+<style>
+*{box-sizing:border-box}body{font:16px system-ui,sans-serif;margin:0;padding:1rem;background:#f5f6f4;color:#18251e}
+main{max-width:100%;margin:auto}h1{font-size:1.2rem;margin:.5rem 0;overflow-wrap:anywhere}
+a{color:#176b4d}a:focus-visible,input:focus-visible,div:focus-visible{outline:3px solid #287b55;outline-offset:3px}
+.controls{display:flex;gap:1rem;flex-wrap:wrap;align-items:center;margin:.75rem 0}
+.viewer{height:calc(100dvh - 13rem);min-height:14rem;overflow:auto;background:#ddd;border:1px solid #bbb}
+.viewer img{display:block;max-width:100%;height:auto;margin:auto}
+#native:checked ~ .viewer img{max-width:none;width:{{ dimensions[0] if dimensions else 0 }}px;margin:0}
+#double:checked ~ .viewer img{max-width:none;width:{{ dimensions[0]*2 if dimensions else 0 }}px;margin:0}
+.metadata{font-size:.85rem;overflow-wrap:anywhere;color:#394940}label{margin-right:.7rem}
+</style>
+</head><body><main><a href="/">The Axiom library</a>
+<h1>{{ record.profile.title }}</h1>
+<p class="metadata">{{ record.profile.description }} · {{ record.profile.publisher }}</p>
+{% if kind == "jpeg" %}
+<p><a href="{{ path }}" download>Download original JPEG</a> · {{ dimensions[0] }} × {{ dimensions[1] }} pixels</p>
+<input id="fit" type="radio" name="zoom" checked><label for="fit">Fit</label>
+<input id="native" type="radio" name="zoom"><label for="native">100%</label>
+<input id="double" type="radio" name="zoom"><label for="double">200%</label>
+<p class="metadata">Scroll or swipe to pan. Focus the image area and use the arrow keys to move around.</p>
+<div class="viewer" tabindex="0" role="region" aria-label="Scrollable map image"><img src="{{ path }}" alt="{{ record.profile.title }}"></div>
+{% else %}
+<p>This is a verified original ZIP archive. Its contents are not extracted or run by The Axiom.</p>
+<p><a href="{{ path }}" download>Download original ZIP</a> · {{ "%.1f"|format(size/1048576) }} MiB</p>
+{% endif %}
+<p class="metadata">{{ record.configuration.license }}</p>
+</main></body></html>

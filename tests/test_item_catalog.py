@@ -183,3 +183,15 @@ def test_adopt_changed_selection_is_explicit_and_revision_checked(isolated):
     assert item_catalog.selection(provider)[1][item["id"]] == changed
     with pytest.raises(ValueError, match="No changed metadata"):
         item_catalog.adopt_current(provider, rev, item["id"])
+
+
+@pytest.mark.parametrize("kind,extension", [("jpeg","jpg"),("jpeg","jpeg"),("zip","zip")])
+def test_exact_original_asset_link(kind, extension):
+    _, _, rows = nps_catalog.parse_page(response(1, 2), 1, 2)
+    item = dict(rows[0], format=kind)
+    path = f"/HFC/GetAsset/{item['id']}/original.{extension}"
+    raw = f'<a href="{path}?">Original</a><a href="https://evil.example{path}">Fake</a>'.encode()
+    assert nps_catalog.parse_original_link(raw, item) == "https://npgallery.nps.gov" + path
+    assert nps_catalog.document_candidate(item)["format"] == kind
+    with pytest.raises(ValueError, match="missing or ambiguous"):
+        nps_catalog.parse_original_link(f'<a href="{path}?token=other">Wrong</a>'.encode(), item)

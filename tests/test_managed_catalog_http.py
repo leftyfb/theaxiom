@@ -270,3 +270,63 @@ def test_catalog_bulk_content_checks_and_updates_are_independent(app, disk, monk
     assert action("browse")["download_summary"]["updatable"] == 0
     request("/api/item-catalog", dict(source_id=provider, action="update",
         revision=item_catalog.selection(provider)[0]), status=409)
+
+
+def test_non_pdf_catalog_lifecycle(app, disk, monkeypatch):  # noqa: F811
+    from contextlib import nullcontext
+    from theaxiom import catalog_asset
+    from test_catalog_asset import real_jpeg, archive
+    request, _ = app
+    provider = nps_catalog.PROVIDER
+    _, _, rows = nps_catalog.parse_page(response(1, 5), 1, 5)
+    items = [dict(rows[0], format="jpeg", title="Panorama fixture"),
+             dict(rows[1], format="zip", title="Illustrator archive fixture")]
+    revision = item_catalog.replace(provider, items)
+    contents = {"jpeg": real_jpeg(), "zip": archive()}
+    remote = {nps_catalog.document_candidate(i)["source_url"]: contents[i["format"]] for i in items}
+    monkeypatch.setattr(nps_catalog, "resolve_candidate", lambda item,candidate: candidate)
+    monkeypatch.setattr(storage, "inspect_storage", lambda *a, **kw: dict(write_ready=True, free_bytes=10**10))
+    monkeypatch.setattr(pdf_transport, "open_pdf", lambda url, **kw: nullcontext(BytesIO(remote[url])))
+    def action(name, **fields):
+        return request("/api/item-catalog", dict(source_id=provider, action=name, **fields))
+    revision = action("select", revision=revision, ids=[i["id"] for i in items], enabled=True)["revision"]
+    assert action("browse")["download_summary"]["downloadable"] == 2
+    assert action("download", revision=revision)["queued"] == 2
+    for _ in items:
+        assert acquisition_queue.run_next(admin_api._execute_batch_job, threading.Event())
+    assert all(j["state"] == "completed" for j in acquisition_queue.status())
+    paths = {i["format"]: catalog_asset.ROUTE_PREFIX+managed_catalog.child_id(provider,i["id"]) for i in items}
+    for path in paths.values():
+        request(path, status=403)
+        request(path+"/original", status=403)
+    assert action("publish-selected", revision=revision)["published"] == 2
+    assert "Fit" in request(paths["jpeg"])
+    assert "Download original ZIP" in request(paths["zip"])
+    for kind,path in paths.items():
+        assert request(path+"/original", raw=True)[0] == contents[kind]
+    assert paths["jpeg"] in request("/search?q=Panorama")
+    assert paths["zip"] in request("/search?q=Illustrator")
+    revision = action("clear-selection", revision=revision)["revision"]
+    assert request(paths["jpeg"]+"/original", raw=True)[0] == contents["jpeg"]
+    revision = action("select", revision=revision, ids=[i["id"] for i in items], enabled=True)["revision"]
+    zip_url = nps_catalog.document_candidate(items[1])["source_url"]
+    remote[zip_url] = archive(data=b"updated Illustrator source")
+    assert action("update-selected", revision=revision)["queued"] == 2
+    for _ in items:
+        assert acquisition_queue.run_next(admin_api._execute_batch_job, threading.Event())
+    assert request(paths["zip"]+"/original",raw=True)[0] == remote[zip_url]
+    assert request(paths["jpeg"]+"/original",raw=True)[0] == contents["jpeg"]
+    revision = item_catalog.selection(provider)[0]
+    # Invalid update cannot replace the verified original or disturb publication.
+    remote[zip_url] = b"not a zip"
+    assert action("update-selected", revision=revision, ids=[items[1]["id"]])["queued"] == 1
+    assert acquisition_queue.run_next(admin_api._execute_batch_job, threading.Event())
+    assert acquisition_queue.status()[0]["state"] == "failed"
+    assert request(paths["zip"]+"/original",raw=True)[0] == archive(data=b"updated Illustrator source")
+    revision = item_catalog.selection(provider)[0]
+    action("publish", revision=revision, item_id=items[0]["id"], enabled=False)
+    request(paths["jpeg"], status=403)
+    request(paths["jpeg"]+"/original", status=403)
+    preview = action("delete", revision=revision, item_id=items[0]["id"])
+    assert action("delete", revision=revision, item_id=items[0]["id"], confirmation=preview["confirmation"])["deleted"] == 1
+    assert request(paths["zip"]+"/original", raw=True)[0] == archive(data=b"updated Illustrator source")
