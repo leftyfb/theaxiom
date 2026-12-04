@@ -7,52 +7,20 @@ permissions:
 jobs:
   inspect:
     runs-on: ubuntu-24.04
-    timeout-minutes: 4
+    timeout-minutes: 3
     steps:
-      - name: Verify complete inventory and PDF response metadata
+      - name: Verify GET response framing without downloading the documents
         run: |
           python - <<'PY'
-          import urllib.request, json, re, collections, time
-          from urllib.parse import urlencode, urlsplit
-          from html.parser import HTMLParser
-          base='https://npgallery.nps.gov'
-          def read(path):
-              with urllib.request.urlopen(base+path, timeout=15) as r:
-                  raw=r.read(2_000_001)
-                  if len(raw)>2_000_000:raise ValueError('size')
-                  return raw.decode()
-          formats=collections.Counter(); rights=collections.Counter(); ids=set()
-          total=None
-          for page in range(1,100):
-              raw=read('/HFC/SearchResults?'+urlencode(dict(collection='HFC Cartography',view='list',PageSize=60,Page=page)))
-              m=re.search(r'\bvar\s+search\s*=\s*',raw)
-              data,_=json.JSONDecoder().raw_decode(raw[m.end():].lstrip())
-              if total is None:total=data['ResultCount']
-              assert data['ResultCount']==total and data['Page']==page and data['PageSize']==60
-              for row in data['Results']:
-                  a=row['Asset']; aid=a['AssetID']; assert aid not in ids
-                  ids.add(aid); formats[a.get('ResourceFormat') or a.get('SubType')]+=1
-                  rights[(a.get('ConstraintsInformation') or {}).get('Constraint')]+=1
-              print('PAGE',page,data['PageCount'],'count',len(ids),'total',total,flush=True)
-              if page==data['PageCount']:break
-          assert total==len(ids)
-          print('FORMATS',formats,'RIGHTS',rights)
+          import urllib.request
+          from urllib.parse import urlsplit
+          base='https://npgallery.nps.gov/HFC/GetAsset/'
           for aid in ('76d53055-eaac-44e1-8ba4-4d485182dc15','e366c622-ecd8-4cd9-94fc-05e078b3ccdc'):
-              for variant in ('original.pdf','proxyhires.jpg'):
-                  url=base+'/HFC/GetAsset/'+aid+'/'+variant
+              for suffix in ('original.pdf','original.pdf?','proxyhires.jpg'):
+                  url=base+aid+'/'+suffix
                   try:
-                      req=urllib.request.Request(url,method='HEAD')
-                      with urllib.request.urlopen(req,timeout=15) as r:
-                          print('HEAD',url,r.status,r.url,r.headers.get('Content-Type'),r.headers.get('Content-Length'),r.headers.get('ETag'))
-                  except Exception as e:print('HEAD ERROR',url,type(e).__name__,str(e))
-          class ParkOptions(HTMLParser):
-              def __init__(self):super().__init__();self.current=None;self.count=0
-              def handle_starttag(self,t,a):
-                  a=dict(a)
-                  if t=='select': self.current=a.get('id')
-                  if t=='option' and self.current in ('maParks','akParks','hfcStates') and self.count<30:
-                      print('PARK OPTION',self.current,a);self.count+=1
-              def handle_endtag(self,t):
-                  if t=='select':self.current=None
-          p=ParkOptions();p.feed(read('/HFC/Cartography'))
+                      req=urllib.request.Request(url,headers={'Range':'bytes=0-15','Accept-Encoding':'identity'})
+                      with urllib.request.urlopen(req,timeout=12) as r:
+                          print('GET',url,r.status,'host',urlsplit(r.url).hostname,'path',urlsplit(r.url).path,'has-query',bool(urlsplit(r.url).query),'type',r.headers.get('Content-Type'),'length',r.headers.get('Content-Length'),'range',r.headers.get('Content-Range'),'magic',repr(r.read(16)),flush=True)
+                  except Exception as e:print('GET ERROR',url,type(e).__name__,str(e),flush=True)
           PY
