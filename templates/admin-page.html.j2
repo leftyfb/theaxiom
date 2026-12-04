@@ -2059,7 +2059,7 @@
             if (item.published) {
               const link=document.createElement('a'); link.href=item.read_path; link.textContent='Open map'; actions.append(link);
               button('Unpublish',()=>perform({action:'publish',revision,item_id:item.id,enabled:false}));
-            } else if(item.installed && item.selected && item.rights_confirmed && !active) {
+            } else if(item.can_publish && !active) {
               button('Publish',()=>perform({action:'publish',revision,item_id:item.id,enabled:true}));
             }
             if(item.retained && !active) button('Delete downloaded files',async()=>{
@@ -2077,7 +2077,8 @@
               } catch(e){el('feedback').textContent=e.message;}
             });
             list.append(row);
-            check.addEventListener('change', () => perform({action:'select',revision,ids:[item.id],enabled:check.checked}));
+            check.addEventListener('change', () => perform({action:'select',revision,ids:[item.id],enabled:check.checked,
+              filters:{...filters,page,count:25}}));
           }
           el('page').textContent = 'Page '+page+' of '+Math.max(1,Math.ceil(result.match_count/25));
           el('prev').disabled = page<=1; el('next').disabled = page*25>=result.match_count;
@@ -2087,10 +2088,11 @@
         };
         async function perform(action, message) {
           const interactive=Boolean(action || message);
+          const quietSelection=action?.action==='select';
           if (busy) {if(interactive) {deferred=[action,message]; if(message)operationMessage(message);} return;}
           clearTimeout(poll);
           busy=true;
-          if(interactive) {
+          if(interactive && !quietSelection) {
             operationMessage(message || ({download:'Queuing selected downloads…',update:'Queuing map updates…','check-content':'Queuing content checks…','publish-selected':'Verifying and publishing selected files…',publish:'Updating publication…',refresh:'Starting catalog refresh…',select:'Saving selection…','accept-metadata':'Saving updated metadata…','select-matching':'Saving selection…',delete:'Deleting files…'})[action?.action] || 'Working…');
             el('loading').hidden=false;
           }
@@ -2099,10 +2101,11 @@
             control.dataset.itemsPreviouslyDisabled=String(control.disabled);
             control.disabled=true;
           }
-          let errorText = '', outcome = '';
+          let errorText = '', outcome = '', selectionResult = null;
           try {
             if (action) {
               const response=await send(action);
+              if(quietSelection) selectionResult=response;
               if(action.action==='download') outcome=response.queued+' download(s) queued';
               if(action.action==='update') outcome=response.queued+' update(s) queued';
               if(action.action==='check-content') outcome=response.queued+' content check(s) queued';
@@ -2110,7 +2113,7 @@
             }
           } catch(error) {errorText=error.message;}
           try {
-            let result = await browse();
+            let result = selectionResult || await browse();
             if (page>1 && (page-1)*25>=result.match_count) {
               page=Math.max(1,Math.ceil(result.match_count/25)); result=await browse();
             }

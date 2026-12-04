@@ -20,13 +20,17 @@ def test_managed_catalog_browse_select_and_bulk(app):  # noqa: F811
         return request("/api/item-catalog", dict(source_id=sid, action=name, **fields))
     result = action("browse", query="Alaska", count=2)
     assert result["match_count"] == 3 and len(result["items"]) == 2
+    assert result["selected_count"] == 0 and not any(row["selected"] for row in result["items"])
+    assert action("browse", query="Map")["selected_count"] == 0
     selected = action("select-matching", revision=result["revision"], enabled=True,
                       filters={"query":"Alaska"})
     assert selected["selected_count"] == 3
     result = action("browse", selected_only=True, page=2, count=2)
     assert len(result["items"]) == 1
-    result = action("select", revision=result["revision"], ids=[result["items"][0]["id"]], enabled=False)
+    result = action("select", revision=result["revision"], ids=[result["items"][0]["id"]], enabled=False,
+                    filters=dict(query="Alaska", page=1, count=1))
     assert result["selected_count"] == 2
+    assert result["match_count"] == 3 and len(result["items"]) == 1
     assert not acquisition_queue.status() and not publication.load()
     assert "National Park Service Maps" not in request("/")
     request("/api/item-catalog", dict(source_id=sid, action="browse"), origin="", status=403)
@@ -155,6 +159,17 @@ def test_catalog_document_lifecycle(app, disk, monkeypatch):  # noqa: F811
     action("publish", revision=revision, item_id=item["id"], enabled=False)
     request(route, status=403)
     request(managed_catalog.ROUTE_PREFIX + provider + "?view=json", status=403)
+    result = action("select", revision=revision, ids=[item["id"]], enabled=False)
+    revision = result["revision"]
+    row = next(i for i in result["items"] if i["id"] == item["id"])
+    assert row["installed"] and not row["selected"] and row["can_publish"]
+    result = action("publish", revision=revision, item_id=item["id"], enabled=True)
+    revision = result["revision"]
+    assert item_catalog.selection(provider)[1][item["id"]] == changed
+    assert request(route + "/document.pdf", raw=True)[0] == newest
+    row = next(i for i in result["items"] if i["id"] == item["id"])
+    assert row["published"] and not row["can_publish"]
+    action("publish", revision=revision, item_id=item["id"], enabled=False)
     preview = action("delete", revision=revision, item_id=item["id"])
     assert action("delete", revision=revision, item_id=item["id"], confirmation=preview["confirmation"])["deleted"] == 1
     assert not managed_catalog.records(provider)

@@ -132,7 +132,7 @@ class RevisionConflict(ValueError):
     pass
 
 
-def select(provider, revision, ids, enabled):
+def select(provider, revision, ids, enabled, *, restore_retained=False):
     """Persist a bounded bulk selection without triggering content operations."""
     if (type(revision) is not int or type(enabled) is not bool
             or not isinstance(ids, list) or not 0 < len(ids) <= MAX_ITEMS
@@ -144,7 +144,7 @@ def select(provider, revision, ids, enabled):
         if state["revision"] != revision:
             raise RevisionConflict("Catalog revision changed")
         current, selected, retained = _items(state["items"]), _items(state["selected"]), _items(state["retained"])
-        available = retained | current
+        available = current | retained if restore_retained else retained | current
         if any(i not in (available if enabled else selected) for i in ids):
             raise ValueError("Unknown catalog item")
         for i in ids:
@@ -253,6 +253,12 @@ def selection(provider):
     with LOCK:
         state = _load(provider)
         return state["revision"], _items(state["selected"]), _items(state["items"])
+
+
+def retained_items(provider):
+    """Return previously reviewed metadata for deselected items."""
+    with LOCK:
+        return _items(_load(provider)["retained"])
 
 
 def select_matching(provider, revision, enabled, **filters):
