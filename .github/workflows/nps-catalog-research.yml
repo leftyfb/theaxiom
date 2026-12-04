@@ -7,58 +7,39 @@ permissions:
 jobs:
   inspect:
     runs-on: ubuntu-24.04
-    timeout-minutes: 4
+    timeout-minutes: 3
     steps:
-      - name: Inspect catalog results and representative item metadata
+      - name: Extract live catalog request contract
         run: |
           python - <<'PY'
-          import urllib.request, urllib.parse, re
+          import urllib.request,re
           from html.parser import HTMLParser
           base='https://npgallery.nps.gov'
-          def read(path):
-              url=urllib.parse.urljoin(base,path)
-              if urllib.parse.urlsplit(url).hostname != 'npgallery.nps.gov': raise ValueError('host')
-              req=urllib.request.Request(url,headers={'User-Agent':'Mozilla/5.0 (compatible; AxiomCatalogResearch/1.0)'})
-              with urllib.request.urlopen(req,timeout=20) as r:
-                  if urllib.parse.urlsplit(r.url).hostname != 'npgallery.nps.gov': raise ValueError('redirect')
-                  raw=r.read(3_000_001)
-                  if len(raw)>3_000_000: raise ValueError('size')
-                  print('RESPONSE',r.status,r.url,len(raw),r.headers.get('Content-Type'))
-                  return raw.decode('utf-8','replace')
-          class Links(HTMLParser):
+          class Scripts(HTMLParser):
               def __init__(self):
-                  super().__init__(); self.links=[]; self.current=None; self.inside=False
+                  super().__init__(); self.active=False; self.buf=[]; self.scripts=[]
               def handle_starttag(self,t,a):
-                  a=dict(a)
-                  if t=='a' and a.get('href'):
-                      self.current=[a['href'],a.get('class',''),a.get('title',''),'']
-                  if t=='input' and a.get('name'): print('INPUT', {k:v for k,v in a.items() if k in ('name','value','type')})
-              def handle_data(self,t):
-                  if self.current: self.current[3]+=t
+                  if t=='script':
+                      self.active=True; self.buf=[]
+              def handle_data(self,s):
+                  if self.active:self.buf.append(s)
               def handle_endtag(self,t):
-                  if t=='a' and self.current:
-                      self.links.append(self.current); self.current=None
-          q=urllib.parse.urlencode({'collection':'HFC Cartography','view':'list','PageSize':24})
-          paths=['/HFC/SearchResults?'+q,'/Services/Search/ArchiveSearch/Example1','/Services/Asset/Get/Example2','/Services/Search/Execute/Example2']
-          assets=[]
-          for path in paths:
-              print('PAGE',path)
+                  if t=='script' and self.active:
+                      self.scripts.append(''.join(self.buf));self.active=False
+          for path in ['/HFC/SearchResults?collection=HFC+Cartography&view=list&PageSize=2','/Services/Search/ArchiveSearch/Example1','/Services/Asset/Get/Example2','/Services/Search/Execute/Example2']:
               try:
-                  s=read(path); p=Links(); p.feed(s)
-                  for href,cls,title,txt in p.links:
-                      if re.search(r'assetdetail|searchresults|page=|/api/|\.pdf|\.jpg|download',href,re.I):
-                          print('LINK',href[:500],cls,title,txt.strip()[:300])
-                      if 'assetdetail' in href.lower(): assets.append(href)
-                  for m in list(re.finditer(r'(?i)(?:/api/Search/Execute|/api/Asset/|/api/Search/ArchiveSearch|total\s*(?:results|records)|[\d,]+\s+(?:results|assets)|pagination|PageNumber|PageIndex)',s))[:25]:
-                      print('CONTEXT',s[max(0,m.start()-200):m.start()+500].replace('\n',' '))
-              except Exception as e: print(type(e).__name__,str(e)[:300])
-          for path in list(dict.fromkeys(assets))[:2]:
-              print('ASSET',path)
-              try:
-                  s=read(path); p=Links(); p.feed(s)
-                  for link in p.links:
-                      print('LINK',str(link)[:600])
-                  for m in list(re.finditer(r'(?i)(?:download|\.pdf|\.jpg|public domain|copyright|/api/asset|file size|assetid|assetguid|imageplacedesc|unitcode|date created)',s))[:45]:
-                      print('CONTEXT',s[max(0,m.start()-120):m.start()+230].replace('\n',' '))
-              except Exception as e: print(type(e).__name__,str(e)[:300])
+                  with urllib.request.urlopen(base+path,timeout=12) as r:
+                      raw=r.read(2_000_001).decode('utf-8','replace')
+                  p=Scripts();p.feed(raw)
+                  print('PAGE',path)
+                  for code in p.scripts:
+                      if not re.search(r'asset|search',code,re.I):continue
+                      if len(code)<18000:
+                          print(code[:18000])
+                      else:
+                          for m in list(re.finditer(r'(?i)(?:/api/|SearchResults|var\s+assets|var\s+results|TotalCount|AssetID|AssetGuid|PageNumber|PageSize|downloadUrl|OriginalFileName|SearchCriteria)',code))[:40]:
+                              print('SNIP',code[max(0,m.start()-170):m.start()+350].replace('\n',' '))
+                  for match in re.finditer(r'(?i)Your search.{0,300}',raw):
+                      print('COUNT',match.group())
+              except Exception as e:print(type(e).__name__,str(e))
           PY
