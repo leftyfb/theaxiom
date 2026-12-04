@@ -1636,6 +1636,27 @@
           <input type="file" accept=".{{ source.adapter }},{{ 'application/epub+zip' if source.adapter == 'epub' else 'application/pdf' }}" data-pdf-file hidden aria-label="Choose {{ source.adapter|upper }} file">
           {% endif %}
           {% endif %}
+          {% if source.adapter == "catalog" %}
+          <section data-item-catalog>
+            <button class="button" type="button" data-items-open aria-expanded="false">Browse catalog</button>
+            <div data-items-panel hidden>
+              <div class="source-actions">
+                <button class="button" type="button" data-items-refresh>Refresh catalog</button>
+                <label>Search catalog <input type="search" data-items-query maxlength="256"></label>
+                <label>Format <select data-items-format><option value="">All formats</option><option value="pdf">PDF</option><option value="jpg">JPEG</option><option value="jpeg">JPEG (alternate)</option></select></label>
+                <label><input type="checkbox" data-items-selected> Selected only</label>
+                <button class="button" type="button" data-items-search>Search</button>
+              </div>
+              <p data-items-feedback role="status" aria-live="polite"></p>
+              <div class="source-actions">
+                <button class="button" type="button" data-items-select-all>Select matching</button>
+                <button class="button" type="button" data-items-deselect-all>Deselect matching</button>
+              </div>
+              <div data-items-results></div>
+              <div class="source-actions"><button class="button" type="button" data-items-prev>Previous</button><span data-items-page></span><button class="button" type="button" data-items-next>Next</button></div>
+            </div>
+          </section>
+          {% endif %}
           {% if source.adapter == "kolibri" %}
           <section data-kolibri-controls>
             <button class="button" type="button" data-kolibri-action="select">Select content</button>
@@ -1903,6 +1924,77 @@
       // complete catalog may involve unrelated archive/storage probes.
       let rendered = {{ catalog|default({})|tojson }};
       const nativeInitial = new Map((rendered.sources || []).filter(source => source.adapter === 'kolibri').map(source => [source.source_id, source.kolibri]));
+      // Catalog discovery and selection are independent of source-card polling.
+      for (const root of document.querySelectorAll('[data-item-catalog]')) {
+        const sid = root.closest('[data-source-id]').dataset.sourceId;
+        const el = name => root.querySelector('[data-items-'+name+']');
+        let page = 1, revision = 0, busy = false, poll = null;
+        let filters = {query:'', format:'', selected_only:false};
+        const send = async data => {
+          const response = await fetch('/api/item-catalog', {method:'POST',
+            headers:{...window.axiomCsrfHeaders(),'Content-Type':'application/json'},
+            body:JSON.stringify({source_id:sid,...data})});
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error || 'Catalog unavailable');
+          return result;
+        };
+        const browse = () => send({action:'browse',...filters,page,count:25});
+        const render = result => {
+          revision = result.revision;
+          el('feedback').textContent = (result.catalog_count ? result.catalog_count+' catalog items · ' : 'No cached catalog · ')+
+            result.selected_count+' selected'+(result.checked_at ? ' · Refreshed '+new Date(result.checked_at*1000).toLocaleString() : '')+
+            (result.stale ? ' · Cache stale' : '')+(result.refresh==='running' ? ' · Refreshing…' :
+            result.refresh==='failed' ? ' · Refresh failed; previous cache retained' : '');
+          const list = el('results'); list.replaceChildren();
+          for (const item of result.items) {
+            const row = document.createElement('div'); row.className = 'source-note';
+            const label = document.createElement('label');
+            const check = document.createElement('input'); check.type='checkbox'; check.checked=item.selected;
+            check.disabled = item.upstream_missing && !item.selected;
+            label.append(check, document.createTextNode(' '+item.title)); row.append(label);
+            const details = document.createElement('div');
+            details.textContent = [item.format.toUpperCase() || 'Unknown format',item.edition || 'Date unknown',
+              ...item.places,item.rights_confirmed?'Public domain (publisher metadata)':'Rights need review',
+              ...(item.upstream_missing?['No longer listed upstream']:[]),
+              ...(item.metadata_changed?['Upstream metadata changed']:[])].join(' · ');
+            row.append(details); list.append(row);
+            check.addEventListener('change', () => perform({action:'select',revision,ids:[item.id],enabled:check.checked}));
+          }
+          el('page').textContent = 'Page '+page+' of '+Math.max(1,Math.ceil(result.match_count/25));
+          el('prev').disabled = page<=1; el('next').disabled = page*25>=result.match_count;
+          clearTimeout(poll);
+          if (result.refresh==='running' && !el('panel').hidden) poll=setTimeout(()=>perform(),1200);
+        };
+        async function perform(action) {
+          if (busy) return;
+          busy=true;
+          let errorText = '';
+          try {
+            if (action) await send(action);
+          } catch(error) {errorText=error.message;}
+          try {
+            let result = await browse();
+            if (page>1 && (page-1)*25>=result.match_count) {
+              page=Math.max(1,Math.ceil(result.match_count/25)); result=await browse();
+            }
+            render(result);
+          } catch(error) {errorText=errorText || error.message;}
+          finally {busy=false; if(errorText) el('feedback').textContent=errorText;}
+        }
+        el('open').addEventListener('click',()=>{el('panel').hidden=!el('panel').hidden;
+          el('open').setAttribute('aria-expanded',String(!el('panel').hidden));
+          if (!el('panel').hidden) perform(); else clearTimeout(poll);});
+        el('refresh').addEventListener('click',()=>perform({action:'refresh'}));
+        const filter = ()=>{filters={query:el('query').value,format:el('format').value,selected_only:el('selected').checked};page=1;perform();};
+        el('search').addEventListener('click',filter);
+        el('query').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();filter();}});
+        el('selected').addEventListener('change',filter);
+        el('format').addEventListener('change',filter);
+        el('prev').addEventListener('click',()=>{if(page>1){page--;perform();}});
+        el('next').addEventListener('click',()=>{page++;perform();});
+        for (const [name,enabled] of [['select-all',true],['deselect-all',false]])
+          el(name).addEventListener('click',()=>perform({action:'select-matching',revision,enabled,filters}));
+      }
       // Native educational selection is intentionally explicit and scoped.
       for (const panel of document.querySelectorAll('[data-kolibri-controls]')) {
         const card = panel.closest('[data-source-id]');

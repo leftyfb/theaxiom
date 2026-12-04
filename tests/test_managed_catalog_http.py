@@ -12,6 +12,7 @@ def test_managed_catalog_browse_select_and_bulk(app):  # noqa: F811
     catalog = request("/api/sources")
     assert source(catalog, sid)["adapter"] == "catalog"
     assert not source(catalog, sid)["installed_verified"]
+    assert "data-item-catalog" in request("/admin")
     def action(name, **fields):
         return request("/api/item-catalog", dict(source_id=sid, action=name, **fields))
     result = action("browse", query="Alaska", count=2)
