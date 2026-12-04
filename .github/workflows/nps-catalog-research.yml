@@ -1,4 +1,4 @@
-name: NPS catalog metadata research
+name: NPS actual adapter integration probe
 on:
   push:
     branches: [research/nps-catalog-59]
@@ -7,20 +7,30 @@ permissions:
 jobs:
   inspect:
     runs-on: ubuntu-24.04
-    timeout-minutes: 3
+    timeout-minutes: 5
     steps:
-      - name: Verify GET response framing without downloading the documents
+      - uses: actions/checkout@v7
+        with:
+          ref: 6477e653caeb813a10b9798e6b56cf3f48d96752
+          persist-credentials: false
+      - name: Run actual discovery adapter against official inventory
         run: |
+          python -m pip install -e .
           python - <<'PY'
-          import urllib.request
-          from urllib.parse import urlsplit
-          base='https://npgallery.nps.gov/HFC/GetAsset/'
-          for aid in ('76d53055-eaac-44e1-8ba4-4d485182dc15','e366c622-ecd8-4cd9-94fc-05e078b3ccdc'):
-              for suffix in ('original.pdf','original.pdf?','proxyhires.jpg'):
-                  url=base+aid+'/'+suffix
-                  try:
-                      req=urllib.request.Request(url,headers={'Range':'bytes=0-15','Accept-Encoding':'identity'})
-                      with urllib.request.urlopen(req,timeout=12) as r:
-                          print('GET',url,r.status,'host',urlsplit(r.url).hostname,'path',urlsplit(r.url).path,'has-query',bool(urlsplit(r.url).query),'type',r.headers.get('Content-Type'),'length',r.headers.get('Content-Length'),'range',r.headers.get('Content-Range'),'magic',repr(r.read(16)),flush=True)
-                  except Exception as e:print('GET ERROR',url,type(e).__name__,str(e),flush=True)
+          from theaxiom import nps_catalog, item_catalog, storage_settings, pdf_transport, pdf_source
+          import tempfile, pathlib, collections, time
+          with tempfile.TemporaryDirectory() as d:
+              storage_settings.SETTINGS_PATH = pathlib.Path(d)/'settings.json'
+              rev=nps_catalog.refresh()
+              result=item_catalog.browse(nps_catalog.PROVIDER)
+              _,_,current=item_catalog.selection(nps_catalog.PROVIDER)
+              print('REFRESH',rev,'COUNT',result['catalog_count'],'FORMATS',collections.Counter(i['format'] for i in current.values()),'RIGHTS',collections.Counter(i['rights_confirmed'] for i in current.values()),flush=True)
+              assert len(current)>900
+              item=next(i for i in current.values() if i['id']=='e366c622-ecd8-4cd9-94fc-05e078b3ccdc')
+              c=nps_catalog.document_candidate(item)
+              print('CANDIDATE',c['title'],c['source_url'],flush=True)
+              with pdf_transport.open_pdf(c['source_url'],limit=pdf_source.MAX_STREAM_BYTES) as stream:
+                  assert stream.read(16).startswith(b'%PDF-')
+                  print('GET PDF header verified',flush=True)
+              print('PARSER AND TRANSPORT VERIFIED',flush=True)
           PY
