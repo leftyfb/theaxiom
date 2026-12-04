@@ -288,14 +288,15 @@ def safe_entries(parent):
 
 
 def search_items(route, query):
-    from .search import Result
+    from .search import Result, Page, MAX_RESULTS
     terms = query.casefold().split()
     matches = [Result(title=e["item"]["title"], href=e["path"] + "#page=1",
                    snippet=e["item"]["description"][:300])
             for e in route["entries"] if all(t in " ".join(
                 [e["item"]["title"], e["item"]["description"], *e["item"]["places"],
                  *e["item"]["keywords"]]).casefold() for t in terms)]
-    return matches
+    offset = route.get("offset", 0)
+    return Page(matches[offset:offset+MAX_RESULTS], has_more=len(matches) > offset+MAX_RESULTS)
 
 
 def guard_parent_change(config, operation, fields):

@@ -185,6 +185,7 @@ def unlink_managed_file(directory, stream, name):
 @contextmanager
 def downloaded_documents(sid, kind, *, max_bytes=None):
     """Hold descriptors for this source's current and retained document files."""
+    max_bytes = MAX_BYTES if max_bytes is None else max_bytes
     if not catalog_store.ID_RE.fullmatch(sid) or kind not in {"pdf", "epub"}:
         raise ValueError("Invalid managed document source")
     pattern = re.compile(re.escape(sid) + r"\.[a-f0-9]{64}\." + kind)

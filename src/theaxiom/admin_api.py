@@ -2555,7 +2555,11 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
 
     def _serve_item_catalog(self, sid):
         with publication.LOCK:
-            parent = next((r for r in SOURCE_CATALOG.get()["sources"] if r["source_id"] == sid), None)
+            try:
+                parent = next((r for r in SOURCE_CATALOG.get()["sources"] if r["source_id"] == sid), None)
+            except (OSError, ValueError):
+                self._send_json(403, {"error": "catalog unavailable"})
+                return
             entries = managed_catalog.safe_entries(parent) if parent else []
             if not entries:
                 self._send_json(403, {"error": "catalog unavailable"})
