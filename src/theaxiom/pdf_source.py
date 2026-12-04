@@ -44,8 +44,9 @@ def valid_source_url(url):
     return bool(valid_url)
 
 
-def pin(source_id, config, *, require_rights=True, max_bytes=MAX_BYTES):
+def pin(source_id, config, *, require_rights=True, max_bytes=None):
     """Return an import pin only for explicitly documented, bounded PDF content."""
+    max_bytes = MAX_BYTES if max_bytes is None else max_bytes
     url = config.get("source_url", "")
     size, digest = config.get("expected_size_bytes", ""), config.get("sha256", "")
     valid_url = valid_source_url(url)
@@ -182,7 +183,7 @@ def unlink_managed_file(directory, stream, name):
 
 
 @contextmanager
-def downloaded_documents(sid, kind, *, max_bytes=MAX_BYTES):
+def downloaded_documents(sid, kind, *, max_bytes=None):
     """Hold descriptors for this source's current and retained document files."""
     if not catalog_store.ID_RE.fullmatch(sid) or kind not in {"pdf", "epub"}:
         raise ValueError("Invalid managed document source")
@@ -346,12 +347,12 @@ def import_local(source_id, artifact):
 
 
 
-def install_stream(source_id, stream, *, expected_size=None, expected_sha256=None, stop=None, max_bytes=MAX_BYTES):
+def install_stream(source_id, stream, *, expected_size=None, expected_sha256=None, stop=None, max_bytes=None):
     return _install_stream(source_id, stream, expected_size=expected_size, expected_sha256=expected_sha256, stop=stop, max_bytes=max_bytes)
 
 
 def _install_stream(source_id, stream, *, expected_size=None, expected_sha256=None,
-                    format_name="pdf", verify=None, stop=None, max_bytes=MAX_BYTES):
+                    format_name="pdf", verify=None, stop=None, max_bytes=None):
     """Install bounded incoming PDF bytes, returning their observed identity.
 
     The caller must authorize acquisition and persist provenance separately.
@@ -359,6 +360,7 @@ def _install_stream(source_id, stream, *, expected_size=None, expected_sha256=No
     """
     if format_name not in {"pdf", "epub"} or (format_name == "epub" and verify is None):
         raise ValueError("Unsupported document format or missing validator")
+    max_bytes = MAX_BYTES if max_bytes is None else max_bytes
     if type(max_bytes) is not int or not 0 < max_bytes <= (MAX_STREAM_BYTES if format_name == "pdf" else MAX_BYTES):
         raise ValueError("Invalid bounded document size limit")
     verify = verify or _verify

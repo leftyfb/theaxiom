@@ -128,6 +128,8 @@ def pending():
 
 
 def guard_deselection(provider, ids):
+    if not isinstance(ids, (list, set)) or any(not isinstance(i, str) for i in ids):
+        raise ValueError("Invalid catalog selection")
     jobs, enabled = pending(), publication.load()
     for item_id in ids:
         sid = child_id(provider, item_id)
@@ -288,11 +290,12 @@ def safe_entries(parent):
 def search_items(route, query):
     from .search import Result
     terms = query.casefold().split()
-    return [Result(title=e["item"]["title"], href=e["path"] + "#page=1",
+    matches = [Result(title=e["item"]["title"], href=e["path"] + "#page=1",
                    snippet=e["item"]["description"][:300])
             for e in route["entries"] if all(t in " ".join(
                 [e["item"]["title"], e["item"]["description"], *e["item"]["places"],
                  *e["item"]["keywords"]]).casefold() for t in terms)]
+    return matches
 
 
 def guard_parent_change(config, operation, fields):
