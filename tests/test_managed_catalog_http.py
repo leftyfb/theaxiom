@@ -106,6 +106,28 @@ def test_catalog_document_lifecycle(app, disk, monkeypatch):  # noqa: F811
     assert publication.load()[sid]
     revision, selected, _ = item_catalog.selection(provider)
     assert selected[item["id"]] == changed
+    # Unchanged discovery metadata does not imply unchanged PDF bytes.
+    newest = newer + b" "
+    from contextlib import nullcontext
+    monkeypatch.setattr(pdf_transport, "open_pdf", lambda *a, **kw: nullcontext(BytesIO(newest)))
+    assert action("check-content", revision=revision)["queued"] == 1
+    assert acquisition_queue.run_next(admin_api._execute_batch_job, threading.Event())
+    assert acquisition_queue.status()[0]["state"] == "completed"
+    result = action("browse", query="no matching maps")
+    assert result["download_summary"]["updatable"] == 1
+    row = next(i for i in action("browse")["items"] if i["id"] == item["id"])
+    assert row["content_changed"] and row["update_available"]
+    assert request(route + "/document.pdf", raw=True)[0] == newer
+    def checked_download(sid, url, **kw):
+        return pdf_source.install_stream(sid, BytesIO(newest), max_bytes=kw["limit"],
+            expected_sha256=kw["expected_sha256"], expected_size=kw["expected_size"]), ""
+    monkeypatch.setattr(pdf_transport, "download", checked_download)
+    assert action("update", revision=revision)["queued"] == 1
+    assert acquisition_queue.run_next(admin_api._execute_batch_job, threading.Event())
+    assert acquisition_queue.status()[0]["state"] == "completed"
+    assert request(route + "/document.pdf", raw=True)[0] == newest
+    assert action("browse")["download_summary"]["updatable"] == 0
+    revision = item_catalog.selection(provider)[0]
     action("publish", revision=revision, item_id=item["id"], enabled=False)
     request(route, status=403)
     preview = action("delete", revision=revision, item_id=item["id"])

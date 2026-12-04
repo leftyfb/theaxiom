@@ -1690,6 +1690,8 @@
                   <button class="button" type="button" data-items-deselect-all>Deselect matching</button>
                   <button class="button item-primary" type="button" data-items-download disabled>Download selected PDFs</button>
                   <button class="button item-primary" type="button" data-items-publish disabled>Publish selected</button>
+                  <button class="button" type="button" data-items-check disabled>Check selected for changes</button>
+                  <button class="button item-primary" type="button" data-items-update disabled>Update selected</button>
                 </div>
                 <div data-items-download-status class="item-download-status" hidden>
                   <p data-items-download-label role="status" aria-live="polite"></p>
@@ -1982,16 +1984,18 @@
           const finished=summary.completed+summary.failed+summary.cancelled+summary.interrupted;
           const total=pending+finished;
           el('download-status').hidden=!total && !summary.downloaded;
-          el('download-label').textContent = [pending ? 'Downloading selected files' : 'Download status',
+          el('download-label').textContent = [pending ? (summary.checking ? 'Checking or downloading selected files' : 'Downloading selected files') : 'Download status',
             total ? finished+' of '+total+' jobs finished' : '', summary.downloaded+' downloaded',
             summary.running+' downloading', summary.queued+' queued',
             ...(summary.failed ? [summary.failed+' failed'] : []),
             ...(summary.cancelled ? [summary.cancelled+' cancelled'] : []),
             ...(summary.interrupted ? [summary.interrupted+' interrupted'] : []),
-            summary.published+' published'].filter(Boolean).join(' · ');
+            summary.published+' published', ...(summary.updatable?[summary.updatable+' updates available']:[])].filter(Boolean).join(' · ');
           const bar=el('download-progress');bar.hidden=!total;bar.max=Math.max(1,total);bar.value=finished;
           el('publish').disabled=busy || !summary.publishable;
           el('download').disabled=busy || !summary.downloadable;
+          el('check').disabled=busy || !summary.checkable;
+          el('update').disabled=busy || !summary.updatable;
         };
         let filters = {query:'', format:'', selected_only:false};
         const send = async data => {
@@ -2024,10 +2028,12 @@
             details.textContent = [item.format.toUpperCase() || 'Unknown format',item.edition || 'Date unknown',
               ...item.places,item.rights_confirmed?'Public domain (publisher metadata)':'Rights need review',
               ...(item.upstream_missing?['No longer listed upstream']:[]),
-              ...(item.metadata_changed?['Upstream metadata changed']:[])].join(' · ');
+              ...(item.metadata_changed?['Upstream metadata changed']:[]),
+              ...(item.content_changed?['PDF content changed']:[]),
+              ...(item.content_checked_at?['Content checked '+new Date(item.content_checked_at*1000).toLocaleString():[])].join(' · ');
             row.append(details);
             const status = document.createElement('div');status.className='item-row-status';
-            status.textContent = active?(item.job.state==='running'?'Downloading…':'Queued'):
+            status.textContent = active?(item.job.state==='running'?(item.job.operation==='catalog-check'?'Checking content…':'Downloading…'):'Queued'):
               item.update_available?'Update available'+(item.published?' · Published':' · Downloaded'):
               item.published?'Published':item.installed?'Downloaded':item.job && ['failed','cancelled','interrupted'].includes(item.job.state)?'Download '+item.job.state+(item.job.detail?' · '+item.job.detail:''):
               item.format!=='pdf'?'Not yet supported for download':'Not downloaded';
@@ -2063,7 +2069,7 @@
                   await perform({action:'delete',revision,item_id:item.id,confirmation:preview.confirmation});
               } catch(e){el('feedback').textContent=e.message;}
             });
-            if(active) button('Cancel download',async()=>{
+            if(active) button(item.job.operation==='catalog-check'?'Cancel check':'Cancel download',async()=>{
               try {
                 const res=await fetch('/api/acquisition-batch',{method:'POST',headers:{...window.axiomCsrfHeaders(),'Content-Type':'application/json'},body:JSON.stringify({cancel:item.job.id})});
                 if(!res.ok) throw new Error('Cancellation failed');
@@ -2085,7 +2091,7 @@
           clearTimeout(poll);
           busy=true;
           if(interactive) {
-            operationMessage(message || ({download:'Queuing selected downloads…',update:'Queuing map update…','publish-selected':'Verifying and publishing selected files…',publish:'Updating publication…',refresh:'Starting catalog refresh…',select:'Saving selection…','accept-metadata':'Saving updated metadata…','select-matching':'Saving selection…',delete:'Deleting files…'})[action?.action] || 'Working…');
+            operationMessage(message || ({download:'Queuing selected downloads…',update:'Queuing map updates…','check-content':'Queuing content checks…','publish-selected':'Verifying and publishing selected files…',publish:'Updating publication…',refresh:'Starting catalog refresh…',select:'Saving selection…','accept-metadata':'Saving updated metadata…','select-matching':'Saving selection…',delete:'Deleting files…'})[action?.action] || 'Working…');
             el('loading').hidden=false;
           }
           el('results').setAttribute('aria-busy','true');
@@ -2099,6 +2105,7 @@
               const response=await send(action);
               if(action.action==='download') outcome=response.queued+' download(s) queued';
               if(action.action==='update') outcome=response.queued+' update(s) queued';
+              if(action.action==='check-content') outcome=response.queued+' content check(s) queued';
               if(action.action==='publish-selected') outcome=response.published+' published · '+response.already_published+' already published · '+response.skipped+' not ready'+(response.failed?' · '+response.failed+' failed':'');
             }
           } catch(error) {errorText=error.message;}
@@ -2119,7 +2126,8 @@
               control.disabled=control.dataset.itemsPreviouslyDisabled==='true';
               delete control.dataset.itemsPreviouslyDisabled;
             }
-            if(downloadSummary) {el('publish').disabled=!downloadSummary.publishable;el('download').disabled=!downloadSummary.downloadable;}
+            if(downloadSummary) {el('publish').disabled=!downloadSummary.publishable;el('download').disabled=!downloadSummary.downloadable;
+              el('check').disabled=!downloadSummary.checkable;el('update').disabled=!downloadSummary.updatable;}
             el('results').removeAttribute('aria-busy');el('loading').hidden=true;
             if(errorText || outcome || interactive) operationMessage(errorText || outcome);
             if(deferred) {const next=deferred;deferred=null;perform(...next);}
@@ -2131,6 +2139,8 @@
           if (!el('panel').hidden) perform(undefined,'Loading catalog…'); else clearTimeout(poll);});
         el('refresh').addEventListener('click',()=>perform({action:'refresh'}));
         el('download').addEventListener('click',()=>{if(window.confirm('Download eligible selected PDFs? Up to 128 MiB per item will be reserved.')) perform({action:'download',revision});});
+        el('check').addEventListener('click',()=>{if(downloadSummary?.checkable && window.confirm('Check '+downloadSummary.checkable+' installed selected file(s) for content changes? This reads upstream PDF bytes without installing them.')) perform({action:'check-content',revision});});
+        el('update').addEventListener('click',()=>{if(downloadSummary?.updatable && window.confirm('Update '+downloadSummary.updatable+' selected file(s)? Verified replacements preserve publication and remove superseded files.')) perform({action:'update',revision});});
         el('publish').addEventListener('click',()=>{if(downloadSummary?.publishable && window.confirm('Publish '+downloadSummary.publishable+' verified selected file(s) to the library?')) perform({action:'publish-selected',revision});});
         const filter = ()=>{filters={query:el('query').value,format:el('format').value,selected_only:el('selected').checked};page=1;perform(undefined,'Searching catalog…');};
         el('search').addEventListener('click',filter);
