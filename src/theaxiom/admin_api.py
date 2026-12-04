@@ -2196,10 +2196,12 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                     row["peak_bytes"] = installed + staging
         return {"sources": rows, "capacity": _preview_capacity(rows)}
 
-    def _zim_publications(self, catalog=None):
-        catalog = catalog or SOURCE_CATALOG.get()
+    def _zim_publications(self, catalog=None, *, enabled=None):
+        catalog = catalog if catalog is not None else SOURCE_CATALOG.get()
         zim_status = zim_catalog.status_for_catalog(catalog["sources"])
         for record in catalog["sources"]:
+            if enabled is not None and not enabled.get(record["source_id"]):
+                continue
             if self._zim_record(record):
                 yield record, zim_status(record)
 
@@ -2367,7 +2369,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                                         icon_png=profile.get("icon_png", ""),
                                         language=profile.get("language") or "Unspecified language"))
             mark("documents")
-            for record, state in self._zim_publications(catalog):
+            for record, state in self._zim_publications(catalog, enabled=enabled):
                 if state["published"]:
                     profile = record["profile"]
                     sources.append(dict(source_id=record["source_id"],
