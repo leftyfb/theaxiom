@@ -398,7 +398,7 @@ class CatalogStoreTests(unittest.TestCase):
         groups = {(g["kind"], g["group_id"]): g["source_ids"] for g in state["groups"]}
         self.assertEqual(groups["collections", "food-preservation-safety"],
                          ["usda-canning-introduction","usda-preservation","usda-canning-fruit","usda-canning-tomatoes","usda-canning-vegetables","usda-canning-meat","usda-canning-pickles","usda-canning-jams","nchfp-freezing","nchfp-drying","food-safety-cold-storage","food-safety-power-outage","usda-fooddata-central"])
-        self.assertEqual(groups["collections", "maps"], ["openstreetmap-world", "openstreetmap", "nps-national-trails", "nps-yellowstone-grand-teton", "nps-grand-canyon"])
+        self.assertEqual(groups["collections", "maps"], ["openstreetmap-world", "openstreetmap"])
         self.assertEqual(groups["collections", "wiki-library"], ["wikibooks","wikisource","wiktionary","wikivoyage","wikiquote","wikiversity","wikimedia-commons","linux-docs","mdwiki"])
         self.assertEqual(groups["categories", "communications"], ["amateur-radio", "hearham"])
         self.assertNotIn(("categories", "arts-crafts"), groups)
@@ -1379,53 +1379,3 @@ def test_amateur_radio_artwork_upgrade_preserves_identity(tmp_path):
         assert upgraded["sources"] == saved["sources"]
         assert upgraded["groups"] == saved["groups"]
         assert store.get() == upgraded
-
-
-def test_new_map_starter_sources_are_opt_in_and_grouped_without_reorganizing(tmp_path):
-    from theaxiom import pdf_source, source_rights, update_discovery_config
-
-    ids = ["nps-national-trails","nps-yellowstone-grand-teton","nps-grand-canyon"]
-    store = catalog_store.CatalogStore(tmp_path / "sources.json")
-    fresh = store.get()
-    rows = {r["source_id"]: r for r in fresh["sources"]}
-    memberships = {("collections", "maps"), ("categories", "maps-navigation"),
-                   ("tags", "navigation"), ("tags", "offline-maps"),
-                   ("tags", "travel"), ("tags", "public-domain")}
-    for sid in ids:
-        row = rows[sid]
-        config = row["configuration"]
-        assert config["format"] == "pdf"
-        assert pdf_source.valid_source_url(config["source_url"])
-        assert config["source_url"].startswith("https://www.nps.gov/")
-        assert config["license"].startswith("U.S. federal cartographic work")
-        assert not config.get("sha256") and not config.get("expected_size_bytes")
-        assert config["update_policy"] == "notify"
-        assert update_discovery_config.settings(config)["method"] == "head"
-        assert row["profile"]["icon_png"]
-        assert source_rights.describe(row)["values"]["permission_status"] == "not_applicable"
-        assert {(g["kind"], g["group_id"]) for g in fresh["groups"]
-                if sid in g["source_ids"]} == memberships
-
-    # Simulate an existing catalog before these sources were shipped. Retain
-    # custom order, operator titles, renamed groups and deliberately removed tags.
-    saved = json.loads(store.path.read_bytes())
-    saved["seed_version"] = 29
-    saved["sources"] = [r for r in saved["sources"] if r["source_id"] not in ids]
-    saved["groups"] = [g for g in saved["groups"] if g["group_id"] != "travel"]
-    for group in saved["groups"]:
-        group["source_ids"] = [s for s in group["source_ids"] if s not in ids]
-        if group["kind"] == "collections" and group["group_id"] == "maps":
-            group["name"] = "My maps"
-            group["source_ids"].reverse()
-    saved["sources"][0]["profile"]["title"] = "My reference"
-    store.path.write_text(json.dumps(saved))
-    upgraded = store.get()
-    assert upgraded["sources"][:-len(ids)] == saved["sources"]
-    assert [r["source_id"] for r in upgraded["sources"][-len(ids):]] == ids
-    for old, new in zip(saved["groups"], upgraded["groups"]):
-        expected = old["source_ids"] + (ids if (old["kind"], old["group_id"]) in memberships else [])
-        assert new == dict(old, source_ids=expected)
-    assert len(upgraded["groups"]) == len(saved["groups"])
-    assert store.get() == upgraded
-    removed = store.mutate("remove", ids[0], {}, upgraded["revision"])
-    assert store.get() == removed

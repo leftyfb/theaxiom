@@ -171,15 +171,6 @@ class CatalogStore:
                     and len(state["sources"]) < MAX_ENTRIES):
                 state["sources"].append(self._seed_record(entry))
                 state.setdefault("added_at", {})["source:" + entry["source_id"]] = datetime.now(timezone.utc).isoformat()
-                if entry.get("assign_default_groups"):
-                    # Only a newly seeded source is assigned, never reorganize existing
-                    # members or recreate a group the operator removed.
-                    memberships = {(group["kind"], group["group_id"])
-                                   for group in self._default_groups([entry["source_id"]])
-                                   if group["source_ids"]}
-                    for group in state.get("groups", []):
-                        if (group["kind"], group["group_id"]) in memberships:
-                            group["source_ids"].append(entry["source_id"])
                 changed = True
         state["seed_version"] = version
         return changed or "seed_version" in state and previous >= 4

@@ -1,5 +1,5 @@
 {
-  "version": 30,
+  "version": 29,
   "sources": [
     {
       "source_id": "wikipedia-en",
@@ -1166,84 +1166,6 @@
           "024f3d8106c80861f3a1eba9bd9ffd41fca2c9da299cb03444c6fd1ca6f3e9da"
         ]
       }
-    },
-    {
-      "source_id": "nps-national-trails",
-      "title": "NPS — National Trails System Map",
-      "description": "United States national scenic and historic trails, including Alaska and Hawaii; selected federal lands and regional connections. General orientation, not trail-level navigation.",
-      "kind": "planned",
-      "availability": "planned",
-      "introduced_in": 30,
-      "assign_default_groups": true,
-      "icon_png": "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",
-      "setup": {
-        "format": "pdf",
-        "title": "NPS — National Trails System Map",
-        "description": "United States national scenic and historic trails, including Alaska and Hawaii; selected federal lands and regional connections. General orientation, not trail-level navigation.",
-        "publisher": "U.S. National Park Service",
-        "edition": "September 2024",
-        "language": "eng",
-        "source_url": "https://www.nps.gov/subjects/nationaltrailssystem/upload/NPST_S1_2024_508_A.pdf",
-        "expected_size_bytes": "",
-        "sha256": "",
-        "provenance": "Official NPS: https://www.nps.gov/subjects/nationaltrailssystem/maps.htm . Official screen-viewable map, one page; publisher lists 3 MB (rounded). No publisher digest located; exact bytes and local SHA-256 must be measured during acquisition.",
-        "license": "U.S. federal cartographic work, public domain in the United States; NPS HFC map policy: https://www.nps.gov/subjects/hfc/map-information.htm . Preserve original credits, notices and map warnings; third-party marks are not licensed separately.",
-        "update_method": "head",
-        "update_endpoint": "https://www.nps.gov/subjects/nationaltrailssystem/upload/NPST_S1_2024_508_A.pdf",
-        "update_policy": "notify"
-      }
-    },
-    {
-      "source_id": "nps-yellowstone-grand-teton",
-      "title": "NPS — Yellowstone and Grand Teton Maps",
-      "description": "Wyoming, Montana and Idaho: park roads, entrances, campgrounds, visitor services and regional access. Includes Yellowstone and Grand Teton maps. Not for hiking or winter trip planning.",
-      "kind": "planned",
-      "availability": "planned",
-      "introduced_in": 30,
-      "assign_default_groups": true,
-      "icon_png": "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",
-      "setup": {
-        "format": "pdf",
-        "title": "NPS — Yellowstone and Grand Teton Maps",
-        "description": "Wyoming, Montana and Idaho: park roads, entrances, campgrounds, visitor services and regional access. Includes Yellowstone and Grand Teton maps. Not for hiking or winter trip planning.",
-        "publisher": "U.S. National Park Service",
-        "edition": "July 2023",
-        "language": "eng",
-        "source_url": "https://www.nps.gov/yell/planyourvisit/upload/YELL-GRTE-Tear-Off-Map-2023-web.pdf",
-        "expected_size_bytes": "",
-        "sha256": "",
-        "provenance": "Official NPS: https://www.nps.gov/yell/planyourvisit/maps.htm . Official printable two-page park map; exact byte count not supplied. No publisher digest located; exact bytes and local SHA-256 must be measured during acquisition.",
-        "license": "U.S. federal cartographic work, public domain in the United States; NPS HFC map policy: https://www.nps.gov/subjects/hfc/map-information.htm . Preserve original credits, notices and map warnings; third-party marks are not licensed separately.",
-        "update_method": "head",
-        "update_endpoint": "https://www.nps.gov/yell/planyourvisit/upload/YELL-GRTE-Tear-Off-Map-2023-web.pdf",
-        "update_policy": "notify"
-      }
-    },
-    {
-      "source_id": "nps-grand-canyon",
-      "title": "NPS — Grand Canyon Area Map",
-      "description": "Arizona, Utah, Nevada, California and New Mexico: Grand Canyon and regional highways, public and tribal lands, Zion, Bryce Canyon, Arches and nearby parks. Image-based map; search catalog metadata, not individual map labels.",
-      "kind": "planned",
-      "availability": "planned",
-      "introduced_in": 30,
-      "assign_default_groups": true,
-      "icon_png": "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",
-      "setup": {
-        "format": "pdf",
-        "title": "NPS — Grand Canyon Area Map",
-        "description": "Arizona, Utah, Nevada, California and New Mexico: Grand Canyon and regional highways, public and tribal lands, Zion, Bryce Canyon, Arches and nearby parks. Image-based map; search catalog metadata, not individual map labels.",
-        "publisher": "U.S. National Park Service",
-        "edition": "February 2015",
-        "language": "eng",
-        "source_url": "https://www.nps.gov/grca/planyourvisit/upload/GRCAmap2.pdf",
-        "expected_size_bytes": "",
-        "sha256": "",
-        "provenance": "Official NPS: https://www.nps.gov/grca/planyourvisit/maps.htm . Official one-page area map; publisher lists 2.5 MB (rounded). No publisher digest located; exact bytes and local SHA-256 must be measured during acquisition.",
-        "license": "U.S. federal cartographic work, public domain in the United States; NPS HFC map policy: https://www.nps.gov/subjects/hfc/map-information.htm . Preserve original credits, notices and map warnings; third-party marks are not licensed separately.",
-        "update_method": "head",
-        "update_endpoint": "https://www.nps.gov/grca/planyourvisit/upload/GRCAmap2.pdf",
-        "update_policy": "notify"
-      }
     }
   ],
   "group_artwork": {
@@ -1296,33 +1218,6 @@
     "open-food-facts": "The Open Food Facts logo identifies the data source. The Axiom is independent of and is not endorsed by Open Food Facts."
   },
   "artwork_rights": {
-    "nps-national-trails": {
-      "artwork_holder": "Lucide contributors / Feather",
-      "artwork_license": "ISC / MIT",
-      "artwork_attribution": "Lucide contributors; Cole Bemis",
-      "artwork_provenance": "https://www.npmjs.com/package/lucide-static/v/0.468.0",
-      "artwork_license_url": "https://lucide.dev/license",
-      "permission_status": "not_applicable",
-      "artwork_restrictions": "Generic map-pinned illustration; not an NPS mark."
-    },
-    "nps-yellowstone-grand-teton": {
-      "artwork_holder": "Lucide contributors / Feather",
-      "artwork_license": "ISC / MIT",
-      "artwork_attribution": "Lucide contributors; Cole Bemis",
-      "artwork_provenance": "https://www.npmjs.com/package/lucide-static/v/0.468.0",
-      "artwork_license_url": "https://lucide.dev/license",
-      "permission_status": "not_applicable",
-      "artwork_restrictions": "Generic map-pinned illustration; not an NPS mark."
-    },
-    "nps-grand-canyon": {
-      "artwork_holder": "Lucide contributors / Feather",
-      "artwork_license": "ISC / MIT",
-      "artwork_attribution": "Lucide contributors; Cole Bemis",
-      "artwork_provenance": "https://www.npmjs.com/package/lucide-static/v/0.468.0",
-      "artwork_license_url": "https://lucide.dev/license",
-      "permission_status": "not_applicable",
-      "artwork_restrictions": "Generic map-pinned illustration; not an NPS mark."
-    },
     "wikipedia-en": {
       "artwork_holder": "Wikimedia Foundation",
       "artwork_license": "CC BY-SA 3.0",
@@ -1744,9 +1639,6 @@
     }
   },
   "content_policy_links": {
-    "nps-national-trails": "https://www.nps.gov/subjects/hfc/map-information.htm",
-    "nps-yellowstone-grand-teton": "https://www.nps.gov/subjects/hfc/map-information.htm",
-    "nps-grand-canyon": "https://www.nps.gov/subjects/hfc/map-information.htm",
     "wikipedia-en": "https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use",
     "open-food-facts": "https://world.openfoodfacts.org/data",
     "usda-fooddata-central": "https://fdc.nal.usda.gov/download-datasets/",

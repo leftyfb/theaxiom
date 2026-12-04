@@ -197,8 +197,6 @@ license, not any publisher's logo license.
 | `food-reference` | `utensils` |
 | `hearham` | `antenna` |
 
-The National Park Service starter PDFs reuse the bundled Maps collection's Lucide `map-pinned` illustration (96 × 96); no NPS arrowhead is bundled as standalone artwork. Original marks inside the official PDFs are left intact.
-
 ## Group artwork
 
 | Group kind | Group ID | Lucide glyph |
