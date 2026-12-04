@@ -63,7 +63,28 @@ main{padding:8px 16px}
  .collection-tile[open] .disclosure{transform:rotate(225deg)}
  .collection-members{display:grid;gap:6px;margin:8px 0 0 12px;padding:0 0 0 10px;min-width:0;list-style:none}
  .collection-members>li{min-width:0}
- .member-tile>.card{align-items:center;padding:7px 10px;gap:10px;border-radius:9px;min-height:56px}
+ .catalog-tile{min-width:0}
+ .catalog-tile>summary{list-style:none;cursor:pointer}
+ .catalog-tile>summary::-webkit-details-marker{display:none}
+ .catalog-tile>summary:focus-visible{outline:3px solid #c38d32;outline-offset:3px}
+ .catalog-tile .catalog-disclosure{width:12px;height:12px;flex:0 0 12px;margin:0 4px 0 0;border-right:2px solid #176b4d;border-bottom:2px solid #176b4d;transform:rotate(45deg)}
+ .catalog-tile[open]>summary .catalog-disclosure{transform:rotate(225deg)}
+ .catalog-items{margin:8px 0 0 12px;padding-left:10px;min-width:0}
+ .catalog-items [hidden]{display:none!important}
+ .catalog-items form{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+ .catalog-items input{flex:1;min-width:0;border:1px solid #aac5b7;border-radius:8px;padding:8px;font:inherit}
+ .catalog-items button{border:1px solid #aac5b7;border-radius:8px;background:white;color:#176b4d;font:inherit;font-weight:650;min-height:44px;padding:6px 12px;cursor:pointer}
+ .catalog-items button:disabled{opacity:.45;cursor:default}
+ .catalog-items button:focus-visible,.catalog-items input:focus-visible{outline:3px solid #c38d32;outline-offset:2px}
+ .catalog-items ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+ .catalog-item-link{display:flex;align-items:center;gap:10px;background:white;border:1px solid #cfdfd6;border-radius:9px;min-height:44px;padding:8px 12px;text-decoration:none;color:#176b4d;font-weight:650;overflow-wrap:anywhere}
+ .catalog-item-link:hover{border-color:#176b4d}
+ .catalog-item-title{flex:1;min-width:0}
+ .catalog-item-detail{display:block;font-size:.8rem;color:#536e61;font-weight:400}
+ .catalog-item-status{margin:4px 0;font-size:.85rem;color:#536e61}
+ .catalog-item-pages{display:flex;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap}
+ @media(max-width:767px){.catalog-items{margin-left:6px;padding-left:7px}}
+ .member-tile>.card,.member-tile>.catalog-tile>summary.card{align-items:center;padding:7px 10px;gap:10px;border-radius:9px;min-height:56px}
  .member-tile .art{width:40px;height:40px;flex:0 0 40px}
  .member-tile .art img{padding:3px}
  .member-tile .body h3{font-size:1rem;line-height:1.3;margin:2px 0;color:#176b4d}
@@ -75,12 +96,12 @@ main{padding:8px 16px}
   main{max-width:1148px;padding:12px 20px}
   .help{max-width:none}
   .grid{grid-template-columns:minmax(0,1fr);gap:10px;align-items:start}
-  .grid > .card,.grid > .source-tile > .card,.collection-tile > summary.card{padding:10px 12px;gap:12px;border-radius:10px;align-items:center}
+  .grid > .card,.grid > .source-tile > .catalog-tile > summary.card,.grid > .source-tile > .card,.collection-tile > summary.card{padding:10px 12px;gap:12px;border-radius:10px;align-items:center}
   .grid > .source-tile > .card{flex:none}
-  .grid > .card .art,.grid > .source-tile > .card .art,.collection-tile > summary .art{width:60px;height:60px;flex:0 0 60px}
-  .grid > .card .art img,.grid > .source-tile > .card .art img,.collection-tile > summary .art img{padding:2px}
-  .grid > .card .body h3,.grid > .source-tile > .card .body h3,.collection-tile > summary .body h3{font-size:1.2rem;line-height:1.25;margin:3px 0 4px;color:#176b4d}
-  .grid > .card .body p,.grid > .source-tile > .card .body p,.collection-tile > summary .body p{font-size:.94rem;line-height:1.4;margin:0}
+  .grid > .card .art,.grid > .source-tile > .catalog-tile > summary.card .art,.grid > .source-tile > .card .art,.collection-tile > summary .art{width:60px;height:60px;flex:0 0 60px}
+  .grid > .card .art img,.grid > .source-tile > .catalog-tile > summary.card .art img,.grid > .source-tile > .card .art img,.collection-tile > summary .art img{padding:2px}
+  .grid > .card .body h3,.grid > .source-tile > .catalog-tile > summary.card .body h3,.grid > .source-tile > .card .body h3,.collection-tile > summary .body h3{font-size:1.2rem;line-height:1.25;margin:3px 0 4px;color:#176b4d}
+  .grid > .card .body p,.grid > .source-tile > .catalog-tile > summary.card .body p,.grid > .source-tile > .card .body p,.collection-tile > summary .body p{font-size:.94rem;line-height:1.4;margin:0}
   .grid > .source-tile > .card .body p.memberships{font-size:.8rem;margin-top:4px}
   .grid > .source-tile > .card .action{border:0;padding:0;margin:4px 0 0;font-size:.8rem}
   .grid > .card[data-library-group],.collection-tile > summary.card{background:#f7faf8}
@@ -89,7 +110,7 @@ main{padding:8px 16px}
  }
  /* Bundled 96px originals stay sharp on high-density displays. */
  @media(min-width:768px) and (min-resolution:1.5dppx){
-  .grid > .card .art img,.grid > .source-tile > .card .art img,.collection-tile > summary .art img{width:48px;height:48px;padding:0}
+  .grid > .card .art img,.grid > .source-tile > .catalog-tile > summary.card .art img,.grid > .source-tile > .card .art img,.collection-tile > summary .art img{width:48px;height:48px;padding:0}
  }
 </style></head><body>
 <header class="library-tools{% if filter_groups|default([]) or selected|default({}) %} has-filters{% endif %}">
@@ -105,7 +126,7 @@ main{padding:8px 16px}
 <section class="collection" id="collection-title" aria-label="Library sources">
 
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}
-{% macro source_card(source, compact=false) %}<div class="source-tile{% if compact %} member-tile{% endif %}"><a class="card" href="{{ source.entry_path }}"><span class="art">{% from 'source-icon.html.j2' import source_icon %}{{ source_icon(source.name, source.icon_png|default(''), source.source_id|default('')) }}</span><div class="body"><span class="eyebrow">{{ source.category }} · {{ source.language }}</span><h3>{{ source.name }}</h3>{% if not compact %}<p>{{ source.description }}</p>{% if source.memberships %}<p class="memberships">{{ source.memberships|join(" · ") }}</p>{% endif %}{% if source.category in ("PDF", "EPUB") %}<span class="action">Open {{ source.category }} →</span>{% endif %}{% endif %}</div>{% if compact %}<span class="member-arrow" aria-hidden="true">→</span>{% endif %}</a>{% set credits = (artwork_credits|default({})).get(source.source_id, {}) %}{% for credit in credits.get("visible", []) %}<p class="source-credit-visible">{{ credit }}</p>{% endfor %}</div>{% endmacro %}
+{% macro source_card(source, compact=false) %}<div class="source-tile{% if compact %} member-tile{% endif %}">{% if source.catalog_item_count is defined %}<details class="catalog-tile" data-catalog-path="{{ source.entry_path }}"><summary class="card">{% else %}<a class="card" href="{{ source.entry_path }}">{% endif %}<span class="art">{% from 'source-icon.html.j2' import source_icon %}{{ source_icon(source.name, source.icon_png|default(''), source.source_id|default('')) }}</span><div class="body"><span class="eyebrow">{{ source.category }} · {{ source.language }}</span><h3>{{ source.name }}</h3>{% if source.catalog_item_count is defined %}<p class="catalog-count">{{ source.catalog_item_count }} published {{ "item" if source.catalog_item_count == 1 else "items" }}</p>{% endif %}{% if not compact %}<p>{{ source.description }}</p>{% if source.memberships %}<p class="memberships">{{ source.memberships|join(" · ") }}</p>{% endif %}{% if source.category in ("PDF", "EPUB") %}<span class="action">Open {{ source.category }} →</span>{% endif %}{% endif %}</div>{% if source.catalog_item_count is defined %}<span class="catalog-disclosure" aria-hidden="true"></span></summary><div class="catalog-items"><form action="{{ source.entry_path }}" method="get" data-catalog-search hidden><input type="search" name="q" maxlength="160" aria-label="Search {{ source.name }}" placeholder="Search published items"><button>Search</button></form><p class="catalog-item-status" role="status" aria-live="polite"></p><ul aria-label="{{ source.name }} published items"></ul><nav class="catalog-item-pages" aria-label="Catalog pages" hidden><button type="button" data-catalog-prev>Previous</button><span></span><button type="button" data-catalog-next>Next</button></nav><noscript><a href="{{ source.entry_path }}">Browse published items</a></noscript></div></details>{% else %}{% if compact %}<span class="member-arrow" aria-hidden="true">→</span>{% endif %}</a>{% endif %}{% set credits = (artwork_credits|default({})).get(source.source_id, {}) %}{% for credit in credits.get("visible", []) %}<p class="source-credit-visible">{{ credit }}</p>{% endfor %}</div>{% endmacro %}
 {% if homepage_tiles is defined and homepage_tiles is not none %}
 {% if homepage_tiles %}<div class="grid">
 {% for tile in homepage_tiles %}
@@ -120,9 +141,60 @@ main{padding:8px 16px}
 {{ source_card(source) }}
 {% endfor %}</div>{% endfor %}{% else %}<div class="empty">{% if selected|default({}) %}No published sources match these filters.{% else %}No collections are currently available. Published collections will appear here when their readers are ready.{% endif %}</div>{% endif %}</section>
 <section class="collection" aria-labelledby="utilities-title"><h2 id="utilities-title">Utilities</h2><div class="grid"><a class="card" href="/api/tools/morse"><span class="art" aria-hidden="true">·−</span><div class="body"><h3>Morse code</h3><p>Offline reference, text translator and optional microphone decoder.</p></div></a></div></section>
-<section class="collection help" id="getting-started" aria-labelledby="help-title" tabindex="-1"><h2 id="help-title">Getting Started</h2><p>This library stores reference material on your local network so you can read it without an internet connection.</p><h3>Explore collections</h3><p>Choose a collection above to reveal its sources, then select a source to open its reader. Individual sources open directly. Use its library navigation to return here. Search within a collection when its reader supports search.</p><h3>What if the library is empty?</h3><p>Collections appear when their content has been downloaded, verified and made available by the library administrator. Reading installed collections does not require internet access; acquiring new content generally does.</p><p><a href="#collection-title">Return to collections</a></p></section>
+<section class="collection help" id="getting-started" aria-labelledby="help-title" tabindex="-1"><h2 id="help-title">Getting Started</h2><p>This library stores reference material on your local network so you can read it without an internet connection.</p><h3>Explore collections</h3><p>Choose a collection above to reveal its sources, then select a source to open its reader. Individual sources open directly or expand to reveal their published items. Use its library navigation to return here. Search within a collection when its reader supports search.</p><h3>What if the library is empty?</h3><p>Collections appear when their content has been downloaded, verified and made available by the library administrator. Reading installed collections does not require internet access; acquiring new content generally does.</p><p><a href="#collection-title">Return to collections</a></p></section>
 <footer>{{ product_name }} · Offline reference library · <a href="/api/notices">Notices</a></footer></main><script>
 (() => {
+  for (const tile of document.querySelectorAll('.catalog-tile')) {
+    const form=tile.querySelector('form'), list=tile.querySelector('ul'),
+      status=tile.querySelector('[role=status]'), nav=tile.querySelector('nav'),
+      previous=nav.querySelector('[data-catalog-prev]'), next=nav.querySelector('[data-catalog-next]');
+    let page=1, query='', serial=0, controller=null;
+    async function load(targetPage=1) {
+      if (!tile.open) return;
+      const attempt=++serial;
+      controller?.abort(); controller=new AbortController();
+      list.replaceChildren(); nav.hidden=true; list.setAttribute('aria-busy','true');
+      status.textContent='Loading published items…';
+      try {
+        const url=new URL(tile.dataset.catalogPath,location.origin);
+        url.search=new URLSearchParams({view:'json',q:query,page:String(targetPage)});
+        const response=await fetch(url,{cache:'no-store',signal:controller.signal});
+        if (!response.ok) throw Error('unavailable');
+        const data=await response.json();
+        if (attempt!==serial || !tile.open) return;
+        page=data.page;
+        form.hidden=data.published_count<=25 && !query;
+        tile.querySelector('.catalog-count').textContent=data.published_count+' published '+(data.published_count===1?'item':'items');
+        for (const item of data.items) {
+          const li=document.createElement('li'), link=document.createElement('a'),
+            title=document.createElement('span'), arrow=document.createElement('span');
+          link.className='catalog-item-link'; link.href=item.path;
+          title.className='catalog-item-title'; title.textContent=item.title;
+          const detail=[...item.places,item.edition].filter(Boolean).join(' · ');
+          if (detail) {
+            const sub=document.createElement('span'); sub.className='catalog-item-detail';
+            sub.textContent=detail; title.append(sub);
+          }
+          arrow.textContent='→'; arrow.setAttribute('aria-hidden','true');
+          link.append(title,arrow); li.append(link); list.append(li);
+        }
+        status.textContent=data.total ? (query ? data.total+' matching items' : '') : 'No matching published items.';
+        nav.hidden=page===1 && !data.more;
+        nav.querySelector('span').textContent='Page '+page;
+        previous.disabled=page<=1; next.disabled=!data.more;
+      } catch (error) {
+        if (attempt!==serial || error.name==='AbortError') return;
+        status.textContent='Published items unavailable. Close and reopen to retry.';
+      } finally { if (attempt===serial) list.removeAttribute('aria-busy'); }
+    }
+    tile.addEventListener('toggle',()=>{
+      if (tile.open) load(page);
+      else {++serial;controller?.abort();list.replaceChildren();nav.hidden=true;}
+    });
+    form.addEventListener('submit',event=>{event.preventDefault();query=form.elements.q.value.trim();load(1);});
+    previous.addEventListener('click',()=>{if(page>1)load(page-1);});
+    next.addEventListener('click',()=>load(page+1));
+  }
   const controls = [...document.querySelectorAll('.library-tools details')];
   for (const control of controls) {
     control.querySelector('summary').addEventListener('click', () => {

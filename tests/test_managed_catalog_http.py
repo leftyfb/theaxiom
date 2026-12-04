@@ -79,6 +79,7 @@ def test_catalog_document_lifecycle(app, disk, monkeypatch):  # noqa: F811
     assert parent["artifact"] is None and parent["publication"] is None
     route = pdf_source.ROUTE_PREFIX + sid
     request(route, status=403)
+    request(managed_catalog.ROUTE_PREFIX + provider + "?view=json", status=403)
     progress = action("browse", query="no matching maps")["download_summary"]
     assert progress["completed"] == progress["downloaded"] == progress["publishable"] == 1
     other = next(i for i in rows if i["id"] != item["id"])
@@ -91,6 +92,16 @@ def test_catalog_document_lifecycle(app, disk, monkeypatch):  # noqa: F811
     assert parent["catalog_status"]["published"] == 1
     assert "1 downloaded · 1 published" in request("/admin")
     assert item["title"] in request(managed_catalog.ROUTE_PREFIX + provider)
+    catalog_path = managed_catalog.ROUTE_PREFIX + provider
+    public = request(catalog_path + "?view=json")
+    assert public == dict(items=[dict(title=item["title"], path=route, places=item["places"], edition=item["edition"])],
+                          page=1, total=1, more=False, published_count=1)
+    assert request(catalog_path + "?view=json&q=nonexistent")["items"] == []
+    request(catalog_path + "?view=json&page=0", status=400)
+    request(catalog_path + "?view=private", status=400)
+    homepage = request("/")
+    assert 'data-catalog-path="' + catalog_path + '"' in homepage
+    assert route not in homepage
     assert request(route + "/document.pdf", raw=True)[0] == data
     # A direct update retains the current public map until the new file
     # has passed verification, then removes the superseded file.
@@ -143,6 +154,7 @@ def test_catalog_document_lifecycle(app, disk, monkeypatch):  # noqa: F811
     revision = item_catalog.selection(provider)[0]
     action("publish", revision=revision, item_id=item["id"], enabled=False)
     request(route, status=403)
+    request(managed_catalog.ROUTE_PREFIX + provider + "?view=json", status=403)
     preview = action("delete", revision=revision, item_id=item["id"])
     assert action("delete", revision=revision, item_id=item["id"], confirmation=preview["confirmation"])["deleted"] == 1
     assert not managed_catalog.records(provider)

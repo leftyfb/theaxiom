@@ -496,6 +496,61 @@ def exercise_inline_collections(browser, base, viewport):
         page.close()
 
 
+def exercise_inline_managed_catalog(browser, base, viewport):
+    catalog = admin_api.SOURCE_CATALOG.get()
+    sid = "nps-maps"
+    path = "/api/library/catalog/" + sid
+    source = dict(source_id=sid, name="National Park Service Maps", entry_path=path,
+                  category="Catalog", language="English", description="Offline maps",
+                  catalog_item_count=30, icon_png="")
+    groups = [dict(kind="collections", group_id="map-fixture", name="Maps", source_ids=[sid])]
+    catalog["library_layout"] = {"homepage": {"mode":"collections","modes":{"collections":{
+        "sort":"custom","standalone":[sid],"order":["group:map-fixture","source:"+sid]}}}}
+    page = browser.new_page(viewport=viewport)
+    calls = []
+    def items(route):
+        from urllib.parse import urlsplit, parse_qs
+        params = parse_qs(urlsplit(route.request.url).query)
+        calls.append(params)
+        index = int(params["page"][0])
+        query = params.get("q", [""])[0]
+        ids = [29] if query else list(range(25 if index == 2 else 0, 30 if index == 2 else 25))
+        route.fulfill(json=dict(items=[dict(title=f"Map {i}",path="/api/library/pdf/catalog-item-"+str(i),
+            places=["Fixture park"],edition="") for i in ids], page=index,
+            total=1 if query else 30,more=not query and index==1,published_count=30))
+    try:
+        with (patch.object(admin_api.AdminAPIHandler, "_public_library", return_value=([source], groups)),
+              patch.object(admin_api.SOURCE_CATALOG, "get", return_value=catalog)):
+            page.route("**"+path+"?*",items)
+            page.goto(base+"/")
+            assert not calls
+            top=page.locator(".grid > .source-tile > .catalog-tile")
+            top.locator("summary").focus()
+            page.keyboard.press("Enter")
+            expect(top.locator(".catalog-item-link")).to_have_count(25)
+            expect(top.locator("nav")).to_be_visible()
+            top.locator("[data-catalog-next]").click()
+            expect(top.locator(".catalog-item-link")).to_have_count(5)
+            top.locator("input").fill("Map 29")
+            top.locator("form button").click()
+            expect(top.locator(".catalog-item-link")).to_have_count(1)
+            expect(top.locator(".catalog-item-link")).to_contain_text("Map 29")
+            expect(page).to_have_url(base+"/")
+            page.locator(".collection-tile > summary").click()
+            nested=page.locator(".collection-members .catalog-tile")
+            nested.locator("summary").click()
+            expect(nested.locator(".catalog-item-link")).to_have_count(25)
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            top.locator("summary").click()
+            expect(top.locator(".catalog-items")).to_be_hidden()
+            expect(nested.locator(".catalog-items")).to_be_visible()
+            page.route("**/api/library/pdf/catalog-item-*", lambda r:r.fulfill(body="PDF reader fixture"))
+            nested.locator(".catalog-item-link").first.click()
+            expect(page).to_have_url(base+"/api/library/pdf/catalog-item-0")
+    finally:
+        page.close()
+
+
 def exercise_desktop_library_layout(browser, base, artifacts):
     """Exercise full-width single-column rows, natural heights and inline expansion."""
     catalog = admin_api.SOURCE_CATALOG.get()
@@ -2924,6 +2979,8 @@ def main():
                                     timed_case("artwork-rendering", name, exercise_artwork_rendering, browser,
                                                f"http://{host}:{port}", viewport)
                                     timed_case("inline-collections", name, exercise_inline_collections, browser,
+                                               f"http://{host}:{port}", viewport)
+                                    timed_case("inline-managed-catalog", name, exercise_inline_managed_catalog, browser,
                                                f"http://{host}:{port}", viewport)
                                     if name == "desktop":
                                         timed_case("desktop-journey", name, exercise, browser,

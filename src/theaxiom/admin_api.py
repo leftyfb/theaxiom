@@ -2297,9 +2297,11 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 return [], []
             sources = []
             for record in catalog["sources"]:
-                if managed_catalog.safe_entries(record):
+                entries = managed_catalog.safe_entries(record)
+                if entries:
                     profile = record["profile"]
                     sources.append(dict(source_id=record["source_id"], name=profile["title"],
+                        catalog_item_count=len(entries),
                         entry_path=managed_catalog.ROUTE_PREFIX+record["source_id"],
                         symbol="M", category="Catalog", description=profile.get("description", ""),
                         icon_png=profile.get("icon_png", ""), language=profile.get("language") or "Unspecified language"))
@@ -2571,10 +2573,12 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 self._send_json(403, {"error": "catalog unavailable"})
                 return
             try:
-                params = parse_qs(urlsplit(self.path).query, max_num_fields=2)
+                params = parse_qs(urlsplit(self.path).query, max_num_fields=3, keep_blank_values=True)
                 query = library_search.validate_query(params.get("q", [""])[0])
                 page = int(params.get("page", ["1"])[0])
-                if set(params) - {"q", "page"} or any(len(v) != 1 for v in params.values()) or not 1 <= page <= 5000:
+                representation = params.get("view", ["html"])[0]
+                if (set(params) - {"q", "page", "view"} or any(len(v) != 1 for v in params.values())
+                        or not 1 <= page <= 5000 or representation not in {"html", "json"}):
                     raise ValueError("Invalid catalog query")
             except ValueError:
                 self._send_json(400, {"error": "invalid catalog query"})
@@ -2582,9 +2586,19 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             matches = [e for e in entries if not query or all(t in " ".join(
                 [e["item"]["title"], e["item"]["description"], *e["item"]["places"],
                  *e["item"]["keywords"]]).casefold() for t in query.casefold().split())]
+            page_size = 25 if representation == "json" else 50
+            batch = matches[(page-1)*page_size:page*page_size]
+            more = page*page_size < len(matches)
+            if representation == "json":
+                # Return only public display fields, never the private item,
+                # source configuration, download URL or artifact ledger.
+                self._send_json(200, dict(items=[dict(title=e["item"]["title"], path=e["path"],
+                    places=e["item"]["places"], edition=e["item"]["edition"]) for e in batch],
+                    page=page, total=len(matches), more=more, published_count=len(entries)))
+                return
             body = Environment(loader=FileSystemLoader(ADMIN_TEMPLATE_DIR), autoescape=True).get_template(
-                "catalog-reader.html.j2").render(parent=parent, entries=matches[(page-1)*50:page*50],
-                    query=query, page=page, total=len(matches), more=page*50<len(matches)).encode("utf-8")
+                "catalog-reader.html.j2").render(parent=parent, entries=batch,
+                    query=query, page=page, total=len(matches), more=more).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
