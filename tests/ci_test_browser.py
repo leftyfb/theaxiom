@@ -2820,6 +2820,11 @@ def exercise_managed_catalog_progress(browser, viewport):
         page.goto("http://fixture.local/admin/sources")
         card=page.locator("#source-nps-maps")
         card.locator(":scope > summary").click()
+        # The catalog wrapper must not add vertical offset to the first action.
+        assert card.locator("[data-item-catalog]").evaluate(
+            "(node) => getComputedStyle(node).marginTop === '0px' && getComputedStyle(node).marginBottom === '0px'")
+        assert card.locator("[data-items-open]").evaluate(
+            "(node) => Math.abs(node.getBoundingClientRect().top - node.closest('[data-item-catalog]').getBoundingClientRect().top) < 1")
         card.locator("[data-items-open]").click()
         expect(card.locator("[data-items-feedback]")).to_contain_text("965 catalog items")
         card.locator("[data-items-query]").fill("Massachusetts")
