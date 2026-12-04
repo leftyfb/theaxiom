@@ -2846,7 +2846,7 @@ def exercise_managed_catalog_progress(browser, viewport):
                 summary.update(queued=2, completed=0, checking=2, checkable=0)
                 route.fulfill(json={"queued":2})
                 return
-            if req["action"] == "update":
+            if req["action"] == "update-selected":
                 assert "ids" not in req
                 summary.update(queued=2, completed=0, updatable=0, checkable=0)
                 route.fulfill(json={"queued":2})
@@ -2912,20 +2912,15 @@ def exercise_managed_catalog_progress(browser, viewport):
         expect(card).to_have_attribute("data-filter-download","downloaded")
         expect(card).to_have_attribute("data-filter-publication","published")
         expect(card.locator('[data-field="publication-toggle"]')).to_have_count(0)
-        expect(card.locator("[data-items-update]")).to_be_disabled()
-        card.locator("[data-items-update-menu] > summary").click()
-        card.locator("[data-items-check]").click()
-        expect(card.locator("[data-items-operation]")).to_contain_text("2 content check(s) queued")
-        expect(card.locator("[data-items-download-label]")).to_contain_text("Checking or downloading selected files")
-        summary.update(queued=0, running=0, completed=2, checking=0, checkable=2, updatable=2)
+        expect(card.locator("[data-items-check]")).to_have_count(0)
+        expect(card.locator("[data-items-update-menu]")).to_have_count(0)
         expect(card.locator("[data-items-update]")).to_be_enabled(timeout=10000)
-        expect(card.locator("[data-items-download-label]")).to_contain_text("2 updates available")
         card.locator("[data-items-update]").click()
         expect(card.locator("[data-items-operation]")).to_contain_text("2 update(s) queued")
         expect(card.locator("[data-items-update]")).to_be_disabled()
         summary.update(queued=0, running=0, completed=2, checkable=2)
         expect(card.locator("[data-items-download-label]")).to_contain_text("2 of 2 jobs finished",timeout=10000)
-        assert calls.count("check-content")==calls.count("update")==1
+        assert calls.count("check-content")==0 and calls.count("update-selected")==1
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     finally:
         page.close()

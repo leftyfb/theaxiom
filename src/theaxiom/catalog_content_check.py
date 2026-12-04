@@ -25,11 +25,18 @@ def _identity(record, item):
                 metadata=hashlib.sha256(json.dumps(item, sort_keys=True).encode()).hexdigest())
 
 
-def inspect(url, limit, *, stopped):
+def inspect(url, limit, *, stopped, progress=None):
     """Hash bounded upstream bytes without installing or publishing them."""
     def attempt():
         digest, size = hashlib.sha256(), 0
-        with pdf_transport.open_pdf(url, limit=limit) as stream:
+        if progress:
+            progress("connecting", 0, None)
+        options = dict(total_seconds=pdf_transport.CATALOG_TOTAL_SECONDS,
+                       idle_seconds=pdf_transport.CATALOG_IDLE_SECONDS) if progress else {}
+        with pdf_transport.open_pdf(url, limit=limit, **options) as stream:
+            total = getattr(stream, "total_size", None)
+            if progress:
+                progress("checking", 0, total)
             while True:
                 if stopped():
                     raise acquisition_queue.Cancelled()
@@ -40,12 +47,17 @@ def inspect(url, limit, *, stopped):
                 if size > limit:
                     raise ValueError("Content exceeds check limit")
                 digest.update(block)
+                if progress:
+                    progress("checking", size, total)
         if stopped():
             raise acquisition_queue.Cancelled()
         if not size:
             raise ValueError("Empty upstream document")
         return digest.hexdigest(), size
-    return pdf_transport.run_with_download_retries(attempt, stopped=stopped)
+    def retry(count, delay, error):
+        if progress:
+            progress("retrying", 0, None, retry=count, delay=delay)
+    return pdf_transport.run_with_download_retries(attempt, stopped=stopped, on_retry=retry)
 
 
 def save(record, item, digest, size):

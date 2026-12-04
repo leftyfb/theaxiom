@@ -86,10 +86,10 @@ def request(config, data):
                 raise ValueError("Downloaded or active items require a verified replacement")
             item_catalog.adopt_current(provider, **fields)
         fields = {}
-    elif action in {"download", "update", "check-content"} and fields.keys() in ({"revision"}, {"revision", "ids"}):
+    elif action in {"download", "update", "check-content", "update-selected"} and fields.keys() in ({"revision"}, {"revision", "ids"}):
         with publication.LOCK:
-            return queue(provider, data["source_id"], replacing=action == "update",
-                         checking=action == "check-content", **fields)
+            return queue(provider, data["source_id"], replacing=action in {"update", "update-selected"},
+                         checking=action == "check-content", check_first=action == "update-selected", **fields)
     elif action == "delete" and fields.keys() in ({"revision", "item_id"}, {"revision", "item_id", "confirmation"}):
         with publication.LOCK:
             return delete(provider, **fields)
@@ -163,7 +163,7 @@ def update_candidate(provider, item, current, record):
     return candidate if current != item else None
 
 
-def queue(provider, parent_id, revision, ids=None, *, replacing=False, checking=False):
+def queue(provider, parent_id, revision, ids=None, *, replacing=False, checking=False, check_first=False):
     selected, current = review(provider, revision)
     existing, jobs, enabled = records(provider), pending(), publication.load()
     ids = list(selected) if ids is None else ids
@@ -187,7 +187,7 @@ def queue(provider, parent_id, revision, ids=None, *, replacing=False, checking=
                 continue
             reviewed = item
         try:
-            candidate = (update_candidate(provider, item, reviewed, record) if replacing
+            candidate = (update_candidate(provider, item, reviewed, record) if replacing and not check_first
                          else PROVIDERS[provider].document_candidate(reviewed))
         except ValueError:
             continue
@@ -200,7 +200,7 @@ def queue(provider, parent_id, revision, ids=None, *, replacing=False, checking=
                           operation="catalog-check" if checking else "catalog-pdf",
                           configuration=dict(provider=provider, parent_id=parent_id,
                                              item=reviewed, candidate=candidate, previous=previous,
-                                             replacing=replacing, checking=checking, previous_item=item),
+                                             replacing=replacing, checking=checking, check_first=check_first, previous_item=item),
                           bytes=0 if checking else LIMIT))
     if not batch:
         raise ValueError("No selected items eligible for content check" if checking else
@@ -242,6 +242,7 @@ def _execute_job(job, payload, stopping, shutdown, *, catalog, acquire, progress
             raise ValueError("Parent catalog no longer configured")
         replacing = payload.get("replacing", False)
         checking = payload.get("checking", False)
+        check_first = payload.get("check_first", False)
         previous_item = payload.get("previous_item", item)
         def check_review():
             _, selected, current, retained = item_catalog.selection_state(provider)
@@ -252,7 +253,7 @@ def _execute_job(job, payload, stopping, shutdown, *, catalog, acquire, progress
             raise ValueError("Unpublish item before downloading")
         candidate = PROVIDERS[provider].document_candidate(item)
         reviewed_candidate = dict(payload["candidate"])
-        if replacing:
+        if replacing and not check_first:
             # A queued byte-change approval remains bound to the reviewed
             # digest even if advisory evidence expires while waiting.
             expected_digest = reviewed_candidate.pop("sha256", None)
@@ -296,6 +297,16 @@ def _execute_job(job, payload, stopping, shutdown, *, catalog, acquire, progress
             old = pin(record)
             if not pdf_source.ready(old, verify=True):
                 raise ValueError("Previously installed document failed verification")
+            if check_first:
+                digest, size = catalog_content_check.inspect(candidate["source_url"], LIMIT,
+                    stopped=lambda: stopping() or shutdown.is_set(), progress=progress)
+                check_review()
+                if stopping() or shutdown.is_set():
+                    raise acquisition_queue.Cancelled()
+                catalog_content_check.save(record, item, digest, size)
+                if digest == old["sha256"] and item == previous_item:
+                    return "completed", "Content unchanged; already up to date"
+                candidate = dict(candidate, sha256=digest, expected_size_bytes=str(size))
             # Download and verify under a fresh, unpinned candidate. The old
             # content-addressed document remains the serving pin until commit.
             acquire(sid, record, candidate, snapshot["revision"], False, dict(candidate),
@@ -561,8 +572,9 @@ def guard_parent_change(config, operation, fields):
         return
     if operation == "remove" or (operation == "edit" and isinstance(fields, dict) and any(
             key in fields and fields[key] != config.get(key, "") for key in ("format", "catalog_provider"))):
-        _, selected, _ = item_catalog.selection(provider)
-        if selected or records(provider):
+        _, selected, _, retained = item_catalog.selection_state(provider)
+        active = pending()
+        if selected or records(provider) or any(child_id(provider, item_id) in active for item_id in retained):
             raise ValueError("Remove selections and downloaded files before changing catalog provider")
 
 

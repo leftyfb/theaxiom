@@ -1702,13 +1702,7 @@
                       <button class="button" type="button" data-items-clear-selection>Deselect all</button>
                     </div>
                   </details>
-                  <details class="item-action-menu" data-items-update-menu>
-                    <summary class="button">Updates ▾</summary>
-                    <div class="item-menu-options">
-                      <button class="button" type="button" data-items-check disabled>Check selected for changes</button>
-                      <button class="button" type="button" data-items-update disabled>Update selected</button>
-                    </div>
-                  </details>
+                  <button class="button" type="button" data-items-update disabled>Update selected</button>
                 </div>
                 <div data-items-download-status class="item-download-status" hidden>
                   <p data-items-download-label role="status" aria-live="polite"></p>
@@ -2000,7 +1994,7 @@
           if (transfer.phase==='retrying') return 'Retry '+transfer.retry+' of 3 · waiting '+transfer.delay+'s';
           if (transfer.phase==='verifying') return 'Verifying · '+bytesLabel(transfer.received);
           if (transfer.phase==='installing') return 'Installing · '+bytesLabel(transfer.received);
-          return 'Downloading · '+bytesLabel(transfer.received)+(transfer.total?' / '+bytesLabel(transfer.total)+' ('+Math.min(100,Math.floor(100*transfer.received/transfer.total))+'%)':' received · total size unknown');
+          return (transfer.phase==='checking'?'Checking content · ':'Downloading · ')+bytesLabel(transfer.received)+(transfer.total?' / '+bytesLabel(transfer.total)+' ('+Math.min(100,Math.floor(100*transfer.received/transfer.total))+'%)':' received · total size unknown');
         };
         const renderDownload = summary => {
           downloadSummary=summary;
@@ -2020,8 +2014,7 @@
           const bar=el('download-progress');bar.hidden=!total;bar.max=Math.max(1,total);bar.value=finished;
           el('publish').disabled=!summary.publishable;
           el('download').disabled=!summary.downloadable;
-          el('check').disabled=!summary.checkable;
-          el('update').disabled=!summary.updatable;
+          el('update').disabled=!summary.checkable;
         };
         let filters = {query:'', format:'', selected_only:false};
         const send = async data => {
@@ -2062,7 +2055,7 @@
               row.querySelector('.item-row-status').textContent=finalStatus;
               const bar=row.querySelector('.item-row-progress');
               bar.hidden=!(active && item.job.state==='running');
-              if(transfer?.total && transfer.phase==='downloading') {bar.max=transfer.total;bar.value=transfer.received;}
+              if(transfer?.total && ['downloading','checking'].includes(transfer.phase)) {bar.max=transfer.total;bar.value=transfer.received;}
               else bar.removeAttribute('value');
             };
             const previous=existing.get(item.id);
@@ -2142,7 +2135,7 @@
           clearTimeout(poll);
           busy=true;
           if(interactive && !quietSelection) {
-            operationMessage(message || ({download:'Queuing selected downloads…',update:'Queuing map updates…','check-content':'Queuing content checks…','publish-selected':'Verifying and publishing selected files…',publish:'Updating publication…',refresh:'Starting catalog refresh…',select:'Saving selection…','accept-metadata':'Saving updated metadata…','select-matching':'Saving selection…','clear-selection':'Clearing selection…',delete:'Deleting files…'})[action?.action] || 'Working…');
+            operationMessage(message || ({download:'Queuing selected downloads…',update:'Queuing map updates…','update-selected':'Queuing map updates…','check-content':'Queuing content checks…','publish-selected':'Verifying and publishing selected files…',publish:'Updating publication…',refresh:'Starting catalog refresh…',select:'Saving selection…','accept-metadata':'Saving updated metadata…','select-matching':'Saving selection…','clear-selection':'Clearing selection…',delete:'Deleting files…'})[action?.action] || 'Working…');
             el('loading').hidden=false;
           }
           if(interactive) el('results').setAttribute('aria-busy','true');
@@ -2156,7 +2149,7 @@
               const response=await send(action);
               if(quietSelection) selectionResult=response;
               if(action.action==='download') outcome=response.queued+' download(s) queued';
-              if(action.action==='update') outcome=response.queued+' update(s) queued';
+              if(['update','update-selected'].includes(action.action)) outcome=response.queued+' update(s) queued';
               if(action.action==='check-content') outcome=response.queued+' content check(s) queued';
               if(action.action==='publish-selected') outcome=response.published+' published · '+response.already_published+' already published · '+response.skipped+' not ready'+(response.failed?' · '+response.failed+' failed':'');
             }
@@ -2179,7 +2172,7 @@
               delete control.dataset.itemsPreviouslyDisabled;
             }
             if(downloadSummary) {el('publish').disabled=!downloadSummary.publishable;el('download').disabled=!downloadSummary.downloadable;
-              el('check').disabled=!downloadSummary.checkable;el('update').disabled=!downloadSummary.updatable;}
+              el('update').disabled=!downloadSummary.checkable;}
             el('results').removeAttribute('aria-busy');el('loading').hidden=true;
             if(errorText || outcome || interactive) operationMessage(errorText || outcome);
             if(deferred) {const next=deferred;deferred=null;perform(...next);}
@@ -2191,8 +2184,7 @@
           if (!el('panel').hidden) perform(undefined,'Loading catalog…'); else clearTimeout(poll);});
         el('refresh').addEventListener('click',()=>perform({action:'refresh'}));
         el('download').addEventListener('click',()=>{if(window.confirm('Download eligible selected PDFs? Up to 128 MiB per item will be reserved.')) perform({action:'download',revision});});
-        el('check').addEventListener('click',()=>{if(downloadSummary?.checkable && window.confirm('Check '+downloadSummary.checkable+' installed selected file(s) for content changes? This reads upstream PDF bytes without installing them.')) perform({action:'check-content',revision});});
-        el('update').addEventListener('click',()=>{if(downloadSummary?.updatable && window.confirm('Update '+downloadSummary.updatable+' selected file(s)? Verified replacements preserve publication and remove superseded files.')) perform({action:'update',revision});});
+        el('update').addEventListener('click',()=>{if(downloadSummary?.checkable && window.confirm('Check and update '+downloadSummary.checkable+' installed selected file(s)? Unchanged files are kept; verified replacements preserve publication.')) perform({action:'update-selected',revision});});
         el('publish').addEventListener('click',()=>{if(downloadSummary?.publishable && window.confirm('Publish '+downloadSummary.publishable+' verified selected file(s) to the library?')) perform({action:'publish-selected',revision});});
         const filter = ()=>{filters={query:el('query').value,format:el('format').value,selected_only:el('selected').checked};page=1;perform(undefined,'Searching catalog…');};
         el('search').addEventListener('click',filter);
@@ -2207,9 +2199,7 @@
           el('selection-menu').open=false;
           perform({action:'clear-selection',revision});
         });
-        for(const name of ['selection-menu','update-menu']) el(name).addEventListener('toggle',()=>{
-          if(el(name).open) el(name==='selection-menu'?'update-menu':'selection-menu').open=false;
-        });
+
       }
       // Native educational selection is intentionally explicit and scoped.
       for (const panel of document.querySelectorAll('[data-kolibri-controls]')) {

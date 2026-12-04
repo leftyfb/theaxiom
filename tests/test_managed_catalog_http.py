@@ -254,6 +254,17 @@ def test_catalog_bulk_content_checks_and_updates_are_independent(app, disk, monk
     assert request(pdf_source.ROUTE_PREFIX + first + "/document.pdf", raw=True)[0] == data
     assert request(pdf_source.ROUTE_PREFIX + second + "/document.pdf", raw=True)[0] == data + b" "
     assert publication.load()[first] and publication.load()[second]
+    # The single-button update checks internally, replaces changed bytes
+    # and skips the already current document without a separate check action.
+    revision = item_catalog.selection(provider)[0]
+    assert action("update-selected", revision=revision)["queued"] == 2
+    drain(2)
+    states = {job["source_id"]: job for job in reversed(acquisition_queue.status())}
+    assert states[first]["state"] == states[second]["state"] == "completed"
+    assert "already up to date" in states[second]["detail"]
+    assert request(pdf_source.ROUTE_PREFIX + first + "/document.pdf", raw=True)[0] == data + b"  "
+    assert request(pdf_source.ROUTE_PREFIX + second + "/document.pdf", raw=True)[0] == data + b" "
+    assert publication.load()[first] and publication.load()[second]
     # Old evidence expires and cannot authorize a later byte replacement.
     monkeypatch.setattr(catalog_content_check, "MAX_AGE", -1)
     assert action("browse")["download_summary"]["updatable"] == 0
