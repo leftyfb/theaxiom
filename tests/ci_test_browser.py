@@ -2803,7 +2803,7 @@ def exercise_managed_catalog_progress(browser, viewport):
         page.on("dialog",lambda dialog: dialog.accept())
         page.goto("http://fixture.local/admin/sources")
         card=page.locator("#source-nps-maps")
-        card.locator("summary").click()
+        card.locator(":scope > summary").click()
         card.locator("[data-items-open]").click()
         expect(card.locator("[data-items-feedback]")).to_contain_text("965 catalog items")
         card.locator("[data-items-query]").fill("Massachusetts")
