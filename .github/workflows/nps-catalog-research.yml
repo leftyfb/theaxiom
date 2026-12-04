@@ -1,0 +1,68 @@
+name: NPS catalog metadata research
+on:
+  push:
+    branches: [research/nps-catalog-59]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Inspect public NPS catalog markup
+        shell: bash
+        run: |
+          python - <<'PY'
+          import urllib.request, re, html
+          from urllib.parse import urljoin, urlsplit
+          from html.parser import HTMLParser
+          urls = [
+              'https://www.nps.gov/subjects/gisandmapping/nps-maps.htm',
+              'https://npgallery.nps.gov/HFC/Cartography',
+              'https://npgallery.nps.gov/Services/Search/Execute/Example1',
+              'https://npgallery.nps.gov/Services/Search/ArchiveSearch/Example1',
+              'https://npgallery.nps.gov/Services/Asset/Metadata/Example1',
+          ]
+          class Markup(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.scripts = []
+              def handle_starttag(self, tag, attrs):
+                  a = dict(attrs)
+                  if tag == 'script' and a.get('src'):
+                      self.scripts.append(a['src'])
+                  if tag in ('iframe','form') or (tag == 'input' and a.get('type') == 'hidden'):
+                      print(tag, str(a)[:400])
+                  if tag == 'select':
+                      print(tag, {k:v for k,v in a.items() if k in ('id','name')})
+          def read(url):
+              req = urllib.request.Request(url, headers={'User-Agent':'Mozilla/5.0 (compatible; AxiomCatalogResearch/1.0)'})
+              with urllib.request.urlopen(req, timeout=12) as r:
+                  if urlsplit(r.url).hostname not in ('www.nps.gov','home.nps.gov','npgallery.nps.gov'):
+                      raise ValueError('Unexpected host')
+                  data = r.read(2_000_001)
+                  if len(data)>2_000_000: raise ValueError('Too large')
+                  return data.decode('utf-8','replace')
+          for url in urls:
+              print('PAGE',url)
+              try:
+                  src=read(url)
+                  p=Markup(); p.feed(src)
+                  print('SCRIPTS',p.scripts)
+                  for line in src.splitlines():
+                      if re.search(r'ajax|fetch\(|/Services/|/HFC/|/api/|cartography|npgallery|iframe|searchablecollection',line,re.I):
+                          if len(line)<3000:
+                              print(html.unescape(line.strip())[:900])
+                  for js in p.scripts:
+                      absolute=urljoin(url,js)
+                      if urlsplit(absolute).hostname != 'npgallery.nps.gov' or not re.search(r'carto|search|hfc|service',js,re.I):
+                          continue
+                      print('JS',absolute)
+                      try:
+                          code=read(absolute)
+                          for match in list(re.finditer(r'(?i)(?:ajax|/Services/|/HFC/|/api/|searchablecollection|url\s*:)',code))[:35]:
+                              print(code[max(0,match.start()-80):match.start()+220].replace('\n',' '))
+                      except Exception as e: print(type(e).__name__,str(e)[:200])
+              except Exception as e:
+                  print(type(e).__name__,str(e)[:200])
+          PY
