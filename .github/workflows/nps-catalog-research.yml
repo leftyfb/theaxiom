@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: 6f435dc14dee25c14d7217fefae07331a8056a6d
+          ref: d25dcec86692c9a237720e5268f2cf58798f04c4
           persist-credentials: false
       - name: Run actual discovery adapter against official inventory
         run: |
@@ -48,8 +48,8 @@ jobs:
               _,_,current=item_catalog.selection(nps_catalog.PROVIDER)
               print('REFRESH',rev,'COUNT',result['catalog_count'],'FORMATS',collections.Counter(i['format'] for i in current.values()),'RIGHTS',collections.Counter(i['rights_confirmed'] for i in current.values()),flush=True)
               assert len(current)>900
-              assert sum(i['rights_confirmed'] for i in current.values()) > 900
-              item=next(i for i in current.values() if i['id']=='e366c622-ecd8-4cd9-94fc-05e078b3ccdc')
+              assert all(i['rights_confirmed'] for i in current.values())
+              item=next(i for i in current.values() if i['id']=='2fbeeb8a-bf2b-476a-9538-9b3c72e53367')
               c=nps_catalog.document_candidate(item)
               print('CANDIDATE',c['title'],c['source_url'],flush=True)
               with pdf_transport.open_pdf(c['source_url'],limit=pdf_source.MAX_STREAM_BYTES) as stream:
