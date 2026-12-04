@@ -51,12 +51,20 @@ def test_catalog_document_lifecycle(app, disk, monkeypatch):  # noqa: F811
     selected = action("select", revision=revision, ids=[item["id"]], enabled=True)
     revision = selected["revision"]
     assert action("download", revision=revision, ids=[item["id"]])["queued"] == 1
+    progress = action("browse", query="no matching maps")["download_summary"]
+    assert progress["queued"] == 1 and progress["downloaded"] == 0
     assert acquisition_queue.run_next(admin_api._execute_batch_job, threading.Event())
     assert acquisition_queue.status()[0]["state"] == "completed"
     assert len(managed_catalog.records(provider)) == 1
     route = pdf_source.ROUTE_PREFIX + sid
     request(route, status=403)
-    action("publish", revision=revision, item_id=item["id"], enabled=True)
+    progress = action("browse", query="no matching maps")["download_summary"]
+    assert progress["completed"] == progress["downloaded"] == progress["publishable"] == 1
+    other = next(i for i in rows if i["id"] != item["id"])
+    revision = action("select", revision=revision, ids=[other["id"]], enabled=True)["revision"]
+    assert action("publish-selected", revision=revision) == dict(published=1, already_published=0, skipped=1, failed=0)
+    assert action("publish-selected", revision=revision) == dict(published=0, already_published=1, skipped=1, failed=0)
+    assert action("browse", query="no matching maps")["download_summary"]["published"] == 1
     assert item["title"] in request(managed_catalog.ROUTE_PREFIX + provider)
     assert request(route + "/document.pdf", raw=True)[0] == data
     action("publish", revision=revision, item_id=item["id"], enabled=False)

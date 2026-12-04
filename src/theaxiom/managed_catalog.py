@@ -76,6 +76,9 @@ def request(config, data):
     elif action == "delete" and fields.keys() in ({"revision", "item_id"}, {"revision", "item_id", "confirmation"}):
         with publication.LOCK:
             return delete(provider, **fields)
+    elif action == "publish-selected" and set(fields) == {"revision"}:
+        with publication.LOCK:
+            return publish_selected(provider, fields["revision"])
     elif action == "publish" and fields.keys() == {"revision", "item_id", "enabled"}:
         with publication.LOCK:
             publish(provider, **fields)
@@ -227,6 +230,32 @@ def publish(provider, revision, item_id, enabled):
     publication.save(sid, enabled)
 
 
+def publish_selected(provider, revision):
+    """Publish verified selected items across all pages, never unverified files."""
+    selected, _ = review(provider, revision)
+    installed, enabled, jobs = records(provider), publication.load(), pending()
+    ready, already, skipped = [], 0, 0
+    for item_id, item in selected.items():
+        sid = child_id(provider, item_id)
+        if enabled.get(sid):
+            already += 1
+        elif (sid not in jobs and item["rights_confirmed"]
+              and pdf_source.ready(pin(installed.get(sid)), verify=True)):
+            ready.append(sid)
+        else:
+            skipped += 1
+    published = 0
+    for sid in ready:
+        try:
+            publication.save(sid, True)
+        except (OSError, ValueError):
+            LOG.exception("Selected catalog publication stopped")
+            return dict(published=published, already_published=already,
+                        skipped=skipped, failed=len(ready)-published)
+        published += 1
+    return dict(published=published, already_published=already, skipped=skipped, failed=0)
+
+
 def public_entries(parent):
     provider = provider_for(parent["configuration"])
     if not provider:
@@ -262,6 +291,24 @@ def decorate(provider, result):
     jobs = {}
     for job in acquisition_queue.status():
         jobs.setdefault(job["source_id"], job)
+    _, selected, _ = item_catalog.selection(provider)
+    # Include every selected item, even if outside the current filter/page.
+    # Job bytes represent reservations, not actual transfer progress.
+    summary = dict(queued=0, running=0, completed=0, failed=0, cancelled=0,
+                   interrupted=0, downloaded=0, published=0, publishable=0)
+    for item_id, item in selected.items():
+        sid = child_id(provider, item_id)
+        job = jobs.get(sid)
+        if job and job["state"] in ("queued", "running", "completed", "failed", "cancelled", "interrupted"):
+            summary[job["state"]] += 1
+        if pdf_source.ready(pin(installed.get(sid))):
+            summary["downloaded"] += 1
+            if enabled.get(sid) and item["rights_confirmed"]:
+                summary["published"] += 1
+            elif not enabled.get(sid) and item["rights_confirmed"] and not (
+                    job and job["state"] in acquisition_queue.PENDING):
+                summary["publishable"] += 1
+    result["download_summary"] = summary
     for item in result["items"]:
         sid = child_id(provider, item["id"])
         record = installed.get(sid)

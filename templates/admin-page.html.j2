@@ -1649,10 +1649,17 @@
                 <button class="button" type="button" data-items-search>Search</button>
               </div>
               <p data-items-feedback role="status" aria-live="polite"></p>
+              <progress data-items-loading aria-label="Catalog operation in progress" hidden></progress>
+              <p data-items-operation role="status" aria-live="polite" hidden></p>
               <div class="source-actions">
                 <button class="button" type="button" data-items-select-all>Select matching</button>
                 <button class="button" type="button" data-items-deselect-all>Deselect matching</button>
                 <button class="button" type="button" data-items-download>Download selected PDFs</button>
+                <button class="button" type="button" data-items-publish>Publish selected</button>
+              </div>
+              <div data-items-download-status hidden>
+                <p data-items-download-label role="status" aria-live="polite"></p>
+                <progress data-items-download-progress aria-label="Selected file download progress" max="1" value="0"></progress>
               </div>
               <div data-items-results></div>
               <div class="source-actions"><button class="button" type="button" data-items-prev>Previous</button><span data-items-page></span><button class="button" type="button" data-items-next>Next</button></div>
@@ -1931,6 +1938,25 @@
         const sid = root.closest('[data-source-id]').dataset.sourceId;
         const el = name => root.querySelector('[data-items-'+name+']');
         let page = 1, revision = 0, busy = false, poll = null;
+        let downloadSummary = null;
+        const operationMessage = message => {el('operation').textContent=message;el('operation').hidden=!message;};
+        const renderDownload = summary => {
+          downloadSummary=summary;
+          if (!summary) return;
+          const pending=summary.queued+summary.running;
+          const finished=summary.completed+summary.failed+summary.cancelled+summary.interrupted;
+          const total=pending+finished;
+          el('download-status').hidden=!total && !summary.downloaded;
+          el('download-label').textContent = [pending ? 'Downloading selected files' : 'Download status',
+            total ? finished+' of '+total+' jobs finished' : '', summary.downloaded+' downloaded',
+            summary.running+' downloading', summary.queued+' queued',
+            ...(summary.failed ? [summary.failed+' failed'] : []),
+            ...(summary.cancelled ? [summary.cancelled+' cancelled'] : []),
+            ...(summary.interrupted ? [summary.interrupted+' interrupted'] : []),
+            summary.published+' published'].filter(Boolean).join(' · ');
+          const bar=el('download-progress');bar.hidden=!total;bar.max=Math.max(1,total);bar.value=finished;
+          el('publish').disabled=busy || !summary.publishable;
+        };
         let filters = {query:'', format:'', selected_only:false};
         const send = async data => {
           const response = await fetch('/api/item-catalog', {method:'POST',
@@ -1943,6 +1969,7 @@
         const browse = () => send({action:'browse',...filters,page,count:25});
         const render = result => {
           revision = result.revision;
+          renderDownload(result.download_summary);
           el('feedback').textContent = (result.catalog_count ? result.catalog_count+' catalog items · ' : 'No cached catalog · ')+
             result.selected_count+' selected'+(result.checked_at ? ' · Refreshed '+new Date(result.checked_at*1000).toLocaleString() : '')+
             (result.stale ? ' · Cache stale' : '')+(result.refresh==='running' ? ' · Refreshing…' :
@@ -1998,15 +2025,31 @@
           }
           el('page').textContent = 'Page '+page+' of '+Math.max(1,Math.ceil(result.match_count/25));
           el('prev').disabled = page<=1; el('next').disabled = page*25>=result.match_count;
+          for(const control of [el('prev'),el('next')]) delete control.dataset.itemsPreviouslyDisabled;
           clearTimeout(poll);
-          if ((result.refresh==='running' || result.items.some(i=>i.job && ['queued','running'].includes(i.job.state))) && !el('panel').hidden) poll=setTimeout(()=>perform(),1200);
+          if ((result.refresh==='running' || (downloadSummary && (downloadSummary.queued || downloadSummary.running)) || result.items.some(i=>i.job && ['queued','running'].includes(i.job.state))) && !el('panel').hidden) poll=setTimeout(()=>perform(),1200);
         };
-        async function perform(action) {
+        async function perform(action, message) {
           if (busy) return;
+          clearTimeout(poll);
           busy=true;
-          let errorText = '';
+          const interactive=Boolean(action || message);
+          if(interactive) {
+            operationMessage(message || ({download:'Queuing selected downloads…','publish-selected':'Verifying and publishing selected files…',publish:'Updating publication…',refresh:'Starting catalog refresh…',select:'Saving selection…','select-matching':'Saving selection…',delete:'Deleting files…'})[action?.action] || 'Working…');
+            el('loading').hidden=false;
+          }
+          el('results').setAttribute('aria-busy','true');
+          for (const control of root.querySelectorAll('button:not([data-items-open]),input,select')) {
+            control.dataset.itemsPreviouslyDisabled=String(control.disabled);
+            control.disabled=true;
+          }
+          let errorText = '', outcome = '';
           try {
-            if (action) await send(action);
+            if (action) {
+              const response=await send(action);
+              if(action.action==='download') outcome=response.queued+' download(s) queued';
+              if(action.action==='publish-selected') outcome=response.published+' published · '+response.already_published+' already published · '+response.skipped+' not ready'+(response.failed?' · '+response.failed+' failed':'');
+            }
           } catch(error) {errorText=error.message;}
           try {
             let result = await browse();
@@ -2014,21 +2057,35 @@
               page=Math.max(1,Math.ceil(result.match_count/25)); result=await browse();
             }
             render(result);
-          } catch(error) {errorText=errorText || error.message;}
-          finally {busy=false; if(errorText) el('feedback').textContent=errorText;}
+          } catch(error) {
+            errorText=errorText || error.message;
+            if(downloadSummary && (downloadSummary.queued || downloadSummary.running) && !el('panel').hidden)
+              poll=setTimeout(()=>perform(),2500);
+          }
+          finally {
+            busy=false;
+            for (const control of root.querySelectorAll('[data-items-previously-disabled]')) {
+              control.disabled=control.dataset.itemsPreviouslyDisabled==='true';
+              delete control.dataset.itemsPreviouslyDisabled;
+            }
+            if(downloadSummary) el('publish').disabled=!downloadSummary.publishable;
+            el('results').removeAttribute('aria-busy');el('loading').hidden=true;
+            if(errorText || outcome || interactive) operationMessage(errorText || outcome);
+          }
         }
         el('open').addEventListener('click',()=>{el('panel').hidden=!el('panel').hidden;
           el('open').setAttribute('aria-expanded',String(!el('panel').hidden));
-          if (!el('panel').hidden) perform(); else clearTimeout(poll);});
+          if (!el('panel').hidden) perform(undefined,'Loading catalog…'); else clearTimeout(poll);});
         el('refresh').addEventListener('click',()=>perform({action:'refresh'}));
         el('download').addEventListener('click',()=>{if(window.confirm('Download eligible selected PDFs? Up to 128 MiB per item will be reserved.')) perform({action:'download',revision});});
-        const filter = ()=>{filters={query:el('query').value,format:el('format').value,selected_only:el('selected').checked};page=1;perform();};
+        el('publish').addEventListener('click',()=>{if(downloadSummary?.publishable && window.confirm('Publish '+downloadSummary.publishable+' verified selected file(s) to the library?')) perform({action:'publish-selected',revision});});
+        const filter = ()=>{filters={query:el('query').value,format:el('format').value,selected_only:el('selected').checked};page=1;perform(undefined,'Searching catalog…');};
         el('search').addEventListener('click',filter);
         el('query').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();filter();}});
         el('selected').addEventListener('change',filter);
         el('format').addEventListener('change',filter);
-        el('prev').addEventListener('click',()=>{if(page>1){page--;perform();}});
-        el('next').addEventListener('click',()=>{page++;perform();});
+        el('prev').addEventListener('click',()=>{if(page>1){page--;perform(undefined,'Loading results…');}});
+        el('next').addEventListener('click',()=>{page++;perform(undefined,'Loading results…');});
         for (const [name,enabled] of [['select-all',true],['deselect-all',false]])
           el(name).addEventListener('click',()=>perform({action:'select-matching',revision,enabled,filters}));
       }
