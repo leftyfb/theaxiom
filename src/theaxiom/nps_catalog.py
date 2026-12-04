@@ -1,0 +1,145 @@
+"""Official Harpers Ferry Center cartography discovery adapter.
+
+The publisher embeds a JSON search snapshot in its public results page.
+Decode data only; never execute page scripts or follow asset-supplied URLs.
+"""
+import json
+import re
+import time
+import uuid
+from datetime import datetime
+from urllib.parse import urlencode
+
+from . import item_catalog, pdf_transport
+
+PROVIDER = "nps-maps"
+HOST = "npgallery.nps.gov"
+COLLECTION = "HFC Cartography"
+PAGE_SIZE = 60
+MAX_PAGE_BYTES = 2 * 1024 * 1024
+MAX_SECONDS = 180
+
+
+def _clean(value):
+    return " ".join(value.split())[:item_catalog.MAX_FIELD] if isinstance(value, str) else ""
+
+
+def _strings(values):
+    return list(dict.fromkeys(_clean(v) for v in values if _clean(v)))[:64]
+
+
+def parse_page(raw, page, count):
+    if not isinstance(raw, bytes) or not 0 < len(raw) <= MAX_PAGE_BYTES:
+        raise ValueError("Invalid NPS metadata response size")
+    try:
+        text = raw.decode("utf-8")
+        matches = list(re.finditer(r"\bvar\s+search\s*=\s*(?=\{)", text))
+        if len(matches) != 1:
+            raise ValueError("NPS search data missing or ambiguous")
+        data, _ = json.JSONDecoder().raw_decode(text[matches[0].end():])
+        total = data["ResultCount"]
+        pages = data["PageCount"]
+        results = data["Results"]
+        operand = data["Operand"]
+        if (data["Page"] != page or data["PageSize"] != count
+                or operand != {"MatchType": "ContainsText", "Term": "RelatedCollections",
+                               "Attribute": COLLECTION}
+                or type(total) is not int or not 1 <= total <= item_catalog.MAX_ITEMS
+                or pages != (total + count - 1) // count or not 1 <= page <= pages
+                or not isinstance(results, list)
+                or len(results) != min(count, total - (page - 1) * count)):
+            raise ValueError("Incomplete or unexpected NPS catalog page")
+        rows = []
+        for index, row in enumerate(results, (page - 1) * count + 1):
+            if row["ItemNumber"] != index:
+                raise ValueError("Unexpected NPS catalog order")
+            asset = row["Asset"]
+            if COLLECTION not in asset.get("RelatedCollections", []):
+                raise ValueError("Asset outside cartography collection")
+            aid = str(uuid.UUID(asset["AssetID"]))
+            if aid != asset["AssetID"].lower():
+                raise ValueError("Invalid NPS asset identity")
+            places = _strings([u.get("Name") for u in asset.get("NPSUnits", [])])
+            keywords = _strings(asset.get("Keywords", []) + [
+                u.get("Code") for u in asset.get("NPSUnits", [])] + [
+                f.get("Value") for f in asset.get("CustomTextFields", [])
+                if f.get("Name") == "HFC-CARTO-TYPE"])
+            date = _clean(asset.get("ImageCreateDate", {}).get("Date"))
+            try:
+                date = datetime.strptime(date, "%m/%d/%Y").date().isoformat()
+            except ValueError:
+                date = ""
+            rights = _clean(asset.get("Copyright"))
+            constraints = asset.get("ConstraintsInformation") or {}
+            item = dict(id=aid, title=_clean(asset["Title"]),
+                        description=_clean(asset.get("AltText") or asset.get("Description")),
+                        places=places, keywords=keywords, edition=date,
+                        format=_clean(asset.get("ResourceFormat") or asset.get("SubType")).lower(),
+                        rights=rights, rights_confirmed=bool(rights
+                            and constraints.get("Constraint") == "Public domain"
+                            and constraints.get("GrantingRights") == "Full"),
+                        detail_url=f"https://{HOST}/HFC/AssetDetail/{aid}")
+            rows.append(item_catalog.validate_item(item))
+        return total, pages, rows
+    except (KeyError, TypeError, AttributeError, UnicodeError, RecursionError) as exc:
+        raise ValueError("Invalid NPS catalog response") from exc
+
+
+def _fetch(page, count, deadline):
+    """Pinned public HTTPS; a fixed upstream path and generated query only."""
+    path = "/HFC/SearchResults?" + urlencode(dict(collection=COLLECTION, view="list",
+                                                   PageSize=count, Page=page))
+    addresses = pdf_transport._public_addresses(HOST)
+    pdf_transport._remaining(deadline)
+    conn = pdf_transport._PinnedHTTPS(HOST, addresses[0], min(deadline, time.monotonic() + 15))
+    try:
+        conn.request("GET", path, headers={"Accept": "text/html", "Accept-Encoding": "identity",
+                     "Connection": "close", "User-Agent": "The Axiom catalog browser"})
+        response = conn.getresponse()
+        try:
+            if (response.status != 200
+                    or (response.getheader("Content-Encoding") or "identity").lower() != "identity"):
+                raise ValueError("NPS catalog request failed")
+            lengths = response.headers.get_all("Content-Length", [])
+            transfers = response.headers.get_all("Transfer-Encoding", [])
+            if (len(lengths) > 1 or len(transfers) > 1 or (lengths and transfers)
+                    or (transfers and transfers[0].strip().lower() != "chunked")):
+                raise ValueError("Invalid NPS response framing")
+            expected = None
+            if lengths:
+                if not lengths[0].isascii() or not lengths[0].isdecimal():
+                    raise ValueError("Invalid NPS content length")
+                expected = int(lengths[0])
+                if not 0 < expected <= MAX_PAGE_BYTES:
+                    raise ValueError("NPS metadata exceeds byte limit")
+            body = bytearray()
+            while True:
+                pdf_transport._remaining(deadline)
+                chunk = response.read1(min(8192, MAX_PAGE_BYTES + 1 - len(body)))
+                if not chunk:
+                    break
+                body.extend(chunk)
+                if len(body) > MAX_PAGE_BYTES:
+                    raise ValueError("NPS metadata exceeds byte limit")
+            if not body or (expected is not None and len(body) != expected):
+                raise ValueError("Incomplete NPS catalog response")
+            return bytes(body)
+        finally:
+            response.close()
+    finally:
+        conn.close()
+
+
+def refresh():
+    """Fetch a complete inventory or leave the last good snapshot untouched."""
+    deadline = time.monotonic() + MAX_SECONDS
+    total, pages, items = parse_page(_fetch(1, PAGE_SIZE, deadline), 1, PAGE_SIZE)
+    for page in range(2, pages + 1):
+        pdf_transport._remaining(deadline)
+        found, page_count, rows = parse_page(_fetch(page, PAGE_SIZE, deadline), page, PAGE_SIZE)
+        if (found, page_count) != (total, pages):
+            raise ValueError("NPS catalog changed during refresh; retry")
+        items.extend(rows)
+    if len(items) != total:
+        raise ValueError("Incomplete NPS catalog")
+    return item_catalog.replace(PROVIDER, items)

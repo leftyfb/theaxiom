@@ -1,0 +1,100 @@
+import json
+import uuid
+
+import pytest
+
+from theaxiom import item_catalog, nps_catalog, storage_settings
+
+
+@pytest.fixture
+def isolated(tmp_path, monkeypatch):
+    monkeypatch.setattr(storage_settings, "SETTINGS_PATH", tmp_path / "storage.json")
+
+
+def asset(number):
+    # Shape observed in official HFC Cartography search results, Dec 2026.
+    return {"ItemNumber": number, "Asset": {
+        "AssetID": str(uuid.UUID(int=number)), "Title": f"Map {number}",
+        "AltText": "Park trail map in Alaska",
+        "NPSUnits": [{"Name": "Bering Land Bridge National Preserve", "Code": "BELA"}],
+        "Keywords": ["Alaska"], "ImageCreateDate": {"Date": "02/27/2026"},
+        "CustomTextFields": [{"Name": "HFC-CARTO-TYPE", "Value": "park map"}],
+        "ResourceFormat": "pdf", "RelatedCollections": ["HFC Cartography"],
+        "Copyright": "U.S. government produced public domain map",
+        "ConstraintsInformation": {"Constraint": "Public domain", "GrantingRights": "Full"}}}
+
+
+def response(page, count, total=3, rows=None):
+    start = (page - 1) * count
+    data = {"Page": page, "PageSize": count, "ResultCount": total,
+            "PageCount": (total + count - 1) // count,
+            "Operand": {"MatchType": "ContainsText", "Term": "RelatedCollections",
+                        "Attribute": "HFC Cartography"},
+            "Results": rows if rows is not None else
+            [asset(n) for n in range(start + 1, min(start + count, total) + 1)]}
+    return ("<script>var search = " + json.dumps(data) + "; doNotExecute();</script>").encode()
+
+
+def test_complete_refresh_offline_selection_and_missing_items(isolated, monkeypatch):
+    monkeypatch.setattr(nps_catalog, "PAGE_SIZE", 2)
+    monkeypatch.setattr(nps_catalog, "_fetch", lambda p, c, _: response(p, c))
+    revision = nps_catalog.refresh()
+    provider = nps_catalog.PROVIDER
+    result = item_catalog.browse(provider, query="Alaska", count=2)
+    assert result["match_count"] == result["catalog_count"] == 3
+    assert result["revision"] == revision
+    assert len(result["items"]) == 2
+    second = item_catalog.browse(provider, page=2, count=2)["items"][0]
+    first = result["items"][0]
+    ids = [first["id"], second["id"]]
+    revision = item_catalog.select(provider, revision, ids, True)
+    assert item_catalog.browse(provider, selected_only=True)["selected_count"] == 2
+    with pytest.raises(item_catalog.RevisionConflict):
+        item_catalog.select(provider, revision - 1, ids, False)
+    # The cache is browsable with no provider access at all.
+    def fail(*args):
+        raise OSError("offline")
+    monkeypatch.setattr(nps_catalog, "_fetch", fail)
+    with pytest.raises(OSError):
+        nps_catalog.refresh()
+    assert item_catalog.browse(provider)["revision"] == revision
+    _, _, replacement = nps_catalog.parse_page(response(1, 2, 2), 1, 2)
+    item_catalog.replace(provider, replacement)
+    result = item_catalog.browse(provider, selected_only=True)
+    assert result["selected_count"] == 2 and result["catalog_count"] == 2
+    assert any(r["upstream_missing"] for r in result["items"])
+    item_catalog.select(provider, result["revision"], ids, False)
+    assert item_catalog.browse(provider)["selected_count"] == 0
+
+
+def test_incomplete_or_duplicate_pages_never_replace_cache(isolated, monkeypatch):
+    monkeypatch.setattr(nps_catalog, "PAGE_SIZE", 2)
+    monkeypatch.setattr(nps_catalog, "_fetch", lambda p, c, _: response(p, c))
+    nps_catalog.refresh()
+    before = item_catalog.browse(nps_catalog.PROVIDER)
+    monkeypatch.setattr(nps_catalog, "_fetch", lambda p, c, _: response(p, c, 3 if p == 1 else 4))
+    with pytest.raises(ValueError):
+        nps_catalog.refresh()
+    assert item_catalog.browse(nps_catalog.PROVIDER) == before
+    repeated = asset(3)
+    repeated["Asset"]["AssetID"] = asset(1)["Asset"]["AssetID"]
+    monkeypatch.setattr(nps_catalog, "_fetch", lambda p, c, _: response(p, c, rows=[repeated] if p == 2 else None))
+    with pytest.raises(ValueError, match="Duplicate"):
+        nps_catalog.refresh()
+    assert item_catalog.browse(nps_catalog.PROVIDER) == before
+
+
+def test_metadata_rights_and_rejection():
+    row = asset(1)
+    row["Asset"]["ConstraintsInformation"]["GrantingRights"] = "Unknown"
+    _, _, items = nps_catalog.parse_page(response(1, 2, 1, [row]), 1, 2)
+    assert not items[0]["rights_confirmed"]
+    assert items[0]["edition"] == "2026-02-27"
+    assert items[0]["places"] == ["Bering Land Bridge National Preserve"]
+    assert items[0]["detail_url"].startswith("https://npgallery.nps.gov/HFC/AssetDetail/")
+    with pytest.raises(ValueError):
+        nps_catalog.parse_page(response(1, 2), 2, 2)
+    with pytest.raises(ValueError):
+        nps_catalog.parse_page(response(1, 2, 3, []), 1, 2)
+    with pytest.raises(ValueError):
+        nps_catalog.parse_page(b"<script>var search = evil();</script>", 1, 2)
