@@ -1564,7 +1564,7 @@
       "artwork_provenance": "https://www.npmjs.com/package/lucide-static/v/0.468.0",
       "artwork_policy_url": "",
       "permission_status": "not_applicable",
-      "artwork_restrictions": "Generic illustration, not a publisher mark. Publisher logo permission tracked separately where applicable.",
+      "artwork_restrictions": "Generic illustration, not a publisher mark.",
       "artwork_license_url": "https://lucide.dev/license"
     },
     "gutenberg": {
@@ -1574,7 +1574,7 @@
       "artwork_provenance": "https://www.npmjs.com/package/lucide-static/v/0.468.0",
       "artwork_policy_url": "",
       "permission_status": "not_applicable",
-      "artwork_restrictions": "Generic illustration, not a publisher mark. Publisher logo permission tracked separately where applicable.",
+      "artwork_restrictions": "Generic illustration, not a publisher mark.",
       "artwork_license_url": "https://lucide.dev/license"
     },
     "kolibri": {
@@ -1584,7 +1584,7 @@
       "artwork_provenance": "https://www.npmjs.com/package/lucide-static/v/0.468.0",
       "artwork_policy_url": "",
       "permission_status": "not_applicable",
-      "artwork_restrictions": "Generic illustration, not a publisher mark. Publisher logo permission tracked separately where applicable.",
+      "artwork_restrictions": "Generic illustration, not a publisher mark.",
       "artwork_license_url": "https://lucide.dev/license"
     },
     "openstax": {
@@ -1594,7 +1594,7 @@
       "artwork_provenance": "https://www.npmjs.com/package/lucide-static/v/0.468.0",
       "artwork_policy_url": "",
       "permission_status": "not_applicable",
-      "artwork_restrictions": "Generic illustration, not a publisher mark. Publisher logo permission tracked separately where applicable.",
+      "artwork_restrictions": "Generic illustration, not a publisher mark.",
       "artwork_license_url": "https://lucide.dev/license"
     },
     "stack-exchange": {
@@ -1604,7 +1604,7 @@
       "artwork_provenance": "https://www.npmjs.com/package/lucide-static/v/0.468.0",
       "artwork_policy_url": "",
       "permission_status": "not_applicable",
-      "artwork_restrictions": "Generic illustration, not a publisher mark. Publisher logo permission tracked separately where applicable.",
+      "artwork_restrictions": "Generic illustration, not a publisher mark.",
       "artwork_license_url": "https://lucide.dev/license"
     },
     "noaa": {
@@ -1614,7 +1614,7 @@
       "artwork_provenance": "https://www.npmjs.com/package/lucide-static/v/0.468.0",
       "artwork_policy_url": "",
       "permission_status": "not_applicable",
-      "artwork_restrictions": "Generic illustration, not a publisher mark. Publisher logo permission tracked separately where applicable.",
+      "artwork_restrictions": "Generic illustration, not a publisher mark.",
       "artwork_license_url": "https://lucide.dev/license"
     },
     "food-reference": {
@@ -1624,7 +1624,7 @@
       "artwork_provenance": "https://www.npmjs.com/package/lucide-static/v/0.468.0",
       "artwork_policy_url": "",
       "permission_status": "not_applicable",
-      "artwork_restrictions": "Generic illustration, not a publisher mark. Publisher logo permission tracked separately where applicable.",
+      "artwork_restrictions": "Generic illustration, not a publisher mark.",
       "artwork_license_url": "https://lucide.dev/license"
     },
     "hearham": {
@@ -1634,49 +1634,9 @@
       "artwork_provenance": "https://www.npmjs.com/package/lucide-static/v/0.468.0",
       "artwork_policy_url": "",
       "permission_status": "not_applicable",
-      "artwork_restrictions": "Generic illustration, not a publisher mark. Publisher logo permission tracked separately where applicable.",
+      "artwork_restrictions": "Generic illustration, not a publisher mark.",
       "artwork_license_url": "https://lucide.dev/license"
     }
-  },
-  "artwork_outreach": {
-    "wikipedia-en": "233",
-    "wikibooks": "233",
-    "wikivoyage": "233",
-    "wiktionary": "233",
-    "wikisource": "233",
-    "wikiquote": "233",
-    "wikiversity": "233",
-    "wikimedia-commons": "233",
-    "ifixit": "234",
-    "epa-water": "235",
-    "cdc": "236",
-    "usda-preservation": "237",
-    "usda-canning-introduction": "237",
-    "usda-canning-fruit": "237",
-    "usda-canning-tomatoes": "237",
-    "usda-canning-vegetables": "237",
-    "usda-canning-meat": "237",
-    "usda-canning-pickles": "237",
-    "usda-canning-jams": "237",
-    "usda-extension": "237",
-    "usda-fooddata-central": "237",
-    "nchfp-freezing": "238",
-    "nchfp-drying": "238",
-    "fema-ready": "242",
-    "food-safety-cold-storage": "243",
-    "food-safety-power-outage": "243",
-    "mdwiki": "244",
-    "practical-action": "245",
-    "internet-archive": "246",
-    "open-food-facts": "247",
-    "linux-docs": "252",
-    "hesperian": "248",
-    "gutenberg": "250",
-    "kolibri": "240",
-    "openstax": "239",
-    "stack-exchange": "251",
-    "noaa": "241",
-    "hearham": "249"
   },
   "content_policy_links": {
     "wikipedia-en": "https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use",

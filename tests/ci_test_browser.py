@@ -192,8 +192,8 @@ def exercise_source_permissions(browser, base, viewport):
                 expect(panel).to_be_visible()
                 expect(panel.locator('[data-rights-value="permission_status"]')).to_have_text("Unknown / not verified")
                 expect(panel.locator('[data-rights-value="artwork_license"]')).to_contain_text("CC BY-SA 3.0")
-                expect(panel.locator('[data-rights-value="outreach_issue"] a')).to_have_attribute(
-                    "href", "https://github.com/leftyfb/theaxiom/issues/233")
+                expect(panel.locator('a[href*="/issues/"]')).to_have_count(0)
+                expect(panel.locator('[data-rights-value="outreach_issue"]')).to_have_count(0)
                 edit = panel.locator("[data-rights-edit]")
                 edit.focus()
                 page.keyboard.press("Enter")

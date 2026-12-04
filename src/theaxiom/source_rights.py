@@ -27,7 +27,6 @@ LABELS = {
     "artwork_policy_url": "Artwork policy / license URL",
     "permission_status": "Logo / trademark permission",
     "artwork_restrictions": "Artwork conditions / non-endorsement",
-    "outreach_issue": "Permission outreach issue number",
 }
 CONTENT_FIELDS = frozenset(key for key in LABELS if key.startswith("content_"))
 ARTWORK_FIELDS = frozenset(LABELS) - CONTENT_FIELDS
@@ -51,8 +50,6 @@ def validate(value):
             raise ValueError("Invalid license / permissions field")
         if key == "permission_status" and val not in STATUS:
             raise ValueError("Invalid permission status")
-        if key == "outreach_issue" and val and not re.fullmatch(r"[1-9][0-9]{0,9}", val):
-            raise ValueError("Invalid outreach issue number")
         if key.endswith("_url") and val:
             try:
                 url = urlsplit(val)

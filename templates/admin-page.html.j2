@@ -1801,7 +1801,7 @@
           </dl>
           {% set rights = source.rights|default({}) %}
           {% set values = rights.get('values', {}) %}
-          {% set rights_labels = [["content_license","Content license / redistribution note"],["content_policy_url","Content license / policy URL"],["content_attribution","Content attribution / restrictions"],["artwork_holder","Artwork rights holder"],["artwork_license","Artwork copyright license"],["artwork_license_url","Artwork copyright license URL"],["artwork_attribution","Artwork attribution"],["artwork_provenance","Artwork provenance"],["artwork_policy_url","Artwork policy / license URL"],["permission_status","Logo / trademark permission"],["artwork_restrictions","Artwork conditions / non-endorsement"],["outreach_issue","Permission outreach issue number"]] %}
+          {% set rights_labels = [["content_license","Content license / redistribution note"],["content_policy_url","Content license / policy URL"],["content_attribution","Content attribution / restrictions"],["artwork_holder","Artwork rights holder"],["artwork_license","Artwork copyright license"],["artwork_license_url","Artwork copyright license URL"],["artwork_attribution","Artwork attribution"],["artwork_provenance","Artwork provenance"],["artwork_policy_url","Artwork policy / license URL"],["permission_status","Logo / trademark permission"],["artwork_restrictions","Artwork conditions / non-endorsement"]] %}
           {% set statuses = dict([["unknown","Unknown / not verified"],["not_requested","Not requested"],["pending","Requested / pending"],["granted","Granted / confirmed permitted"],["conditional","Conditional"],["denied","Denied"],["not_applicable","Not applicable (generic / project artwork)"]]) %}
           <section class="source-rights" data-source-rights aria-label="License / permissions">
             <h4>License / permissions</h4>
@@ -1811,7 +1811,7 @@
               <dt data-recorded-license-label{% if rights.get('recorded_license') == values.get('content_license') %} hidden{% endif %}>Recorded configuration license</dt><dd data-rights-context="recorded_license"{% if rights.get('recorded_license') == values.get('content_license') %} hidden{% endif %}>{{ rights.get('recorded_license') or source.configuration.get('license') or 'Unknown' }}</dd>
               <dt>Content provenance</dt><dd data-rights-context="content_provenance">{{ rights.get('content_provenance') or source.configuration.get('provenance') or 'Unknown' }}</dd>
               {% for key,label in rights_labels %}
-              <dt>{{ label }}</dt><dd data-rights-value="{{ key }}">{% if key == 'permission_status' %}{{ statuses.get(values.get(key,'unknown'),'Unknown / not verified') }}{% elif key.endswith('_url') and values.get(key) %}<a href="{{ values[key] }}" rel="noreferrer">{{ values[key] }}</a>{% elif key == 'outreach_issue' and values.get(key) %}<a href="https://github.com/leftyfb/theaxiom/issues/{{ values[key] }}" rel="noreferrer">#{{ values[key] }}</a>{% else %}{{ values.get(key) or 'Unknown / not recorded' }}{% endif %}</dd>
+              <dt>{{ label }}</dt><dd data-rights-value="{{ key }}">{% if key == 'permission_status' %}{{ statuses.get(values.get(key,'unknown'),'Unknown / not verified') }}{% elif key.endswith('_url') and values.get(key) %}<a href="{{ values[key] }}" rel="noreferrer">{{ values[key] }}</a>{% else %}{{ values.get(key) or 'Unknown / not recorded' }}{% endif %}</dd>
               {% endfor %}
             </dl>
             <p class="source-note" data-rights-changed{% if not rights.get('artwork_changed') %} hidden{% endif %}>Artwork changed. Earlier permission evidence is not applied to the current icon. Review before saving.</p>
@@ -2339,12 +2339,10 @@
           let href = '';
           if (value && key.endsWith('_url')) {
             try { const url = new URL(value); if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) href = url.href; } catch (_) {}
-          } else if (key === 'outreach_issue' && /^[1-9][0-9]{0,9}$/.test(value || '')) {
-            href = 'https://github.com/leftyfb/theaxiom/issues/' + value;
           }
           if (href) {
             const link = document.createElement('a');
-            link.href = href; link.rel = 'noreferrer'; link.textContent = key === 'outreach_issue' ? '#' + value : text;
+            link.href = href; link.rel = 'noreferrer'; link.textContent = text;
             node.replaceChildren(link);
           } else node.textContent = text;
         }

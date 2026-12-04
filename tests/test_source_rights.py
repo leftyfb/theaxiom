@@ -18,13 +18,13 @@ def test_packaged_evidence_and_shared_marks(tmp_path):
     assert first["artwork_sha256"] == second["artwork_sha256"]
     assert first["values"]["artwork_license"] == second["values"]["artwork_license"]
     assert first["values"]["permission_status"] == "unknown"
-    assert first["values"]["outreach_issue"] == "237"
+    assert set(first["values"]) == set(source_rights.LABELS)
     assert source_rights.describe(row(state, "wikipedia-en"))["values"]["artwork_license_url"] == "https://creativecommons.org/licenses/by-sa/3.0/"
     assert first["values"]["content_license"] == row(state, "usda-preservation")["configuration"]["license"]
     assert source_rights.describe(row(state, "red-cross"))["values"]["permission_status"] == "not_applicable"
     assert source_rights.describe(row(state, "linux-docs"))["values"]["permission_status"] == "conditional"
     assert source_rights.describe(row(state, "openstreetmap"))["values"]["permission_status"] == "conditional"
-    assert source_rights.describe(row(state, "kolibri"))["values"]["outreach_issue"] == "240"
+    assert source_rights.describe(row(state, "kolibri"))["values"]["permission_status"] == "not_applicable"
 
 
 def test_private_metadata_round_trip_and_artwork_change(tmp_path):
@@ -65,9 +65,9 @@ def test_custom_source_unknown_and_invalid_data(tmp_path):
     rights = source_rights.describe(record)
     assert rights["values"]["content_license"] == ""
     assert rights["values"]["permission_status"] == "not_applicable"
-    assert not rights["values"]["outreach_issue"]
+    assert set(rights["values"]) == set(source_rights.LABELS)
     for fields in ({"permission_status": "approved-ish"}, {"artwork_policy_url": "javascript:alert(1)"},
-                   {"content_attribution": "x" * 513}, {"extra": "unknown"}):
+                   {"content_attribution": "x" * 513}, {"extra": "unknown"}, {"outreach_issue": "233"}):
         with pytest.raises(catalog_store.CatalogError):
             store.set_license_permissions("private-fixture", state["revision"],
                 {"artwork_sha256": rights["artwork_sha256"], "values": fields})

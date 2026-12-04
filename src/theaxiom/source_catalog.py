@@ -122,10 +122,6 @@ def rights_defaults(record):
                    "permission_status": "not_applicable",
                    "artwork_restrictions": "Generic fallback, not a publisher mark."}
     sid = candidate["source_id"] if candidate else None
-    # An outreach issue tracks a publisher, not approval for the current artwork.
-    # Only associate it when the source's configured identity actually matches.
-    if candidate and candidate.get("icon_png") == icon:
-        artwork["outreach_issue"] = _CATALOG.get("artwork_outreach", {}).get(sid, "")
     setup = candidate.get("setup", {}) if candidate else {}
     source_url = setup.get("source_url", candidate.get("source_url", "")) if candidate else ""
     expected = {"format": setup.get("format", candidate["kind"]), "source_url": source_url} if candidate else {}
