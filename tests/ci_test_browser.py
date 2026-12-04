@@ -2761,6 +2761,21 @@ def exercise_structured_reader(browser, viewport):
 
 
 def main():
+    # Keep the unsharded local entry point identical. CI isolates only the
+    # two expensive, fully route-mocked polling scenarios per viewport;
+    # real HTTP journeys retain their original shared fixture and order.
+    shard = os.environ.get("AXIOM_BROWSER_SHARD", "all")
+    polling_scenarios = (
+        ("batch-update", exercise_batch_update_journey),
+        ("kolibri-transfer-poll", exercise_kolibri_transfer_poll),
+    )
+    viewports = (
+        ("desktop", {"width": 1366, "height": 900}),
+        ("mobile", {"width": 390, "height": 844}),
+        ("narrow", {"width": 320, "height": 640}),
+    )
+    if shard not in {"all", "journeys", *(name for name, _ in viewports)}:
+        raise ValueError(f"Unknown browser shard: {shard}")
     artifacts = Path(os.environ.get("AXIOM_BROWSER_ARTIFACTS", "/tmp/axiom-browser-artifacts"))
     with tempfile.TemporaryDirectory(prefix="axiom-browser-fixtures-") as tmp:
         root = Path(tmp)
@@ -2788,14 +2803,16 @@ def main():
                         with sync_playwright() as playwright:
                             browser = playwright.chromium.launch(headless=True, executable_path=os.getenv("AXIOM_TEST_CHROMIUM"))
                             try:
-                                timed_case("toolbar-bounds", "chromium", exercise_toolbar_bounds, browser)
-                                timed_case("desktop-library-layout", "chromium", exercise_desktop_library_layout,
-                                           browser, f"http://{host}:{port}", artifacts)
-                                for name, viewport in (
-                                    ("desktop", {"width": 1366, "height": 900}),
-                                    ("mobile", {"width": 390, "height": 844}),
-                                    ("narrow", {"width": 320, "height": 640}),
-                                ):
+                                if shard in {"all", "journeys"}:
+                                    timed_case("toolbar-bounds", "chromium", exercise_toolbar_bounds, browser)
+                                    timed_case("desktop-library-layout", "chromium", exercise_desktop_library_layout,
+                                               browser, f"http://{host}:{port}", artifacts)
+                                for name, viewport in viewports:
+                                    if shard not in {"all", "journeys"}:
+                                        if name == shard:
+                                            for scenario, run in polling_scenarios:
+                                                timed_case(scenario, name, run, browser, viewport)
+                                        continue
                                     timed_case("public-filters", name, exercise_public_filters, browser,
                                                f"http://{host}:{port}", viewport)
                                     timed_case("source-permissions", name, exercise_source_permissions, browser,
@@ -2828,6 +2845,8 @@ def main():
                                         ("source-order", exercise_source_order),
                                         ("source-reconciliation", exercise_source_revision_reconciliation),
                                     ):
+                                        if shard == "journeys" and (scenario, run) in polling_scenarios:
+                                            continue
                                         timed_case(scenario, name, run, browser, viewport)
                             finally:
                                 browser.close()

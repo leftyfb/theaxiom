@@ -97,6 +97,10 @@ jobs:
   chromium:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [journeys, desktop, mobile, narrow]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -110,16 +114,17 @@ jobs:
         env:
           AXIOM_BROWSER_ARTIFACTS: ${{ runner.temp }}/axiom-browser
           AXIOM_PROFILE_BROWSER: '1'
+          AXIOM_BROWSER_SHARD: ${{ matrix.shard }}
         run: /usr/bin/time -v python tests/ci_test_browser.py
       - name: Upload browser failure screenshots
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: browser-regression-failures
+          name: browser-regression-failures-${{ matrix.shard }}
           path: ${{ runner.temp }}/axiom-browser/
           if-no-files-found: ignore
       - name: Upload public library layout screenshots
-        if: always()
+        if: ${{ always() && matrix.shard == 'journeys' }}
         uses: actions/upload-artifact@v7
         with:
           name: public-library-layout
