@@ -1986,7 +1986,7 @@
           el('download-status').hidden=!total && !summary.downloaded;
           el('download-label').textContent = [pending ? (summary.checking ? 'Checking or downloading selected files' : 'Downloading selected files') : 'Download status',
             total ? finished+' of '+total+' jobs finished' : '', summary.downloaded+' downloaded',
-            summary.running+' downloading', summary.queued+' queued',
+            summary.running+(summary.checking?' running':' downloading'), summary.queued+' queued',
             ...(summary.failed ? [summary.failed+' failed'] : []),
             ...(summary.cancelled ? [summary.cancelled+' cancelled'] : []),
             ...(summary.interrupted ? [summary.interrupted+' interrupted'] : []),

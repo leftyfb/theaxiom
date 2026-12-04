@@ -2768,7 +2768,8 @@ def exercise_managed_catalog_progress(browser, viewport):
     page = browser.new_page(viewport=viewport)
     source = profile("nps-maps", "National Park Service Maps", format="catalog", catalog_provider="nps-maps")
     summary = dict(queued=0, running=0, completed=0, failed=0, cancelled=0, interrupted=0,
-                   downloaded=0, published=0, publishable=0, downloadable=2)
+                   downloaded=0, published=0, publishable=0, downloadable=2,
+                   updatable=0, checkable=0, checking=0)
     calls = []
     search_delay = False
     def api(route):
@@ -2782,8 +2783,18 @@ def exercise_managed_catalog_progress(browser, viewport):
                 route.fulfill(json={"queued":2})
                 return
             if req["action"] == "publish-selected":
-                summary.update(published=2, publishable=0)
+                summary.update(published=2, publishable=0, checkable=2)
                 route.fulfill(json=dict(published=2, already_published=0, skipped=0, failed=0))
+                return
+            if req["action"] == "check-content":
+                assert "ids" not in req
+                summary.update(queued=2, completed=0, checking=2, checkable=0)
+                route.fulfill(json={"queued":2})
+                return
+            if req["action"] == "update":
+                assert "ids" not in req
+                summary.update(queued=2, completed=0, updatable=0, checkable=0)
+                route.fulfill(json={"queued":2})
                 return
             if req.get("query") == "Massachusetts" and not search_delay:
                 search_delay=True
@@ -2820,6 +2831,19 @@ def exercise_managed_catalog_progress(browser, viewport):
         card.locator("[data-items-publish]").click()
         expect(card.locator("[data-items-operation]")).to_contain_text("2 published")
         assert calls.count("publish-selected")==1
+        expect(card.locator("[data-items-update]")).to_be_disabled()
+        card.locator("[data-items-check]").click()
+        expect(card.locator("[data-items-operation]")).to_contain_text("2 content check(s) queued")
+        expect(card.locator("[data-items-download-label]")).to_contain_text("Checking or downloading selected files")
+        summary.update(queued=0, running=0, completed=2, checking=0, checkable=2, updatable=2)
+        expect(card.locator("[data-items-update]")).to_be_enabled(timeout=10000)
+        expect(card.locator("[data-items-download-label]")).to_contain_text("2 updates available")
+        card.locator("[data-items-update]").click()
+        expect(card.locator("[data-items-operation]")).to_contain_text("2 update(s) queued")
+        expect(card.locator("[data-items-update]")).to_be_disabled()
+        summary.update(queued=0, running=0, completed=2, checkable=2)
+        expect(card.locator("[data-items-download-label]")).to_contain_text("2 of 2 jobs finished",timeout=10000)
+        assert calls.count("check-content")==calls.count("update")==1
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     finally:
         page.close()
