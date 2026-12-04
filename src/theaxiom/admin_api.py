@@ -1267,6 +1267,9 @@ def _execute_batch_job(job, stopping, shutdown):
     sid, operation = job["source_id"], job["operation"]
     recovering = job["state"] == "running"
     config = json.loads(job["configuration"])
+    if operation == "catalog-pdf":
+        return managed_catalog.execute_job(job, config, stopping, shutdown,
+            catalog=SOURCE_CATALOG.get(), acquire=_acquire_document)
     if config.get("document") is True and operation in {"automatic-update", "download-update", "publish-update"}:
         return _execute_document_update(job, config, stopping, shutdown)
     if operation == "automatic-update":

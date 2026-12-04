@@ -25,7 +25,7 @@ SCHEMA_VERSION = 2
 PROFILE_FIELDS = {"title", "description", "publisher", "edition", "language", "author", "icon_png"}
 CANDIDATE_FIELDS = {"source_url", "expected_size_bytes", "sha256", "publisher_sha1", "publisher_md5", "provenance", "license"}
 KOLIBRI_FIELDS = {"kolibri_channel_id"}
-ITEM_CATALOG_FIELDS = {"catalog_provider", "catalog_item_id"}
+ITEM_CATALOG_FIELDS = {"catalog_provider"}
 DATA_FIELDS = {"data_record_path", "data_columns", "data_title_field", "data_range_labels", "data_index"}
 ARTIFACT_CONFIG_FIELDS = CANDIDATE_FIELDS | DATA_FIELDS | KOLIBRI_FIELDS | ITEM_CATALOG_FIELDS | {"format"}
 DISCOVERY_FIELDS = {"update_method", "update_endpoint", "update_periodic"}
@@ -454,7 +454,7 @@ class CatalogStore:
             raise CatalogError("title is required")
         if key == "search_enabled" and value not in {"", "yes", "no"}:
             raise CatalogError("search_enabled must be yes or no")
-        if key in {"catalog_provider", "catalog_item_id"} and value and not ID_RE.fullmatch(value):
+        if key == "catalog_provider" and value and not ID_RE.fullmatch(value):
             raise CatalogError("invalid catalog provider")
         if key == "format" and not ID_RE.fullmatch(value):
             raise CatalogError("invalid source format")

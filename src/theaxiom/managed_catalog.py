@@ -1,8 +1,10 @@
 """Shared administrative interface for registered multi-item catalog adapters."""
+import hashlib
+import json
 import logging
 import threading
 
-from . import item_catalog, nps_catalog
+from . import acquisition_queue, catalog_store, item_catalog, nps_catalog, pdf_source, publication, storage, storage_settings
 
 LOG = logging.getLogger(__name__)
 PROVIDERS = {nps_catalog.PROVIDER: nps_catalog}
@@ -49,18 +51,215 @@ def request(config, data):
     elif action == "browse" and fields.keys() <= FILTERS:
         pass
     elif action == "select" and set(fields) == {"revision", "ids", "enabled"}:
-        item_catalog.select(provider, **fields)
+        with publication.LOCK:
+            if fields["enabled"] is False:
+                guard_deselection(provider, fields["ids"])
+            item_catalog.select(provider, **fields)
         fields = {}
     elif action == "select-matching" and set(fields) == {"revision", "enabled", "filters"}:
         filters = fields["filters"]
         if (not isinstance(filters, dict) or filters.keys() - (FILTERS - {"page", "count"})
                 or type(fields["enabled"]) is not bool or type(fields["revision"]) is not int):
             raise ValueError("Invalid catalog filter selection")
-        item_catalog.select_matching(provider, fields["revision"], fields["enabled"], **filters)
+        with publication.LOCK:
+            selected, _ = review(provider, fields["revision"])
+            if not fields["enabled"]:
+                guard_deselection(provider, set(item_catalog.matching_ids(provider, **filters)) & selected.keys())
+            item_catalog.select_matching(provider, fields["revision"], fields["enabled"], **filters)
+        fields = {}
+    elif action == "download" and fields.keys() in ({"revision"}, {"revision", "ids"}):
+        with publication.LOCK:
+            return queue(provider, data["source_id"], **fields)
+    elif action == "publish" and fields.keys() == {"revision", "item_id", "enabled"}:
+        with publication.LOCK:
+            publish(provider, **fields)
         fields = {}
     else:
         raise ValueError("Invalid catalog action")
     result = item_catalog.browse(provider, **fields)
     with _LOCK:
         result["refresh"] = _REFRESH.get(provider, "idle")
+    return decorate(provider, result)
+
+
+LIMIT = pdf_source.MAX_STREAM_BYTES
+
+
+def child_id(provider, item_id):
+    if provider not in PROVIDERS or not item_catalog.ID.fullmatch(item_id):
+        raise ValueError("Invalid catalog item")
+    return "catalog-item-" + hashlib.sha256((provider + ":" + item_id).encode()).hexdigest()[:48]
+
+
+def record_store(provider):
+    if provider not in PROVIDERS:
+        raise ValueError("Unknown catalog provider")
+    return catalog_store.CatalogStore(storage_settings.SETTINGS_PATH.with_name(
+        "catalog-documents-" + provider + ".json"), seed_defaults=False,
+        max_entries=item_catalog.MAX_ITEMS, max_bytes=item_catalog.MAX_BYTES)
+
+
+def records(provider):
+    return {r["source_id"]: r for r in record_store(provider).get()["sources"]}
+
+
+def pin(record):
+    try:
+        return pdf_source.pin(record["source_id"], record["configuration"], max_bytes=LIMIT) if record else None
+    except ValueError:
+        return None
+
+
+def review(provider, revision):
+    actual, selected, current = item_catalog.selection(provider)
+    if type(revision) is not int or revision != actual:
+        raise item_catalog.RevisionConflict("Catalog revision changed; review again")
+    return selected, current
+
+
+def pending():
+    return {j["source_id"]: j for j in acquisition_queue.status()
+            if j["state"] in acquisition_queue.PENDING}
+
+
+def guard_deselection(provider, ids):
+    jobs, enabled = pending(), publication.load()
+    for item_id in ids:
+        sid = child_id(provider, item_id)
+        if sid in jobs or enabled.get(sid):
+            raise ValueError("Unpublish or cancel the item before deselecting")
+
+
+def queue(provider, parent_id, revision, ids=None):
+    selected, current = review(provider, revision)
+    existing, jobs, enabled = records(provider), pending(), publication.load()
+    ids = list(selected) if ids is None else ids
+    if (not isinstance(ids, list) or not ids or len(ids) > item_catalog.MAX_ITEMS
+            or any(not isinstance(i, str) or i not in selected for i in ids)
+            or len(set(ids)) != len(ids)):
+        raise ValueError("Invalid selected items")
+    batch = []
+    for item_id in ids:
+        item = selected[item_id]
+        sid = child_id(provider, item_id)
+        record = existing.get(sid)
+        if (sid in jobs or enabled.get(sid) or pdf_source.ready(pin(record))
+                or current.get(item_id) != item):
+            continue
+        try:
+            candidate = PROVIDERS[provider].document_candidate(item)
+        except ValueError:
+            continue
+        previous = record["configuration"] if record else None
+        if previous and previous.get("source_url") != candidate["source_url"]:
+            raise ValueError("Installed item identity differs")
+        batch.append(dict(source_id=sid, title=item["title"], operation="catalog-pdf",
+                          configuration=dict(provider=provider, parent_id=parent_id,
+                                             item=item, candidate=candidate, previous=previous),
+                          bytes=LIMIT))
+    if not batch:
+        raise ValueError("No selected items eligible for download")
+    settings = storage_settings.load_settings()
+    sample = storage.inspect_storage(settings, formats=("pdf",))
+    if not sample["write_ready"]:
+        raise ValueError("Configured storage is not ready for acquisition")
+    ids = acquisition_queue.enqueue(batch, max(0, sample["free_bytes"] - settings["minimum_free_bytes"]), settings)
+    return dict(queued=len(ids))
+
+
+def execute_job(job, payload, stopping, shutdown, *, catalog, acquire):
+    provider, item = payload["provider"], payload["item"]
+    sid = child_id(provider, item["id"])
+    if sid != job["source_id"]:
+        raise ValueError("Catalog item identity changed")
+    if job["state"] == "running":
+        return "interrupted", "Document transfer interrupted; review before retrying"
+    with publication.LOCK:
+        if not any(r["source_id"] == payload["parent_id"] and provider_for(r["configuration"]) == provider
+                   for r in catalog["sources"]):
+            raise ValueError("Parent catalog no longer configured")
+        _, selected, current = item_catalog.selection(provider)
+        if selected.get(item["id"]) != item or current.get(item["id"]) != item:
+            raise ValueError("Catalog selection changed; review before downloading")
+        if publication.load().get(sid):
+            raise ValueError("Unpublish item before downloading")
+        candidate = PROVIDERS[provider].document_candidate(item)
+        if candidate != payload["candidate"]:
+            raise ValueError("Catalog document metadata changed")
+        settings = storage_settings.load_settings()
+        if settings != json.loads(job["storage"]):
+            raise ValueError("Storage settings changed")
+        store = record_store(provider)
+        snapshot = store.get()
+        record = next((r for r in snapshot["sources"] if r["source_id"] == sid), None)
+        previous = record["configuration"] if record else None
+        if previous != payload["previous"]:
+            raise ValueError("Catalog item configuration changed")
+        if stopping() or shutdown.is_set():
+            raise acquisition_queue.Cancelled()
+        config = previous if record else candidate
+        acquire(sid, record or {"profile": candidate, "configuration": config},
+                config, snapshot["revision"], False, {} if record else dict(candidate),
+                adding=record is None, stop=lambda: stopping() or shutdown.is_set(),
+                activity_trigger="batch", store=store, stream_limit=LIMIT)
+    return "completed", ""
+
+
+def publish(provider, revision, item_id, enabled):
+    selected, _ = review(provider, revision)
+    sid = child_id(provider, item_id)
+    if type(enabled) is not bool or sid in pending():
+        raise ValueError("Invalid publication request or pending transfer")
+    if enabled and (item_id not in selected or not selected[item_id]["rights_confirmed"]
+                    or not pdf_source.ready(pin(records(provider).get(sid)), verify=True)):
+        raise ValueError("Selected, verified document with confirmed rights required")
+    publication.save(sid, enabled)
+
+
+def public_entries(parent):
+    provider = provider_for(parent["configuration"])
+    if not provider:
+        return []
+    _, selected, _ = item_catalog.selection(provider)
+    if not selected:
+        return []
+    enabled, installed = publication.load(), records(provider)
+    result = []
+    for item_id, item in selected.items():
+        sid = child_id(provider, item_id)
+        if not enabled.get(sid) or not item["rights_confirmed"]:
+            continue
+        record = installed.get(sid)
+        artifact = pin(record)
+        if pdf_source.ready(artifact):
+            result.append(dict(item=item, record=record, artifact=artifact, path=pdf_source.ROUTE_PREFIX+sid))
+    return sorted(result, key=lambda r: (r["item"]["title"].casefold(), r["item"]["id"]))
+
+
+def public_record(catalog, sid):
+    if not sid.startswith("catalog-item-"):
+        return None
+    for parent in catalog["sources"]:
+        for entry in public_entries(parent):
+            if entry["record"]["source_id"] == sid:
+                return entry["record"]
+    return None
+
+
+def decorate(provider, result):
+    installed, enabled = records(provider), publication.load()
+    jobs = {}
+    for job in acquisition_queue.status():
+        jobs.setdefault(job["source_id"], job)
+    for item in result["items"]:
+        sid = child_id(provider, item["id"])
+        record = installed.get(sid)
+        artifact = pin(record)
+        ready = pdf_source.ready(artifact)
+        item.update(installed=ready, installed_bytes=artifact["bytes"] if ready else None,
+                    published=bool(ready and item["selected"] and enabled.get(sid)),
+                    job=jobs.get(sid), downloadable=bool(item["selected"] and not ready
+                       and not item["metadata_changed"] and not item["upstream_missing"]
+                       and item["format"] == "pdf" and item["rights_confirmed"]),
+                    read_path=pdf_source.ROUTE_PREFIX+sid)
     return result

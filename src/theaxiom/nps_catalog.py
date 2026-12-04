@@ -59,12 +59,12 @@ def parse_page(raw, page, count):
             aid = str(uuid.UUID(asset["AssetID"]))
             if aid != asset["AssetID"].lower():
                 raise ValueError("Invalid NPS asset identity")
-            places = _strings([u.get("Name") for u in asset.get("NPSUnits", [])])
-            keywords = _strings(asset.get("Keywords", []) + [
-                u.get("Code") for u in asset.get("NPSUnits", [])] + [
-                f.get("Value") for f in asset.get("CustomTextFields", [])
+            places = _strings([u.get("Name") for u in (asset.get("NPSUnits") or [])])
+            keywords = _strings((asset.get("Keywords") or []) + [
+                u.get("Code") for u in (asset.get("NPSUnits") or [])] + [
+                f.get("Value") for f in (asset.get("CustomTextFields") or [])
                 if f.get("Name") == "HFC-CARTO-TYPE"])
-            date = _clean(asset.get("ImageCreateDate", {}).get("Date"))
+            date = _clean((asset.get("ImageCreateDate") or {}).get("Date"))
             try:
                 date = datetime.strptime(date, "%m/%d/%Y").date().isoformat()
             except ValueError:
@@ -143,3 +143,17 @@ def refresh():
     if len(items) != total:
         raise ValueError("Incomplete NPS catalog")
     return item_catalog.replace(PROVIDER, items)
+
+
+def document_candidate(item):
+    if item["format"] != "pdf" or not item["rights_confirmed"]:
+        raise ValueError("Original PDF or confirmed redistribution rights unavailable")
+    aid = str(uuid.UUID(item["id"]))
+    if aid != item["id"] or item["detail_url"] != f"https://{HOST}/HFC/AssetDetail/{aid}":
+        raise ValueError("Invalid NPS asset provenance")
+    return dict(format="pdf", title=item["title"][:512],
+                description=" · ".join([item["description"], *item["places"], *item["keywords"]])[:512],
+                publisher="U.S. National Park Service", edition=item["edition"],
+                license=item["rights"][:512], provenance="Official NPGallery HFC asset: " + item["detail_url"],
+                source_url=f"https://{HOST}/HFC/GetAsset/{aid}/original.pdf",
+                update_method="manual", update_policy="disabled")
