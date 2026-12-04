@@ -1,6 +1,7 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ parent.profile.title }} — The Axiom</title><style>body{font-family:system-ui,sans-serif;max-width:60rem;margin:auto;padding:1.25rem;line-height:1.5}a{color:#176b94}li{margin:1rem 0}input,button{font:inherit;padding:.5rem;max-width:100%}</style></head><body>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ parent.profile.title }} — Offline library</title><style>body{font-family:system-ui,sans-serif;max-width:60rem;margin:auto;padding:1.25rem;line-height:1.5}a{color:#176b94}li{margin:1rem 0}input,button{font:inherit;padding:.5rem;max-width:100%}</style></head><body>
 <a href="/">← Library</a><h1>{{ parent.profile.title }}</h1>
-<form method="get"><label for="q">Search published maps</label> <input id="q" name="q" type="search" value="{{ query }}" maxlength="256"> <button>Search</button></form>
-<p>{{ entries|length }} published items</p><ul>{% for entry in entries %}<li><a href="{{ entry.path }}">{{ entry.item.title }}</a>{% if entry.item.places %}<br>{{ entry.item.places|join(", ") }}{% endif %}{% if entry.item.edition %} · {{ entry.item.edition }}{% endif %}</li>{% endfor %}</ul>
+<form method="get"><label for="q">Search published items</label> <input id="q" name="q" type="search" value="{{ query }}" maxlength="256"> <button>Search</button></form>
+<p>{{ total }} matching published items</p><ul>{% for entry in entries %}<li><a href="{{ entry.path }}">{{ entry.item.title }}</a>{% if entry.item.places %}<br>{{ entry.item.places|join(", ") }}{% endif %}{% if entry.item.edition %} · {{ entry.item.edition }}{% endif %}</li>{% endfor %}</ul>
+<nav>{% if page > 1 %}<a href="?q={{ query|urlencode }}&amp;page={{ page-1 }}">Previous</a> · {% endif %}Page {{ page }}{% if more %} · <a href="?q={{ query|urlencode }}&amp;page={{ page+1 }}">Next</a>{% endif %}</nav>
 </body></html>

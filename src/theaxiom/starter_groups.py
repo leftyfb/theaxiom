@@ -76,7 +76,7 @@ _TAGS = (
     ("travel", "Travel", "wikivoyage nps-maps"),
     ("encyclopedias", "Encyclopedias", "wikipedia-en mdwiki"),
     ("dictionaries", "Dictionaries", "wiktionary"),
-    ("public-domain", "Public domain", "gutenberg standard-ebooks wikisource"),
+    ("public-domain", "Public domain", "gutenberg standard-ebooks wikisource nps-maps"),
     ("textbooks", "Textbooks", "wikibooks openstax"),
     ("programming", "Programming", ""),
     ("repair", "Repair", "ifixit"),

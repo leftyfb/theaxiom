@@ -1390,7 +1390,7 @@ def test_new_managed_catalog_has_default_organization(tmp_path):
     assert row["configuration"]["catalog_provider"] == sid
     assert {(g["kind"], g["group_id"]) for g in state["groups"] if sid in g["source_ids"]} == {
         ("collections", "maps"), ("categories", "maps-navigation"),
-        ("tags", "navigation"), ("tags", "offline-maps"), ("tags", "travel")}
+        ("tags", "navigation"), ("tags", "offline-maps"), ("tags", "travel"), ("tags", "public-domain")}
     raw = json.loads(store.path.read_bytes())
     raw["seed_version"] = 29
     raw["sources"] = [r for r in raw["sources"] if r["source_id"] != sid]

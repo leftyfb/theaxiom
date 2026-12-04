@@ -2235,7 +2235,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             if source["category"] == "Catalog" and sid in parents:
                 targets[sid] = (dict(name=source["name"], path=source["entry_path"],
                     kind="catalog", entries=managed_catalog.safe_entries(parents[sid])),
-                    library_search.Adapter("Published catalog metadata", managed_catalog.search_items))
+                    library_search.Adapter("Catalog metadata and PDF text", managed_catalog.search_items))
 
         def allowed(sid, route):
             if route.get("kind") == "catalog":
@@ -2567,7 +2567,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             try:
                 params = parse_qs(urlsplit(self.path).query, max_num_fields=2)
                 query = library_search.validate_query(params.get("q", [""])[0])
-                if set(params) - {"q"}:
+                page = int(params.get("page", ["1"])[0])
+                if set(params) - {"q", "page"} or any(len(v) != 1 for v in params.values()) or not 1 <= page <= 5000:
                     raise ValueError("Invalid catalog query")
             except ValueError:
                 self._send_json(400, {"error": "invalid catalog query"})
@@ -2576,7 +2577,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 [e["item"]["title"], e["item"]["description"], *e["item"]["places"],
                  *e["item"]["keywords"]]).casefold() for t in query.casefold().split())]
             body = Environment(loader=FileSystemLoader(ADMIN_TEMPLATE_DIR), autoescape=True).get_template(
-                "catalog-reader.html.j2").render(parent=parent, entries=matches, query=query).encode("utf-8")
+                "catalog-reader.html.j2").render(parent=parent, entries=matches[(page-1)*50:page*50],
+                    query=query, page=page, total=len(matches), more=page*50<len(matches)).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))

@@ -1965,6 +1965,8 @@
             status.textContent = item.published?'Published':item.installed?'Downloaded':
               active?item.job.state:item.job && item.job.state==='failed'?'Download failed: '+item.job.detail:
               item.format!=='pdf'?'Not yet supported for download':'Not downloaded';
+            if(item.installed_bytes) status.textContent += ' · '+(item.installed_bytes/1048576).toFixed(1)+' MiB';
+            else if(item.format==='pdf') status.textContent += ' · Download size unknown';
             row.append(status);
             const button = (title, fn) => {
               const b=document.createElement('button'); b.type='button'; b.className='button';

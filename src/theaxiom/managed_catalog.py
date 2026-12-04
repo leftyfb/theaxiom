@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import threading
+import time
 
 from . import acquisition_queue, catalog_store, item_catalog, nps_catalog, pdf_source, publication, storage, storage_settings
 
@@ -288,15 +289,49 @@ def safe_entries(parent):
 
 
 def search_items(route, query):
+    from . import document_search
     from .search import Result, Page, MAX_RESULTS
     terms = query.casefold().split()
-    matches = [Result(title=e["item"]["title"], href=e["path"] + "#page=1",
-                   snippet=e["item"]["description"][:300])
-            for e in route["entries"] if all(t in " ".join(
-                [e["item"]["title"], e["item"]["description"], *e["item"]["places"],
-                 *e["item"]["keywords"]]).casefold() for t in terms)]
-    offset = route.get("offset", 0)
-    return Page(matches[offset:offset+MAX_RESULTS], has_more=len(matches) > offset+MAX_RESULTS)
+    skip, matches, partial = route.get("offset", 0), [], False
+    def add(result):
+        nonlocal skip
+        if skip:
+            skip -= 1
+        else:
+            matches.append(result)
+    for entry in route["entries"]:
+        if time.monotonic() >= route["deadline"]:
+            return Page(matches, partial=True)
+        item = entry["item"]
+        metadata = " · ".join([item["title"], item["description"], *item["places"],
+                               *item["keywords"], item["edition"]])
+        if all(term in metadata.casefold() for term in terms):
+            add(Result(item["title"], entry["path"] + "#page=1", metadata[:600]))
+        if len(matches) > MAX_RESULTS:
+            return Page(matches[:MAX_RESULTS], has_more=True, partial=partial)
+        # Search existing local indexes and schedule bounded extraction when
+        # needed; metadata results remain available for image-only maps.
+        offset = 0
+        while time.monotonic() < route["deadline"]:
+            try:
+                answer = document_search.search_document(dict(
+                    name=item["title"], description="", path=entry["path"],
+                    kind="pdf", artifact=entry["artifact"], offset=offset), query)
+            except (document_search.IndexPending, document_search.NoText, OSError, ValueError):
+                partial = True
+                break
+            partial = partial or answer.partial
+            for result in answer.results:
+                if not result.title.endswith(" · Document details"):
+                    add(result)
+                if len(matches) > MAX_RESULTS:
+                    return Page(matches[:MAX_RESULTS], has_more=True, partial=partial)
+            if not answer.has_more:
+                break
+            offset += MAX_RESULTS
+        else:
+            return Page(matches, partial=True)
+    return Page(matches, partial=partial)
 
 
 def guard_parent_change(config, operation, fields):
