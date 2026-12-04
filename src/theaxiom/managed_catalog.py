@@ -2,6 +2,8 @@
 import hashlib
 import json
 import logging
+import os
+import re
 import threading
 
 from . import acquisition_queue, catalog_store, item_catalog, nps_catalog, pdf_source, publication, storage, storage_settings
@@ -70,6 +72,9 @@ def request(config, data):
     elif action == "download" and fields.keys() in ({"revision"}, {"revision", "ids"}):
         with publication.LOCK:
             return queue(provider, data["source_id"], **fields)
+    elif action == "delete" and fields.keys() in ({"revision", "item_id"}, {"revision", "item_id", "confirmation"}):
+        with publication.LOCK:
+            return delete(provider, **fields)
     elif action == "publish" and fields.keys() == {"revision", "item_id", "enabled"}:
         with publication.LOCK:
             publish(provider, **fields)
@@ -86,7 +91,7 @@ LIMIT = pdf_source.MAX_STREAM_BYTES
 
 
 def child_id(provider, item_id):
-    if provider not in PROVIDERS or not item_catalog.ID.fullmatch(item_id):
+    if provider not in PROVIDERS or not isinstance(item_id, str) or not item_catalog.ID.fullmatch(item_id):
         raise ValueError("Invalid catalog item")
     return "catalog-item-" + hashlib.sha256((provider + ":" + item_id).encode()).hexdigest()[:48]
 
@@ -189,6 +194,9 @@ def execute_job(job, payload, stopping, shutdown, *, catalog, acquire):
         settings = storage_settings.load_settings()
         if settings != json.loads(job["storage"]):
             raise ValueError("Storage settings changed")
+        sample = storage.inspect_storage(settings, formats=("pdf",))
+        if not sample["write_ready"] or sample["free_bytes"] - settings["minimum_free_bytes"] < job["bytes"]:
+            raise ValueError("Insufficient writable storage for reserved document")
         store = record_store(provider)
         snapshot = store.get()
         record = next((r for r in snapshot["sources"] if r["source_id"] == sid), None)
@@ -257,7 +265,8 @@ def decorate(provider, result):
         artifact = pin(record)
         ready = pdf_source.ready(artifact)
         item.update(installed=ready, installed_bytes=artifact["bytes"] if ready else None,
-                    published=bool(ready and item["selected"] and enabled.get(sid)),
+                    retained=record is not None,
+                    published=bool(ready and item["selected"] and enabled.get(sid) and item["rights_confirmed"]),
                     job=jobs.get(sid), downloadable=bool(item["selected"] and not ready
                        and not item["metadata_changed"] and not item["upstream_missing"]
                        and item["format"] == "pdf" and item["rights_confirmed"]),
@@ -266,7 +275,7 @@ def decorate(provider, result):
 
 
 ROUTE_PREFIX = "/api/library/catalog/"
-ROUTE = __import__("re").compile(ROUTE_PREFIX + r"([a-z0-9-]{1,63})$")
+ROUTE = re.compile(ROUTE_PREFIX + r"([a-z0-9-]{1,63})$")
 
 
 def safe_entries(parent):
@@ -284,3 +293,42 @@ def search_items(route, query):
             for e in route["entries"] if all(t in " ".join(
                 [e["item"]["title"], e["item"]["description"], *e["item"]["places"],
                  *e["item"]["keywords"]]).casefold() for t in terms)]
+
+
+def guard_parent_change(config, operation, fields):
+    provider = provider_for(config)
+    if not provider:
+        return
+    if operation == "remove" or (operation == "edit" and isinstance(fields, dict) and any(
+            key in fields and fields[key] != config.get(key, "") for key in ("format", "catalog_provider"))):
+        _, selected, _ = item_catalog.selection(provider)
+        if selected or records(provider):
+            raise ValueError("Remove selections and downloaded files before changing catalog provider")
+
+
+def delete(provider, revision, item_id, confirmation=None):
+    review(provider, revision)
+    sid = child_id(provider, item_id)
+    store = record_store(provider)
+    snapshot = store.get()
+    record = next((r for r in snapshot["sources"] if r["source_id"] == sid), None)
+    if not record or sid in pending():
+        raise ValueError("No downloaded item available for deletion")
+    with pdf_source.downloaded_documents(sid, "pdf", max_bytes=LIMIT) as (directory, files):
+        listed = [dict(filename=name, bytes=size) for name, _, size in files]
+        identities = []
+        for _, stream, _ in files:
+            info = os.fstat(stream.fileno())
+            identities.append((info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns))
+        enabled = bool(publication.load().get(sid))
+        token = hashlib.sha256(json.dumps([sid, listed, identities, enabled], sort_keys=True).encode()).hexdigest()
+        if confirmation is None:
+            return dict(files=listed, confirmation=token, published=enabled)
+        if confirmation != token:
+            raise ValueError("File or publication state changed; review deletion again")
+        publication.save(sid, False)
+        for name, stream, _ in files:
+            pdf_source.unlink_managed_file(directory, stream, name)
+        os.fsync(directory)
+    store.mutate("remove", sid, {}, snapshot["revision"])
+    return dict(deleted=len(listed))

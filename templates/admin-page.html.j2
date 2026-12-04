@@ -1644,7 +1644,7 @@
               <div class="source-actions">
                 <button class="button" type="button" data-items-refresh>Refresh catalog</button>
                 <label>Search catalog <input type="search" data-items-query maxlength="256"></label>
-                <label>Format <select data-items-format><option value="">All formats</option><option value="pdf">PDF</option><option value="jpg">JPEG</option><option value="jpeg">JPEG (alternate)</option></select></label>
+                <label>Format <select data-items-format><option value="">All formats</option><option value="pdf">PDF</option><option value="jpg">JPEG</option><option value="jpeg">JPEG (alternate)</option><option value="zip">ZIP</option></select></label>
                 <label><input type="checkbox" data-items-selected> Selected only</label>
                 <button class="button" type="button" data-items-search>Search</button>
               </div>
@@ -1652,6 +1652,7 @@
               <div class="source-actions">
                 <button class="button" type="button" data-items-select-all>Select matching</button>
                 <button class="button" type="button" data-items-deselect-all>Deselect matching</button>
+                <button class="button" type="button" data-items-download>Download selected PDFs</button>
               </div>
               <div data-items-results></div>
               <div class="source-actions"><button class="button" type="button" data-items-prev>Previous</button><span data-items-page></span><button class="button" type="button" data-items-next>Next</button></div>
@@ -1951,20 +1952,52 @@
             const row = document.createElement('div'); row.className = 'source-note';
             const label = document.createElement('label');
             const check = document.createElement('input'); check.type='checkbox'; check.checked=item.selected;
-            check.disabled = item.upstream_missing && !item.selected;
+            const active = item.job && ['queued','running'].includes(item.job.state);
+            check.disabled = Boolean(active || item.published || (item.upstream_missing && !item.selected && !item.installed));
             label.append(check, document.createTextNode(' '+item.title)); row.append(label);
             const details = document.createElement('div');
             details.textContent = [item.format.toUpperCase() || 'Unknown format',item.edition || 'Date unknown',
               ...item.places,item.rights_confirmed?'Public domain (publisher metadata)':'Rights need review',
               ...(item.upstream_missing?['No longer listed upstream']:[]),
               ...(item.metadata_changed?['Upstream metadata changed']:[])].join(' · ');
-            row.append(details); list.append(row);
+            row.append(details);
+            const status = document.createElement('div');
+            status.textContent = item.published?'Published':item.installed?'Downloaded':
+              active?item.job.state:item.job && item.job.state==='failed'?'Download failed: '+item.job.detail:
+              item.format!=='pdf'?'Not yet supported for download':'Not downloaded';
+            row.append(status);
+            const button = (title, fn) => {
+              const b=document.createElement('button'); b.type='button'; b.className='button';
+              b.textContent=title; b.addEventListener('click',fn); row.append(b);
+            };
+            if (item.downloadable && !active) button('Download',()=>perform({action:'download',revision,ids:[item.id]}));
+            if (item.published) {
+              const link=document.createElement('a'); link.href=item.read_path; link.textContent='Open map'; row.append(link);
+              button('Unpublish',()=>perform({action:'publish',revision,item_id:item.id,enabled:false}));
+            } else if(item.installed && item.selected && item.rights_confirmed && !active) {
+              button('Publish',()=>perform({action:'publish',revision,item_id:item.id,enabled:true}));
+            }
+            if(item.retained && !active) button('Delete downloaded files',async()=>{
+              try {
+                const preview=await send({action:'delete',revision,item_id:item.id});
+                if(window.confirm('Delete '+preview.files.length+' local file(s) and unpublish this map?'))
+                  await perform({action:'delete',revision,item_id:item.id,confirmation:preview.confirmation});
+              } catch(e){el('feedback').textContent=e.message;}
+            });
+            if(active) button('Cancel download',async()=>{
+              try {
+                const res=await fetch('/api/acquisition-batch',{method:'POST',headers:{...window.axiomCsrfHeaders(),'Content-Type':'application/json'},body:JSON.stringify({cancel:item.job.id})});
+                if(!res.ok) throw new Error('Cancellation failed');
+                perform();
+              } catch(e){el('feedback').textContent=e.message;}
+            });
+            list.append(row);
             check.addEventListener('change', () => perform({action:'select',revision,ids:[item.id],enabled:check.checked}));
           }
           el('page').textContent = 'Page '+page+' of '+Math.max(1,Math.ceil(result.match_count/25));
           el('prev').disabled = page<=1; el('next').disabled = page*25>=result.match_count;
           clearTimeout(poll);
-          if (result.refresh==='running' && !el('panel').hidden) poll=setTimeout(()=>perform(),1200);
+          if ((result.refresh==='running' || result.items.some(i=>i.job && ['queued','running'].includes(i.job.state))) && !el('panel').hidden) poll=setTimeout(()=>perform(),1200);
         };
         async function perform(action) {
           if (busy) return;
@@ -1986,6 +2019,7 @@
           el('open').setAttribute('aria-expanded',String(!el('panel').hidden));
           if (!el('panel').hidden) perform(); else clearTimeout(poll);});
         el('refresh').addEventListener('click',()=>perform({action:'refresh'}));
+        el('download').addEventListener('click',()=>{if(window.confirm('Download eligible selected PDFs? Up to 128 MiB per item will be reserved.')) perform({action:'download',revision});});
         const filter = ()=>{filters={query:el('query').value,format:el('format').value,selected_only:el('selected').checked};page=1;perform();};
         el('search').addEventListener('click',filter);
         el('query').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();filter();}});

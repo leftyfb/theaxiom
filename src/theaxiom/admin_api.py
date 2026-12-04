@@ -4212,6 +4212,9 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         if operation not in ("remove", "edit", "add"):
             return
         try:
+            record = next((r for r in SOURCE_CATALOG.get()["sources"] if r["source_id"] == sid), None)
+            if record:
+                managed_catalog.guard_parent_change(record["configuration"], operation, fields)
             enabled = publication.load().get(sid, False)
         except (OSError, ValueError) as exc:
             raise catalog_store.RevisionConflict("publication state unavailable; source mutation refused") from exc

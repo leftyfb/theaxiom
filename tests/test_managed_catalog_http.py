@@ -27,3 +27,40 @@ def test_managed_catalog_browse_select_and_bulk(app):  # noqa: F811
     assert not acquisition_queue.status() and not publication.load()
     assert "National Park Service Maps" not in request("/")
     request("/api/item-catalog", dict(source_id=sid, action="browse"), origin="", status=403)
+
+
+from io import BytesIO
+import threading
+from theaxiom import admin_api, managed_catalog, pdf_source, pdf_transport, storage
+from test_pdf_sources import disk, document  # noqa: F401
+
+
+def test_catalog_document_lifecycle(app, disk, monkeypatch):  # noqa: F811
+    request, _ = app
+    provider = nps_catalog.PROVIDER
+    _, _, rows = nps_catalog.parse_page(response(1, 5), 1, 5)
+    revision = item_catalog.replace(provider, rows)
+    item = next(i for i in rows if i["format"] == "pdf" and i["rights_confirmed"])
+    sid = managed_catalog.child_id(provider, item["id"])
+    data = document()
+    monkeypatch.setattr(storage, "inspect_storage", lambda *a, **kw: dict(write_ready=True, free_bytes=10**10))
+    monkeypatch.setattr(pdf_transport, "download", lambda sid, url, **kw: (
+        pdf_source.install_stream(sid, BytesIO(data), max_bytes=kw["limit"]), ""))
+    def action(name, **fields):
+        return request("/api/item-catalog", dict(source_id=provider, action=name, **fields))
+    selected = action("select", revision=revision, ids=[item["id"]], enabled=True)
+    revision = selected["revision"]
+    assert action("download", revision=revision, ids=[item["id"]])["queued"] == 1
+    assert acquisition_queue.run_next(admin_api._execute_batch_job, threading.Event())
+    assert acquisition_queue.status()[0]["state"] == "completed"
+    assert len(managed_catalog.records(provider)) == 1
+    route = pdf_source.ROUTE_PREFIX + sid
+    request(route, status=403)
+    action("publish", revision=revision, item_id=item["id"], enabled=True)
+    assert item["title"] in request(managed_catalog.ROUTE_PREFIX + provider)
+    assert request(route + "/document.pdf", raw=True)[0] == data
+    action("publish", revision=revision, item_id=item["id"], enabled=False)
+    request(route, status=403)
+    preview = action("delete", revision=revision, item_id=item["id"])
+    assert action("delete", revision=revision, item_id=item["id"], confirmation=preview["confirmation"])["deleted"] == 1
+    assert not managed_catalog.records(provider)
