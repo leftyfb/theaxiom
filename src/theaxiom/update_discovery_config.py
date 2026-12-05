@@ -39,6 +39,10 @@ def policy(config, method=None):
             if (method not in {None, "head"} or not pdf_source.valid_source_url(url)
                     or config.get("update_endpoint", "") not in ("", url)):
                 raise ValueError("Unattended document updates require discovery at the exact configured HTTPS URL")
+        elif kind == "zip":
+            from . import tnm_catalog
+            if method not in {None, "gis"} or not tnm_catalog.official_archive_url(config.get("source_url", "")):
+                raise ValueError("GIS updates require an official pinned archive")
         elif kind not in {"zim", "pmtiles"} or method not in {None, "kiwix", "archive", "builds"}:
             raise ValueError("Unattended updates require supported publisher discovery")
     start, end = (config.get(key, "") for key in ("update_window_start", "update_window_end"))
@@ -88,11 +92,14 @@ def settings(config):
     periodic = config.get("update_periodic", "")
     archive = archives.internet_archive_identity(download) if isinstance(download, str) else None
     map_build = archives.protomaps_identity(download)
-    if method not in {"auto", "kiwix", "head", "archive", "builds", "kolibri", "manual"} or periodic not in {"", "yes", "no"}:
+    if method not in {"auto", "kiwix", "head", "archive", "builds", "kolibri", "manual", "gis"} or periodic not in {"", "yes", "no"}:
         raise ValueError("Invalid update discovery settings")
     if method == "auto":
         if kind == "zim" and (not download or urlsplit(download).hostname in kiwix_opds.DOWNLOAD_HOSTS):
             resolved = "kiwix"
+        elif kind == "zip":
+            from . import tnm_catalog
+            resolved = "gis" if tnm_catalog.official_archive_url(download) else "manual"
         elif kind == "pmtiles" and map_build:
             resolved = "builds"
         elif kind == "zim" and archive:
@@ -128,6 +135,11 @@ def settings(config):
         if endpoint and endpoint != expected:
             raise ValueError("Kolibri discovery requires the configured channel endpoint")
         endpoint = expected
+    elif resolved == "gis":
+        from . import tnm_catalog
+        if kind != "zip" or not tnm_catalog.official_archive_url(download) or endpoint not in ("", download):
+            raise ValueError("GIS discovery requires the exact official archive URL")
+        endpoint = download
     elif resolved == "head":
         endpoint = endpoint or download
         if not pdf_source.valid_source_url(endpoint):
