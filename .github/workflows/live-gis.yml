@@ -32,7 +32,7 @@ jobs:
           (while sleep 30; do
             echo "GIS workspace progress:"
             du -sh "$work" || true
-            find "$work" -name conversion.log -exec tail -c 500 {} \\; || true
+            find "$work" -name conversion.log -exec tail -c 500 {} + || true
             ps -eo comm,etime,pcpu,rss | grep -E "^(ogr2ogr|tippecanoe|pmtiles) " || true
           done) &
           monitor=$!
