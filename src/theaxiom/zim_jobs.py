@@ -1147,6 +1147,8 @@ def identity(config):
         result.update(map_overlay=config["map_overlay"], map_overlay_layer=config["map_overlay_layer"])
     if config.get("map_input_layer"):
         result["map_input_layer"] = config["map_input_layer"]
+    if config.get("map_etag"):
+        result["map_etag"] = config["map_etag"]
     if config["format"] in zim_source.structured_source.FORMATS:
         result.update({field: config.get(field, "") for field in zim_source.structured_source.CONFIG_FIELDS})
         if config.get("data_range_labels"):
