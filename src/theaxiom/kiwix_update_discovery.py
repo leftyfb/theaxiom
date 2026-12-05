@@ -201,7 +201,8 @@ def installed_identity_from_job(job: dict, artifact: dict) -> dict | None:
         tag = job.get("etag") or config.get("map_etag", "")
         if (tnm_catalog.official_archive_url(url) and isinstance(tag, str)
                 and pdf_transport.STRONG_ETAG.fullmatch(tag) and pmtiles_source.installed_overlay(job)):
-            return dict(verified=True, sha256=digest, source_url=url, publisher="gis", etag=tag)
+            return dict(verified=True, sha256=digest, source_url=url, publisher="gis", etag=tag,
+                        edition=config.get("edition", ""))
         return None
     if config["format"] == "pmtiles":
         map_build = archives.protomaps_identity(url)
