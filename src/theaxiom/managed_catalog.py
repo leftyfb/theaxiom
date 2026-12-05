@@ -473,8 +473,7 @@ def public_entries(parent):
     enabled = publication.load()
     if not any(sid.startswith("catalog-item-") and value for sid, value in enabled.items()):
         return []
-    _, selected, _, retained = item_catalog.selection_state(provider)
-    reviewed = retained | selected
+    reviewed = item_catalog.reviewed_selection(provider)
     if not reviewed:
         return []
     installed = records(provider)

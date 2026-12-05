@@ -4,6 +4,8 @@ Discovery metadata is not verification, acquisition, or publication state.
 Adapters return normalized records; only a complete validated refresh may
 replace a snapshot. Selection survives upstream removal and metadata changes.
 """
+from copy import deepcopy
+from functools import lru_cache
 import json
 import os
 import re
@@ -69,12 +71,12 @@ def _items(items):
     return result
 
 
-def _load(provider):
+def _read_snapshot(provider):
     path = _path(provider)
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
-        return dict(version=1, revision=0, checked_at=None, items=[], selected=[], retained=[])
+        return None
     with os.fdopen(fd, "rb") as stream:
         info = os.fstat(stream.fileno())
         if (not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077
@@ -83,6 +85,10 @@ def _load(provider):
         raw = stream.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
         raise ValueError("Catalog snapshot exceeds byte limit")
+    return raw
+
+
+def _decode_snapshot(raw):
     try:
         state = json.loads(raw)
         if (set(state) != {"version", "revision", "checked_at", "items", "selected", "retained"}
@@ -97,6 +103,35 @@ def _load(provider):
     except (KeyError, TypeError, RecursionError) as exc:
         raise ValueError("Invalid catalog snapshot") from exc
     return state
+
+
+def _load(provider):
+    raw = _read_snapshot(provider)
+    if raw is None:
+        return dict(version=1, revision=0, checked_at=None, items=[], selected=[], retained=[])
+    return _decode_snapshot(raw)
+
+
+@lru_cache(maxsize=2)
+def _reviewed_snapshot(raw):
+    """Reuse parsing only for exactly identical, freshly read private bytes."""
+    state = _decode_snapshot(raw)
+    reviewed = {item["id"]: item for item in state["retained"]}
+    reviewed.update((item["id"], item) for item in state["selected"])
+    return state["checked_at"], reviewed
+
+
+def reviewed_selection(provider):
+    """Public discovery needs reviewed items, never the entire upstream catalog."""
+    with LOCK:
+        raw = _read_snapshot(provider)
+        if raw is None:
+            return {}
+        checked_at, reviewed = _reviewed_snapshot(raw)
+        if not 0 < checked_at <= time.time():
+            raise ValueError("Invalid catalog snapshot")
+        # Cached dictionaries must not escape into caller-owned mutable state.
+        return deepcopy(reviewed)
 
 
 def _save(provider, state):

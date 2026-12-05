@@ -226,3 +226,37 @@ def test_selection_snapshot_validates_each_list_once_and_rejects_invalid_edits(i
     path.write_text(json.dumps(state))
     with pytest.raises(ValueError):
         item_catalog.selection_state(provider)
+
+
+def test_reviewed_snapshot_reuses_only_identical_safe_bytes(isolated, monkeypatch):
+    import os
+    from unittest.mock import Mock
+
+    provider = nps_catalog.PROVIDER
+    _, _, rows = nps_catalog.parse_page(response(1, 3), 1, 3)
+    revision = item_catalog.replace(provider, rows)
+    item_catalog.select(provider, revision, [rows[0]["id"]], True)
+    item_catalog._reviewed_snapshot.cache_clear()
+    decode = Mock(wraps=item_catalog._decode_snapshot)
+    monkeypatch.setattr(item_catalog, "_decode_snapshot", decode)
+    first = item_catalog.reviewed_selection(provider)
+    first[rows[0]["id"]]["title"] = "mutated caller copy"
+    assert item_catalog.reviewed_selection(provider)[rows[0]["id"]]["title"] == rows[0]["title"]
+    assert decode.call_count == 1
+    path = item_catalog._path(provider)
+    original = path.read_bytes()
+    state = json.loads(original)
+    state["selected"][0]["title"] = "Changed"
+    path.write_text(json.dumps(state))
+    assert item_catalog.reviewed_selection(provider)[rows[0]["id"]]["title"] == "Changed"
+    assert decode.call_count == 2
+    path.chmod(0o666)
+    with pytest.raises(ValueError):
+        item_catalog.reviewed_selection(provider)
+    path.chmod(0o600)
+    path.write_bytes(b"not json")
+    with pytest.raises(ValueError):
+        item_catalog.reviewed_selection(provider)
+    path.unlink()
+    assert item_catalog.reviewed_selection(provider) == {}
+    item_catalog._reviewed_snapshot.cache_clear()
