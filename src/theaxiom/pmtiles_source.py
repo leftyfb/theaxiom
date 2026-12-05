@@ -59,7 +59,8 @@ def prepare_overlay(fd, source_id, digest, config, *, available, check_mount, st
             check_storage()
             result = map_conversion.build(
                 f"/proc/self/fd/{fd}", target, input_layer=config["map_input_layer"],
-                output_layer=config["map_overlay_layer"], provenance=config.get("provenance", ""),
+                output_layer=config["map_overlay_layer"],
+                provenance=config.get("provenance") or f'{config["source_url"]} (SHA-256: {digest})',
                 stopped=stopped, check_storage=check_storage,
                 source_is_zip=True, write_manifest=False)
             if stopped():
