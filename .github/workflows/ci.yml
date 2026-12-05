@@ -74,13 +74,16 @@ jobs:
               if not matches:
                   raise RuntimeError(f"No official {region} {fmt} product found; catalog returned " +
                                      repr([(p["title"], p["format"]) for p in products]))
-              product = max(matches, key=lambda p: (p["updated"], p["published"]))
-              url = product["url"]
-              meta = pdf_transport.probe_document_metadata(url)
-              tag = meta["etag"]
-              size = int(meta["content_length"])
-              if not meta["reachable"] or not tag or not 96 <= size <= 512 * 1024**2:
-                  raise RuntimeError("Missing strong validator or unsafe smoke-test download size")
+              for product in sorted(matches, key=lambda p: (p["updated"], p["published"]), reverse=True):
+                  url = product["url"]
+                  meta = pdf_transport.probe_document_metadata(url)
+                  tag = meta["etag"]
+                  size = int(meta["content_length"] or 0)
+                  print("Publisher metadata:", product["title"], url, meta, flush=True)
+                  if meta["reachable"] and tag and 96 <= size <= 512 * 1024**2:
+                      break
+              else:
+                  raise RuntimeError("No matching regional product with strong validator and bounded transfer size")
               source = work / (role + ".download")
               digest = sha256()
               with pdf_transport.open_pdf(url, format_name="zim", limit=size, total_seconds=600,
