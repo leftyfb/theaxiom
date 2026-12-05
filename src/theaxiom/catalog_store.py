@@ -11,6 +11,7 @@ import re
 import tempfile
 import threading
 from collections.abc import Set
+from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -47,6 +48,8 @@ HOMEPAGE_SORTS = ("alphabetical", "date-added", "custom")
 MAX_GROUPS = 100
 MAX_GROUP_NAME = 100
 LOCK = threading.RLock()
+# Single bounded read-only item-catalog cache, protected by LOCK.
+_ITEM_READ_CACHE = None
 
 
 class CatalogError(ValueError):
@@ -75,7 +78,8 @@ class CatalogStore:
             raise
         return fd
 
-    def _read(self, *, initialize=False) -> dict[str, Any]:
+    def _read(self, *, initialize=False, reuse_validated=False) -> dict[str, Any]:
+        global _ITEM_READ_CACHE
         # Both locks are held. A mutation persists seeding or conversion only
         # if the revision check and the requested change also succeed.
         existing_v2 = False
@@ -96,6 +100,10 @@ class CatalogStore:
         else:
             if len(raw) > self.max_bytes:
                 raise CatalogError("catalog exceeds size limit")
+            cache_key = (self.path, self.max_entries, raw)
+            if (reuse_validated and not self.seed_defaults and _ITEM_READ_CACHE is not None
+                    and _ITEM_READ_CACHE[0] == cache_key):
+                return deepcopy(_ITEM_READ_CACHE[1])
             try:
                 state = json.loads(raw, object_pairs_hook=self._unique_object)
             except CatalogError:
@@ -122,6 +130,10 @@ class CatalogStore:
             # sources, organization, or versioned source seeding.
             if initialize and not existing_v2:
                 self._atomic_write(self._validated_payload(state))
+            if reuse_validated and existing_v2:
+                # Only fully validated current-schema bytes from this read.
+                # Never cache a mutation, migration, or caller-owned dictionary.
+                _ITEM_READ_CACHE = (cache_key, deepcopy(state))
             return state
         if not state.get("starter_groups_initialized"):
             self._merge_starter_groups(state)
@@ -550,7 +562,7 @@ class CatalogStore:
         with LOCK:
             fd = self._file_lock()
             try:
-                return self._snapshot(self._read(initialize=initialize))
+                return self._snapshot(self._read(initialize=initialize, reuse_validated=not self.seed_defaults))
             finally:
                 os.close(fd)
 

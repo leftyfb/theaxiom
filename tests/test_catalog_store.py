@@ -1405,3 +1405,39 @@ def test_new_managed_catalog_has_default_organization(tmp_path):
         assert new["source_ids"][:len(old["source_ids"])] == old["source_ids"]
     assert len(upgraded["groups"]) == len(raw["groups"])
     assert store.get() == upgraded
+
+
+def test_unseeded_catalog_read_cache_validates_exact_bytes(tmp_path, monkeypatch):
+    import pytest
+    path = tmp_path / "items.json"
+    def store(**kwargs):
+        return catalog_store.CatalogStore(path, seed_defaults=False, **kwargs)
+
+    initial = store().get()
+    store().mutate("add", "example", {"title": "Example", "format": "pdf"}, initial["revision"])
+    original = catalog_store.CatalogStore._validate_v2
+    calls = []
+    def track(self, state):
+        calls.append(state["revision"])
+        return original(self, state)
+    monkeypatch.setattr(catalog_store.CatalogStore, "_validate_v2", track)
+    first = store().get()
+    first["sources"][0]["profile"]["title"] = "caller mutation"
+    assert store().get()["sources"][0]["profile"]["title"] == "Example"
+    assert len(calls) == 1
+    # Changed bytes at an unchanged revision must be revalidated.
+    state = json.loads(path.read_bytes())
+    state["sources"][0]["profile"]["title"] = "Changed"
+    path.write_text(json.dumps(state))
+    assert store().get()["sources"][0]["profile"]["title"] == "Changed"
+    assert len(calls) == 2
+    with pytest.raises(catalog_store.CatalogError):
+        store(max_entries=0).get()
+    with pytest.raises(catalog_store.CatalogError):
+        store(max_bytes=1).get()
+    state["sources"][0]["profile"]["title"] = ""
+    path.write_text(json.dumps(state))
+    with pytest.raises(catalog_store.CatalogError):
+        store().get()
+    path.unlink()
+    assert store().get()["sources"] == []
