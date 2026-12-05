@@ -1381,6 +1381,13 @@
           <div class="editor-wide"><label for="catalog-url">Download URL</label><input id="catalog-url" name="source_url" type="url" maxlength="512">
             <small>Direct HTTP(S) download URL, if available.</small></div>
           <div><label for="catalog-format">Content format</label><select id="catalog-format" name="format"><option value="unspecified">Auto / not yet specified</option><option value="zim">Kiwix / ZIM</option><option value="pmtiles">PMTiles map</option><option value="zip">GIS ZIP map overlay</option><option value="pdf">PDF</option><option value="epub">EPUB</option><option value="json">JSON data</option><option value="csv">CSV data</option><option value="kolibri">Kolibri education</option><option value="catalog">Managed catalog</option></select></div>
+          <div class="editor-wide" id="gis-picker"><details><summary>Find USGS regional trail or contour maps</summary>
+            <label for="gis-role">Dataset</label><select id="gis-role"><option value="trails">Trails</option><option value="contours">Contours</option></select>
+            <label for="gis-bounds">Region (west, south, east, north in decimal degrees)</label><input id="gis-bounds" placeholder="-73.5,41.2,-69.9,42.9">
+            <button type="button" class="button" id="gis-search">Find regional products</button><p class="source-note" id="gis-feedback" role="status"></p>
+            <label for="gis-results">Regional product</label><select id="gis-results" disabled><option value="">Select a product</option></select>
+            <button type="button" class="button" id="gis-choose" disabled>Use selected product</button>
+          </details></div>
           <div class="editor-wide"><label for="catalog-description">Description (optional)</label><textarea id="catalog-description" name="description" maxlength="512"></textarea></div>
         </div>
         <fieldset class="editor-grid">
@@ -1391,6 +1398,7 @@
               <option value="kiwix">Kiwix OPDS / Metalink (ZIM)</option>
               <option value="archive">Internet Archive editions (ZIM)</option>
               <option value="builds">Protomaps map builds (PMTiles)</option>
+              <option value="gis">Regional GIS archive (USGS)</option>
               <option value="head">HTTPS HEAD / ETag (PDF, EPUB)</option>
               <option value="kolibri">Kolibri channel</option>
               <option value="manual">Manual / unsupported</option>
@@ -3610,7 +3618,7 @@
         for (const option of method.options) {
           option.disabled = (['kiwix', 'archive'].includes(option.value) && format.value !== 'zim') ||
             (option.value === 'kolibri' && format.value !== 'kolibri') ||
-            (option.value === 'head' && !['pdf', 'epub'].includes(format.value)) || (option.value === 'builds' && format.value !== 'pmtiles');
+            (option.value === 'head' && !['pdf', 'epub'].includes(format.value)) || (option.value === 'builds' && format.value !== 'pmtiles') || (option.value === 'gis' && format.value !== 'zip');
         }
         if (method.selectedOptions[0]?.disabled) method.value = '';
         if (structured) method.value = 'manual';
@@ -3620,7 +3628,8 @@
         const isDocument = ['pdf','epub'].includes(format.value);
         const supportsDocuments = isDocument &&
           /^https:\/\//.test(downloadUrl) && (!endpoint.value.trim() || endpoint.value.trim() === downloadUrl);
-        const supportsUnattended = !manual && (['zim', 'pmtiles'].includes(format.value) || supportsDocuments);
+        const supportsGIS = format.value === 'zip' && downloadUrl.startsWith('https://prd-tnm.s3.amazonaws.com/StagedProducts/') && (!endpoint.value.trim() || endpoint.value.trim() === downloadUrl);
+        const supportsUnattended = !manual && (['zim', 'pmtiles'].includes(format.value) || supportsDocuments || supportsGIS);
         for (const option of policy.options) {
           if (['automatic', 'scheduled'].includes(option.value)) option.disabled = !supportsUnattended;
           if (option.value === 'recommend') option.disabled = !isDocument;
@@ -3668,6 +3677,68 @@
         } finally {
           if (generation === editorGeneration) endpointTest.disabled = false;
         }
+      });
+      const gisResults = document.getElementById('gis-results');
+      const gisSearch = document.getElementById('gis-search');
+      const gisChoose = document.getElementById('gis-choose');
+      const gisFeedback = document.getElementById('gis-feedback');
+      let gisProducts = [];
+      let gisGeneration = 0;
+      function resetGISPicker() {
+        gisGeneration++;
+        gisProducts = [];
+        gisResults.replaceChildren(new Option('Select a product', ''));
+        gisResults.disabled = gisChoose.disabled = true;
+        gisSearch.disabled = false;
+        gisFeedback.textContent = '';
+      }
+      gisResults.addEventListener('change', () => { gisChoose.disabled = !gisResults.value; });
+      gisSearch.addEventListener('click', async () => {
+        resetGISPicker();
+        const generation = gisGeneration;
+        gisSearch.disabled = true;
+        gisFeedback.textContent = 'Searching USGS products…';
+        const role = document.getElementById('gis-role').value;
+        const bbox = document.getElementById('gis-bounds').value.trim();
+        try {
+          const response = await fetch('/api/map-products?' + new URLSearchParams({role, bbox}));
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error || 'Product search failed');
+          if (generation !== gisGeneration) return;
+          gisProducts = result.products;
+          for (const [index, product] of gisProducts.entries()) {
+            gisResults.add(new Option(product.title + ' · ' + product.format + ' · ' + (product.published || 'undated') + ' · ' + Math.ceil(product.size / 1048576) + ' MiB estimated', String(index)));
+          }
+          gisResults.disabled = !gisProducts.length;
+          gisFeedback.textContent = gisProducts.length + ' products found. Select a regional archive.';
+        } catch (error) {
+          if (generation === gisGeneration) gisFeedback.textContent = error.message;
+        } finally {
+          if (generation === gisGeneration) gisSearch.disabled = false;
+        }
+      });
+      gisChoose.addEventListener('click', () => {
+        const product = gisProducts[Number(gisResults.value)];
+        if (!gisResults.value || !product || form.dataset.operation !== 'add') return;
+        manualFormat = true;
+        format.value = 'zip';
+        input('title').value = (product.title + ' — ' + product.role).slice(0, 512);
+        input('source_url').value = product.url;
+        input('publisher').value = 'US Geological Survey';
+        input('edition').value = product.published || product.updated || '';
+        input('license').value = 'USGS public domain; retain contributor attribution. Coverage does not establish public access or safety.';
+        input('provenance').value = ('USGS TNM product ' + product.id + '; published ' + product.published + '; updated ' + product.updated + '; ' + product.url).slice(0,512);
+        input('map_overlay').value = product.role;
+        input('map_overlay_layer').value = product.role;
+        input('map_input_layer').value = product.role === 'trails' ? 'Trans_TrailSegment' : 'Elev_Contour';
+        for (const name of ['expected_size_bytes', 'sha256', 'publisher_md5', 'publisher_sha1', 'map_etag']) input(name).value = '';
+        input('update_method').value = 'gis';
+        input('update_endpoint').value = '';
+        policyTouched = true;
+        input('update_policy').value = 'notify';
+        discoveryOptions();
+        gisFeedback.textContent = 'Regional product selected. Save the source to acquire and convert it.';
+        showIcon(iconValue);
       });
       function generateId() {
         const base = input('title').value.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50).replace(/-$/,'') || 'source';
@@ -3720,6 +3791,8 @@
       input('title').addEventListener('input', () => showIcon(iconValue));
       function openForm(operation, card = null) {
         form.reset();
+        resetGISPicker();
+        document.getElementById("gis-picker").hidden = !!card;
         iconDecode = null;
         iconValue = card?.dataset.catalogIconPng || '';
         automaticTitle = false;
