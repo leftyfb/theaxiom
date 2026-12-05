@@ -1,7 +1,12 @@
 """PMTiles v3 vector archive envelope checks and publication projection."""
 import re
 import struct
-from . import publication, zim_jobs
+import hashlib
+import json
+import os
+from pathlib import Path
+from uuid import uuid4
+from . import publication, zim_jobs, pdf_source
 
 ROUTE = re.compile(r"/api/library/pmtiles/([a-z0-9-]{1,63})(/map\.pmtiles)?\Z")
 
@@ -21,6 +26,87 @@ def check_header(header, size):
         raise ValueError("Invalid PMTiles section bounds or vector tile type")
 
 
+def overlay_name(source_id, digest, config):
+    projection = json.dumps([1, config["map_input_layer"], config["map_overlay_layer"]],
+                            separators=(",", ":"))
+    return f"{source_id}.{digest}.{hashlib.sha256(projection.encode()).hexdigest()[:16]}.pmtiles"
+
+
+def prepare_overlay(fd, source_id, digest, config, *, available, check_mount, stopped):
+    """Convert the verified GIS ZIP before its source edition is promoted."""
+    from . import map_conversion
+    name = overlay_name(source_id, digest, config)
+    with pdf_source._directory("library", writing=True, format_name="pmtiles") as (root, mount, _):
+        try:
+            info = os.stat(name, dir_fd=root, follow_symlinks=False)
+            with pdf_source._file(root, mount, name, info.st_size) as stream:
+                check_header(stream.read(127), info.st_size)
+                sha = hashlib.sha256()
+                for block in iter(lambda: stream.read(1024 * 1024), b""):
+                    if stopped():
+                        raise InterruptedError("Map conversion cancelled")
+                    sha.update(block)
+            return {"filename": name, "sha256": sha.hexdigest(), "bytes": info.st_size}
+        except FileNotFoundError:
+            pass
+        temp = ".overlay-" + uuid4().hex
+        target = Path(f"/proc/self/fd/{root}/{temp}")
+        def check_storage():
+            check_mount()
+            if pdf_source._mount_id(root) != mount or available() < 0:
+                raise ValueError("Map conversion exceeded storage reserve")
+        try:
+            check_storage()
+            result = map_conversion.build(
+                f"/proc/self/fd/{fd}", target, input_layer=config["map_input_layer"],
+                output_layer=config["map_overlay_layer"], provenance=config.get("provenance", ""),
+                stopped=stopped, check_storage=check_storage,
+                source_is_zip=True, write_manifest=False)
+            if stopped():
+                raise InterruptedError("Map conversion cancelled")
+            check_storage()
+            os.link(temp, name, src_dir_fd=root, dst_dir_fd=root, follow_symlinks=False)
+            os.fsync(root)
+            return {"filename": name, "sha256": result["sha256"], "bytes": result["bytes"]}
+        finally:
+            try:
+                os.unlink(temp, dir_fd=root)
+            except FileNotFoundError:
+                pass
+
+
+def installed_overlay(job):
+    """Pin the derived map belonging to the verified source edition."""
+    if not job or job.get("configuration", {}).get("format") != "zip":
+        return None
+    artifact = job.get("artifact", {}).get("map_overlay_artifact", {})
+    source = job.get("artifact", {}).get("sha256")
+    if (not isinstance(source, str) or not re.fullmatch(r"[a-f0-9]{64}", source)
+            or artifact.get("filename") != overlay_name(job.get("source_id"), source, job["configuration"])
+            or not re.fullmatch(r"[a-f0-9]{64}", artifact.get("sha256", ""))
+            or type(artifact.get("bytes")) is not int):
+        return None
+    try:
+        with pdf_source._directory("library", format_name="pmtiles") as (root, mount, _):
+            with pdf_source._file(root, mount, artifact["filename"], artifact["bytes"]) as stream:
+                check_header(stream.read(127), artifact["bytes"])
+        return artifact
+    except (OSError, ValueError):
+        return None
+
+
+def remove_overlay_for(job):
+    """Remove only the derived archive recorded for an explicitly deleted edition."""
+    artifact = installed_overlay(job)
+    if not artifact:
+        return False
+    with pdf_source._directory("library", writing=True, format_name="pmtiles") as (root, mount, _):
+        with pdf_source._file(root, mount, artifact["filename"], artifact["bytes"]) as stream:
+            pdf_source.unlink_managed_file(root, stream, artifact["filename"])
+        os.fsync(root)
+    return True
+
+
 def status(record):
     sid = record["source_id"]
     path = "/api/library/pmtiles/" + sid
@@ -29,9 +115,11 @@ def status(record):
     try:
         enabled = publication.load().get(sid, False)
         job = zim_jobs.status(sid)
+        kind = record["configuration"].get("format")
         verified = bool(job and job.get("verified") is True and job.get("active") is False
-                        and job["configuration"].get("format") == "pmtiles"
-                        and zim_jobs.installed(job, job["configuration"]))
+                        and kind in {"pmtiles", "zip"}
+                        and zim_jobs.installed(job, job["configuration"])
+                        and (kind != "zip" or installed_overlay(job)))
         rights = bool(record["configuration"].get("license", "").strip())
         ready = enabled and verified and rights
         return dict(result, enabled=enabled, verified=verified, serving=ready, published=ready,
@@ -47,7 +135,7 @@ def published_overlays(records):
         config = record["configuration"]
         role = config.get("map_overlay")
         layer = config.get("map_overlay_layer")
-        if (config.get("format") != "pmtiles" or role not in {"trails", "contours"}
+        if (config.get("format") not in {"pmtiles", "zip"} or role not in {"trails", "contours"}
                 or not isinstance(layer, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,62}", layer)):
             continue
         state = status(record)

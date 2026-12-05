@@ -13,7 +13,7 @@ from . import catalog_store, pdf_source, pdf_transport, storage, storage_setting
 
 from . import structured_source
 
-ARCHIVE_FORMATS = {"zim", "pmtiles"} | structured_source.FORMATS
+ARCHIVE_FORMATS = {"zim", "pmtiles", "zip"} | structured_source.FORMATS
 
 def byte_limit(kind, config=None):
     if kind in structured_source.FORMATS:
@@ -45,11 +45,13 @@ def candidate(config):
         raise ValueError("PMTiles requires expected size and a publisher checksum")
     role = config.get("map_overlay", "")
     layer = config.get("map_overlay_layer", "")
-    if role or layer:
-        if (config["format"] != "pmtiles" or role not in {"trails", "contours"}
+    if role or layer or config.get("map_input_layer"):
+        if (config["format"] not in {"pmtiles", "zip"} or role not in {"trails", "contours"}
                 or not isinstance(layer, str)
                 or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,62}", layer)):
             raise ValueError("Invalid PMTiles overlay configuration")
+        if config["format"] == "zip" and not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,62}", config.get("map_input_layer", "")):
+            raise ValueError("GIS package requires a selected feature class")
     if config["format"] in structured_source.FORMATS:
         structured_source.options(config)
     return url, int(size) if size else None, digest.lower() if digest else None
@@ -179,6 +181,13 @@ def install_stream(source_id, config, stream, *, progress=lambda current, total:
                 if kind == "pmtiles":
                     from . import pmtiles_source
                     pmtiles_source.check_header(target.read(127), count)
+                elif kind == "zip":
+                    from . import map_conversion
+                    map_conversion.verify_gis_zip(target)
+                    from . import pmtiles_source
+                    overlay = pmtiles_source.prepare_overlay(
+                        target.fileno(), source_id, identity, config,
+                        available=available, check_mount=check_mount, stopped=lambda: False)
                 elif kind in structured_source.FORMATS:
                     prepare_structured(target, config, library, source_id, identity,
                                        available=available, check_mount=check_mount)
@@ -207,7 +216,10 @@ def install_stream(source_id, config, stream, *, progress=lambda current, total:
             os.unlink(temp, dir_fd=staging)
             os.fsync(library)
             os.fsync(staging)
-            return {"filename": name, "source_url": url, "bytes": count, "sha256": identity}
+            artifact = {"filename": name, "source_url": url, "bytes": count, "sha256": identity}
+            if kind == "zip":
+                artifact["map_overlay_artifact"] = overlay
+            return artifact
         finally:
             try:
                 os.unlink(temp, dir_fd=staging)
@@ -433,6 +445,12 @@ def _verify_and_promote(fd, staging, library, name, source_id, url, count,
         if kind == "pmtiles":
             from . import pmtiles_source
             pmtiles_source.check_header(target.read(127), count)
+        elif kind == "zip":
+            from . import map_conversion
+            try:
+                map_conversion.verify_gis_zip(target, stopped=stopped)
+            except InterruptedError as exc:
+                raise TransferStopped() from exc
         elif kind in structured_source.FORMATS:
             digest = sha.hexdigest()
             if expected_digest and digest != expected_digest:
@@ -474,6 +492,14 @@ def _verify_and_promote(fd, staging, library, name, source_id, url, count,
             raise ValueError("ZIM SHA-256 differs from expected digest")
     if stopped():
         raise TransferStopped()
+    if kind == "zip":
+        from . import pmtiles_source
+        try:
+            overlay = pmtiles_source.prepare_overlay(
+                fd, source_id, digest, configuration,
+                available=available, check_mount=check_mount, stopped=stopped)
+        except InterruptedError as exc:
+            raise TransferStopped() from exc
     # Stage is durable before we publish its inode.
     os.fsync(fd)
     with promote_lock if promote_lock is not None else nullcontext():
@@ -487,6 +513,8 @@ def _verify_and_promote(fd, staging, library, name, source_id, url, count,
             raise ValueError("Staged ZIM changed during final verification")
         filename = source_id + "." + digest + "." + kind
         artifact = {"filename": filename, "source_url": url, "bytes": count, "sha256": digest}
+        if kind == "zip":
+            artifact["map_overlay_artifact"] = overlay
         promoting(artifact, promotion_identity(pinned))
         os.link(name, filename, src_dir_fd=staging, dst_dir_fd=library, follow_symlinks=False)
         linked = os.stat(filename, dir_fd=library, follow_symlinks=False)

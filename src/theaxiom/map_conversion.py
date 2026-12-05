@@ -16,9 +16,39 @@ import tempfile
 import zipfile
 
 
-def gdal_source(source):
+def verify_gis_zip(stream, *, stopped=lambda: False):
+    """Check ZIP members, CRCs and a bounded expanded size before conversion."""
+    stream.seek(0)
+    total = 0
+    try:
+        with zipfile.ZipFile(stream) as archive:
+            members = archive.infolist()
+            if len(members) > 10000:
+                raise ValueError("GIS archive has too many members")
+            for member in members:
+                name = member.filename
+                if (name.startswith("/") or "\\" in name or ".." in name.split("/")
+                        or member.file_size > 4 * 1024**3):
+                    raise ValueError("Unsafe GIS archive member")
+                total += member.file_size
+                if total > 8 * 1024**3:
+                    raise ValueError("GIS archive expands beyond supported size")
+                with archive.open(member) as entry:
+                    while entry.read(1024 * 1024):
+                        if stopped():
+                            raise InterruptedError("GIS archive verification cancelled")
+            if not any(name.lower().endswith(".shp") or ".gdb/" in name
+                       for name in (member.filename for member in members)):
+                raise ValueError("GIS archive contains no supported feature data")
+    except zipfile.BadZipFile as exc:
+        raise ValueError("GIS archive failed ZIP integrity verification") from exc
+    finally:
+        stream.seek(0)
+
+
+def gdal_source(source, *, force_zip=False):
     """Address a single packaged GIS dataset without extracting archive members."""
-    if source.suffix.lower() != ".zip":
+    if source.suffix.lower() != ".zip" and not force_zip:
         return str(source)
     with zipfile.ZipFile(source) as archive:
         members = archive.namelist()
@@ -54,7 +84,8 @@ def wait_for_conversion(process, *, stopped, check_storage):
 
 
 def build(source, output, *, input_layer, output_layer, provenance,
-          stopped=lambda: False, check_storage=lambda: None):
+          stopped=lambda: False, check_storage=lambda: None,
+          source_is_zip=False, write_manifest=True):
     source, output = Path(source).resolve(), Path(output).resolve()
     if not source.is_file() and not source.is_dir():
         raise ValueError("Input GIS dataset does not exist")
@@ -71,7 +102,7 @@ def build(source, output, *, input_layer, output_layer, provenance,
         log = Path(tmp) / "conversion.log"
         with log.open("w+b") as diagnostics:
             with subprocess.Popen(
-                ["ogr2ogr", "-f", "GeoJSONSeq", "/vsistdout/", gdal_source(source),
+                ["ogr2ogr", "-f", "GeoJSONSeq", "/vsistdout/", gdal_source(source, force_zip=source_is_zip),
                  input_layer, "-t_srs", "EPSG:4326"],
                 stdout=subprocess.PIPE, stderr=diagnostics,
             ) as ogr:
@@ -117,8 +148,9 @@ def build(source, output, *, input_layer, output_layer, provenance,
                     "tile_layer": output_layer, "provenance": provenance,
                     "sha256": digest.hexdigest(), "bytes": archive.stat().st_size}
         os.replace(archive, output)
-        (output.parent / (output.name + ".json")).write_text(
-            json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        if write_manifest:
+            (output.parent / (output.name + ".json")).write_text(
+                json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         return manifest
 
 

@@ -144,7 +144,7 @@ def _release_revision() -> str | None:
     return revision if re.fullmatch(r"[0-9a-f]{40}", revision) else None
 
 
-FORMAT_ADAPTERS = {"zim": "kiwix", "pmtiles": "pmtiles", "pdf": "pdf", "epub": "epub", "json": "structured", "csv": "structured", "kolibri": "kolibri", "catalog": "catalog"}
+FORMAT_ADAPTERS = {"zim": "kiwix", "pmtiles": "pmtiles", "zip": "pmtiles", "pdf": "pdf", "epub": "epub", "json": "structured", "csv": "structured", "kolibri": "kolibri", "catalog": "catalog"}
 
 
 def select_lifecycle(source_id, configuration):
@@ -2400,7 +2400,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                                         language=profile.get("language") or "Unspecified language"))
             mark("zim")
             for record in catalog["sources"]:
-                if record["configuration"].get("format") == "pmtiles" and enabled.get(record["source_id"]):
+                if record["configuration"].get("format") in {"pmtiles", "zip"} and enabled.get(record["source_id"]):
                     state = pmtiles_source.status(record)
                     if state["published"]:
                         profile = record["profile"]
@@ -2540,11 +2540,13 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         try:
             with publication.LOCK, ExitStack() as files:
                 record = next((item for item in SOURCE_CATALOG.get()["sources"]
-                               if item["source_id"] == sid and item["configuration"]["format"] == "pmtiles"), None)
+                               if item["source_id"] == sid and item["configuration"]["format"] in {"pmtiles", "zip"}), None)
                 if not record or not pmtiles_source.status(record)["published"]:
                     raise ValueError("Map not published")
                 job = zim_jobs.status(sid)
-                artifact = zim_jobs.installed(job, job["configuration"])
+                original = zim_jobs.installed(job, job["configuration"])
+                artifact = (pmtiles_source.installed_overlay(job)
+                            if job["configuration"]["format"] == "zip" else original)
                 if not artifact:
                     raise ValueError("Map unavailable")
                 if not archive:
@@ -2586,7 +2588,10 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                     self.end_headers()
                     return
                 parent, mount, _ = files.enter_context(pdf_source._directory("library", format_name="pmtiles"))
-                stream = files.enter_context(zim_jobs.open_installed_archive(parent, mount, job, artifact))
+                stream = files.enter_context(
+                    pdf_source._file(parent, mount, artifact["filename"], artifact["bytes"])
+                    if job["configuration"]["format"] == "zip"
+                    else zim_jobs.open_installed_archive(parent, mount, job, artifact))
                 stream.seek(start)
                 body = stream.read(end - start + 1)
                 if len(body) != end - start + 1:
@@ -3033,7 +3038,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                                 publication_filter=publication_filter, download_filter=download_filter))
             if timings is not None:
                 kind = record["configuration"].get("format")
-                if kind not in {"pdf", "epub", "zim", "pmtiles", "json", "csv", "kolibri"}:
+                if kind not in {"pdf", "epub", "zim", "pmtiles", "zip", "json", "csv", "kolibri"}:
                     kind = "other"
                 key = "source_" + kind
                 timings[key] = timings.get(key, 0) + time.perf_counter() - row_started
@@ -4129,7 +4134,9 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                     enabled = publication.load().get(sid, False)
                     listed = [dict(filename=name, bytes=size) for name, _, size in opened]
                     identities = [zim_jobs.archive_identity(os.fstat(stream.fileno())) for _, stream, _ in opened]
-                    encoded = json.dumps([sid, kind, enabled, listed, identities], sort_keys=True).encode()
+                    derived = (pmtiles_source.installed_overlay(zim_jobs.read(sid))
+                               if kind == "zip" else None)
+                    encoded = json.dumps([sid, kind, enabled, listed, identities, derived], sort_keys=True).encode()
                     token = hashlib.sha256(encoded).hexdigest()
                     if preview:
                         result = dict(files=listed, published=enabled, confirmation=token)
@@ -4147,6 +4154,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                                 removed += 1
                             if kind in zim_source.ARCHIVE_FORMATS | structured_source.FORMATS:
                                 zim_jobs.remove_structured_index_for(zim_jobs.read(sid), directory)
+                                if kind == "zip":
+                                    pmtiles_source.remove_overlay_for(zim_jobs.read(sid))
                                 zim_jobs.forget_deleted_installation(sid)
                             else:
                                 document_replacement.forget(sid)

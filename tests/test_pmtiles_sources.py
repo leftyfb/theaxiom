@@ -1,6 +1,7 @@
 import hashlib
 from io import BytesIO
 import struct
+import zipfile
 
 import pytest
 from theaxiom import admin_api, catalog_store, pmtiles_source, zim_jobs, zim_source
@@ -42,6 +43,31 @@ def test_only_published_overlay_records_are_exposed(monkeypatch):
     assert pmtiles_source.published_overlays(records) == [{
         "id": "a", "role": "trails", "layer": "trails", "title": "Trails",
         "archive": "/api/library/pmtiles/a/map.pmtiles"}]
+
+
+def test_gis_package_prepares_verified_overlay(disk, monkeypatch):
+    from theaxiom import map_conversion
+    with BytesIO() as output:
+        with zipfile.ZipFile(output, "w") as archive:
+            archive.writestr("Shape/Trans_TrailSegment.shp", b"fixture")
+        package = output.getvalue()
+    map_bytes = fixture()
+    def convert(source, target, **options):
+        assert options["source_is_zip"] is True
+        assert options["input_layer"] == "Trans_TrailSegment"
+        from pathlib import Path
+        Path(target).write_bytes(map_bytes)
+        return {"sha256": hashlib.sha256(map_bytes).hexdigest(), "bytes": len(map_bytes)}
+    monkeypatch.setattr(map_conversion, "build", convert)
+    fields = dict(format="zip", source_url="https://example.org/product.zip",
+                  map_overlay="trails", map_overlay_layer="trails",
+                  map_input_layer="Trans_TrailSegment", license="USGS public domain")
+    artifact = zim_source.install_stream("gis-map", fields, BytesIO(package))
+    job = dict(source_id="gis-map", state="completed", active=False, verified=True,
+               configuration=zim_jobs.identity(fields), artifact=artifact)
+    zim_jobs.save(job)
+    assert zim_jobs.installed(job, fields) == artifact
+    assert pmtiles_source.installed_overlay(job)["bytes"] == len(map_bytes)
 
 
 def test_pmtiles_checksum_and_header_integrity(disk):

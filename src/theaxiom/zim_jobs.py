@@ -844,6 +844,10 @@ def delete_verified_candidate(sid, config, digest, *, restore_profile):
             remove_structured_index_for(
                 dict(source_id=sid, configuration=candidate["configuration"], artifact=artifact),
                 directory)
+            if candidate["configuration"]["format"] == "zip":
+                from . import pmtiles_source
+                pmtiles_source.remove_overlay_for(
+                    dict(source_id=sid, configuration=candidate["configuration"], artifact=artifact))
             os.fsync(directory)
         restore_profile(live)
         target.unlink()
@@ -896,6 +900,10 @@ def delete_installed(sid):
             activity_key = source_activity.prepare_delete(directory, [name], sid=sid)
             pdf_source.unlink_managed_file(directory, stream, name)
             remove_structured_index_for(read(sid), directory)
+            job = read(sid)
+            if job["configuration"]["format"] == "zip":
+                from . import pmtiles_source
+                pmtiles_source.remove_overlay_for(job)
             forget_deleted_installation(sid)
             os.fsync(directory)
     source_activity.finish_delete(activity_key)
@@ -1137,6 +1145,8 @@ def identity(config):
         result["publisher_md5"] = publisher_md5
     if config.get("map_overlay"):
         result.update(map_overlay=config["map_overlay"], map_overlay_layer=config["map_overlay_layer"])
+    if config.get("map_input_layer"):
+        result["map_input_layer"] = config["map_input_layer"]
     if config["format"] in zim_source.structured_source.FORMATS:
         result.update({field: config.get(field, "") for field in zim_source.structured_source.CONFIG_FIELDS})
         if config.get("data_range_labels"):
@@ -1209,6 +1219,10 @@ def installed(job, config, *, checked_directory=None):
                 return artifact
         with pdf_source._directory("library", format_name=job["configuration"]["format"]) as (fd, mount, _):
             with open_installed_archive(fd, mount, job, artifact):
+                if job["configuration"]["format"] == "zip":
+                    from . import pmtiles_source
+                    if not pmtiles_source.installed_overlay(job):
+                        return None
                 return artifact
     except (OSError, ValueError, KeyError, TypeError):
         return None
