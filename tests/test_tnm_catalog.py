@@ -49,3 +49,36 @@ def test_admin_product_selection_endpoint(app, monkeypatch):
     selected = request("/api/map-products?role=trails&bbox=-73.5,41.2,-69.9,42.9")
     assert selected["products"][0]["size"] == 140362383
     request("/api/map-products?role=trails&bbox=0,0,-1,1", status=400)
+
+
+@pytest.mark.parametrize("status,tag,state", [
+    (304, "", "up_to_date"),
+    (200, '"old"', "up_to_date"),
+    (200, '"new"', "update_available"),
+    (200, "", "unable_to_determine"),
+])
+def test_regional_archive_representation(status, tag, state):
+    from theaxiom import update_check_store
+    url = product()["downloadURL"]
+    installed = dict(source_url=url, verified=True, etag='"old"')
+    def probe(target, *, if_none_match):
+        assert target == url and if_none_match == '"old"'
+        return dict(source_url=url, reachable=True, status=status, etag=tag,
+                    content_length="140362383", last_modified="Fri, 13 Feb 2026 20:20:07 GMT")
+    result = tnm_catalog.check_archive_representation(installed, probe=probe)
+    assert result["state"] == state
+    if state == "update_available":
+        assert "candidate_sha256" not in result
+        update_check_store._validated("regional-map", "a" * 64, 1800000000, result)
+        fields = admin_api._reviewed_update_fields(result, result["candidate_token"])
+        assert fields["map_etag"] == tag
+        assert fields["sha256"] == ""
+        assert fields["source_url"] == url
+
+
+def test_official_gis_periodic_policy():
+    from theaxiom import update_discovery_config
+    config = dict(format="zip", source_url=product()["downloadURL"], update_policy="automatic")
+    assert update_discovery_config.settings(config)["method"] == "gis"
+    with pytest.raises(ValueError):
+        update_discovery_config.settings(dict(config, source_url="https://example.org/file.zip"))
