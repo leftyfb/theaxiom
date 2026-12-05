@@ -60,13 +60,13 @@ def _validated(source_id: str, installed_sha256: str, checked_at: float, result:
         if not isinstance(value, str) or len(value) > 2048 or any(ord(c) < 32 for c in value):
             raise ValueError("Invalid update-check value")
     if {"candidate_etag", "candidate_token"} & result.keys():
-        if (result["state"] != "representation_changed" or not _digest(result.get("candidate_token"))
+        if (result["state"] not in {"representation_changed", "update_available"} or not _digest(result.get("candidate_token"))
                 or not re.fullmatch(r'"[\x21\x23-\x7e]{1,200}"', result.get("candidate_etag", ""))
                 or not isinstance(result.get("candidate_url"), str) or not result["candidate_url"].startswith("https://")
-                or type(result.get("candidate_bytes")) is not int or not 0 < result["candidate_bytes"] <= 16 * 1024 * 1024):
+                or type(result.get("candidate_bytes")) is not int or not 0 < result["candidate_bytes"] <= (2**40 if result["state"] == "update_available" else 16 * 1024 * 1024)):
             raise ValueError("Invalid reviewed document representation")
     if result["state"] == "update_available":
-        algorithms = {"candidate_sha256": 64, "candidate_sha1": 40, "candidate_md5": 32}
+        algorithms = {"candidate_sha256": 64, "candidate_sha1": 40, "candidate_md5": 32, "candidate_token": 64}
         digests = [(result[key], length) for key, length in algorithms.items() if key in result]
         if (len(digests) != 1 or not isinstance(digests[0][0], str)
                 or not re.fullmatch(r"[a-f0-9]{%d}" % digests[0][1], digests[0][0])):
