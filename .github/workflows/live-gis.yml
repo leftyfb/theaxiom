@@ -1,6 +1,9 @@
 name: Live GIS integration
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/live-gis.yml']
 permissions:
   contents: read
 concurrency:
@@ -44,16 +47,23 @@ jobs:
               if not matches:
                   raise RuntimeError(f"No official {region} {fmt} product found; catalog returned " +
                                      repr([(p["title"], p["format"]) for p in products]))
+              candidates = []
               for product in sorted(matches, key=lambda p: (p["updated"], p["published"]), reverse=True):
+                  if role == "contours" and "1 x 1 degree" not in product["title"].lower():
+                      continue
                   url = product["url"]
                   meta = pdf_transport.probe_document_metadata(url)
                   tag = meta["etag"]
                   size = int(meta["content_length"] or 0)
                   print("Publisher metadata:", product["title"], url, meta, flush=True)
                   if meta["reachable"] and tag and 96 <= size <= 512 * 1024**2:
-                      break
-              else:
+                      candidates.append((size, product, url, tag))
+                      if role == "trails":
+                          break
+              if not candidates:
                   raise RuntimeError("No matching regional product with strong validator and bounded transfer size")
+              size, product, url, tag = min(candidates, key=lambda item: item[0])
+              print("Downloading", role, url, size, flush=True)
               source = work / (role + ".download")
               digest = sha256()
               with pdf_transport.open_pdf(url, format_name="zim", limit=size, total_seconds=600,
