@@ -23,3 +23,16 @@ def test_rejects_unsafe_gis_archive_members(tmp_path):
         stream.writestr("../escape.gdb/a00000001.gdbtable", b"fixture")
     with pytest.raises(ValueError, match="Unsafe"):
         gdal_source(archive)
+
+
+@pytest.mark.parametrize("members,suffix", [
+    (["Release.GDB/a00000001.gdbtable"], "/Release.GDB"),
+    (["Shape/Trans_TrailSegment.shp", "Shape/Trans_RoadSegment.shp"], "/Shape"),
+    (["trails.gpkg"], "/trails.gpkg"),
+])
+def test_extensionless_staged_zip_dataset_path(tmp_path, members, suffix):
+    archive = tmp_path / ".download-fixture"
+    with zipfile.ZipFile(archive, "w") as stream:
+        for member in members:
+            stream.writestr(member, b"fixture")
+    assert gdal_source(archive, force_zip=True) == "/vsizip/{" + str(archive) + "}" + suffix
