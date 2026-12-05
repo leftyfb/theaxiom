@@ -38,3 +38,21 @@ def status(record):
                     ready_for_publication=verified, requires_rights_acknowledgement=verified and not rights)
     except (OSError, ValueError, KeyError, TypeError):
         return dict(result, error="PMTiles publication state unavailable")
+
+
+def published_overlays(records):
+    """List only verified published PMTiles whose catalog declares a vector overlay."""
+    result = []
+    for record in records:
+        config = record["configuration"]
+        role = config.get("map_overlay")
+        layer = config.get("map_overlay_layer")
+        if (config.get("format") != "pmtiles" or role not in {"trails", "contours"}
+                or not isinstance(layer, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,62}", layer)):
+            continue
+        state = status(record)
+        if state["published"]:
+            result.append({"id": record["source_id"], "role": role, "layer": layer,
+                           "title": record["profile"]["title"],
+                           "archive": state["path"] + "/map.pmtiles"})
+    return result

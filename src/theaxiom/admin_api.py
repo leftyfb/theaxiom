@@ -2528,8 +2528,20 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 if not artifact:
                     raise ValueError("Map unavailable")
                 if not archive:
+                    records = SOURCE_CATALOG.get()["sources"]
+                    overlays = pmtiles_source.published_overlays(records)
+                    basemap = record
+                    if record["configuration"].get("map_overlay"):
+                        basemap = next((item for item in records
+                                        if item["configuration"].get("format") == "pmtiles"
+                                        and not item["configuration"].get("map_overlay")
+                                        and pmtiles_source.status(item)["published"]), None)
+                        if basemap is None:
+                            raise ValueError("Basemap unavailable")
                     body = Environment(loader=FileSystemLoader(ADMIN_TEMPLATE_DIR), autoescape=True).get_template(
-                        "map-reader.html.j2").render(record=record, path=self.path + "/map.pmtiles").encode()
+                        "map-reader.html.j2").render(
+                            record=record, path=pmtiles_source.status(basemap)["path"] + "/map.pmtiles",
+                            overlays=overlays, selected_overlay=record["source_id"] if record != basemap else "").encode()
                     self.send_response(200)
                     self.send_header("Content-Type", "text/html; charset=utf-8")
                     self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; frame-ancestors 'none'; base-uri 'none'")

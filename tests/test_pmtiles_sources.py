@@ -22,6 +22,28 @@ def config(data):
                 expected_size_bytes=str(len(data)), publisher_md5=hashlib.md5(data, usedforsecurity=False).hexdigest())
 
 
+def test_overlay_configuration_is_part_of_archive_identity():
+    data = fixture()
+    overlay = dict(config(data), map_overlay="trails", map_overlay_layer="trails")
+    assert zim_jobs.identity(overlay)["map_overlay_layer"] == "trails"
+    with pytest.raises(ValueError, match="overlay"):
+        zim_jobs.identity(dict(overlay, map_overlay_layer="../private"))
+    with pytest.raises(ValueError, match="overlay"):
+        zim_jobs.identity(dict(overlay, format="zim"))
+
+
+def test_only_published_overlay_records_are_exposed(monkeypatch):
+    records = [dict(source_id="a", configuration={"format": "pmtiles", "map_overlay": "trails",
+                                                   "map_overlay_layer": "trails"}, profile={"title": "Trails"}),
+               dict(source_id="b", configuration={"format": "pmtiles", "map_overlay": "contours",
+                                                   "map_overlay_layer": "contours"}, profile={"title": "Contours"})]
+    monkeypatch.setattr(pmtiles_source, "status", lambda record: {
+        "published": record["source_id"] == "a", "path": "/api/library/pmtiles/" + record["source_id"]})
+    assert pmtiles_source.published_overlays(records) == [{
+        "id": "a", "role": "trails", "layer": "trails", "title": "Trails",
+        "archive": "/api/library/pmtiles/a/map.pmtiles"}]
+
+
 def test_pmtiles_checksum_and_header_integrity(disk):
     data = fixture()
     pmtiles_source.check_header(data[:127], len(data))

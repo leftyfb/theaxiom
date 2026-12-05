@@ -54,6 +54,14 @@ def main():
         zim_jobs.save(dict(source_id=sid, state="completed", active=False, verified=True,
                            configuration=zim_jobs.identity(config), artifact=artifact))
         publication.save(sid, True)
+        overlay_config = dict(config, title="Fixture contours", map_overlay="contours",
+                              map_overlay_layer="earth")
+        catalog.mutate("add", "reader-contours", overlay_config, catalog.get()["revision"])
+        overlay_artifact = zim_source.install_stream("reader-contours", overlay_config, BytesIO(data))
+        zim_jobs.save(dict(source_id="reader-contours", state="completed", active=False,
+                           verified=True, configuration=zim_jobs.identity(overlay_config),
+                           artifact=overlay_artifact))
+        publication.save("reader-contours", True)
         server = admin_api.ThreadingHTTPServer(("127.0.0.1", 0), admin_api.AdminAPIHandler)
         server.acquisition_monitor = SimpleNamespace(snapshot=lambda: {"stale": False, "acquisitions": []})
         host, port = server.server_address
@@ -86,6 +94,9 @@ def main():
                         try:
                             expect(page.locator("#map")).to_have_attribute("data-ready", "true", timeout=25000)
                             expect(page.locator("#map-error")).to_be_hidden()
+                            expect(page.get_by_role("button", name="Fixture contours")).to_have_attribute("aria-pressed", "false")
+                            page.get_by_role("button", name="Fixture contours").click()
+                            expect(page.get_by_role("button", name="Fixture contours")).to_have_attribute("aria-pressed", "true")
                             expect(page.locator("canvas.maplibregl-canvas")).to_be_visible()
                             trails = page.get_by_role("button", name="Trails", exact=True)
                             expect(trails).to_be_enabled()

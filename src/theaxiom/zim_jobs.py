@@ -1135,6 +1135,8 @@ def identity(config):
         result["publisher_sha1"] = publisher_sha1
     if publisher_md5 := zim_source.publisher_md5(config):
         result["publisher_md5"] = publisher_md5
+    if config.get("map_overlay"):
+        result.update(map_overlay=config["map_overlay"], map_overlay_layer=config["map_overlay_layer"])
     if config["format"] in zim_source.structured_source.FORMATS:
         result.update({field: config.get(field, "") for field in zim_source.structured_source.CONFIG_FIELDS})
         if config.get("data_range_labels"):

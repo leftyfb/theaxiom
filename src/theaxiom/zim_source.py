@@ -43,6 +43,13 @@ def candidate(config):
     md5 = publisher_md5(config)
     if config["format"] == "pmtiles" and (not size or not (md5 or digest)):
         raise ValueError("PMTiles requires expected size and a publisher checksum")
+    role = config.get("map_overlay", "")
+    layer = config.get("map_overlay_layer", "")
+    if role or layer:
+        if (config["format"] != "pmtiles" or role not in {"trails", "contours"}
+                or not isinstance(layer, str)
+                or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,62}", layer)):
+            raise ValueError("Invalid PMTiles overlay configuration")
     if config["format"] in structured_source.FORMATS:
         structured_source.options(config)
     return url, int(size) if size else None, digest.lower() if digest else None

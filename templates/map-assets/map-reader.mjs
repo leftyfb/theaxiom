@@ -45,6 +45,17 @@ try {
     // Insert the trail overlay below the original labels where possible.
     const firstLabel = style.layers.findIndex(layer => layer.type === 'symbol');
     style.layers.splice(firstLabel < 0 ? style.layers.length : firstLabel, 0, ...trailStyleLayers());
+    const overlays = JSON.parse(element.dataset.overlays || '[]');
+    for (const overlay of overlays) {
+        const archive = new URL(overlay.archive, window.location.origin).href;
+        style.sources['overlay-' + overlay.id] = {type: 'vector', url: 'pmtiles://' + archive,
+            attribution: overlay.title};
+        const id = 'overlay-' + overlay.id + '-line';
+        style.layers.push({id, type: 'line', source: 'overlay-' + overlay.id,
+            'source-layer': overlay.layer, layout: {visibility: overlay.id === element.dataset.selectedOverlay ? 'visible' : 'none'},
+            paint: {'line-color': overlay.role === 'contours' ? '#98683d' : '#ab3050',
+                'line-width': overlay.role === 'contours' ? 1 : 2}});
+    }
     const map = new maplibregl.Map({container: element, style, center: [header.centerLon, header.centerLat], zoom: header.centerZoom, maxZoom: 20, attributionControl: true});
     map.addControl(new maplibregl.NavigationControl(), 'top-right');
     map.addControl(new maplibregl.ScaleControl());
@@ -61,6 +72,19 @@ try {
     }
     map.on('error', fail);
     map.once('load', () => {
+        const controls = document.getElementById('map-overlay-controls');
+        for (const overlay of overlays) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = overlay.title;
+            button.setAttribute('aria-pressed', String(overlay.id === element.dataset.selectedOverlay));
+            button.addEventListener('click', () => {
+                const enabled = button.getAttribute('aria-pressed') !== 'true';
+                map.setLayoutProperty('overlay-' + overlay.id + '-line', 'visibility', enabled ? 'visible' : 'none');
+                button.setAttribute('aria-pressed', String(enabled));
+            });
+            controls.append(button);
+        }
         toggle.disabled = false;
         toggle.addEventListener('click', () => {
             const enabled = toggle.getAttribute('aria-pressed') !== 'true';
