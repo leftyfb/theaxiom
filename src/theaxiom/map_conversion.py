@@ -117,7 +117,7 @@ def build(source, output, *, input_layer, output_layer, provenance,
                 try:
                     with subprocess.Popen(
                         ["tippecanoe", "-o", str(mbtiles), "-l", output_layer,
-                         "-zg", "-q", "-"], stdin=ogr.stdout, stderr=diagnostics,
+                         "-zg", "-q"], stdin=ogr.stdout, stderr=diagnostics,
                     ) as tiles:
                         ogr.stdout.close()
                         try:
