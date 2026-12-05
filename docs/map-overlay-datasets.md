@@ -32,9 +32,25 @@ PYTHONPATH=src python3 scripts/build_map_overlay.py extracted.gdb trails.pmtiles
 The input feature class varies with the product. Inspect `ogrinfo` output
 before conversion. The script never downloads a product, adds a basemap or
 publishes an archive. The converter currently uses automatic zoom selection and
-`--drop-densest-as-needed`; inspect output geometry and feature coverage before
-use for navigation. Named trails and trailheads require separate verified
+fails if the tile limit is exceeded; inspect output geometry and feature coverage
+before use for navigation. Never silently drop trail or contour features.
+Named trails and trailheads require separate verified
 feature class mapping and an offline search index. The current PMTiles reader
 expects Protomaps v4 basemap schema; an overlay cannot simply replace its map
 URL. A separately authenticated, publication-gated overlay route and style
 layers must be added before exposing converted archives to readers.
+
+## Required recurring acquisition path
+
+The converter is an internal preparation stage, not a one-time operator task.
+For each selected regional product, periodic and manual update discovery must
+compare the official product identity and timestamp. On selection, the existing
+candidate job must download and checksum the original archive, convert the
+selected feature classes automatically, validate the resulting PMTiles and
+record both original and converted hashes with product provenance. Only then
+may the new overlay be marked ready for explicit publication. Conversion
+failure or cancellation must retain the current published overlay and rollback
+version. Each region must have its own selection, version and deletion state;
+the library view should combine published regions without duplicating the OSM
+basemap. Until that workflow exists, do not advertise a supported source or
+deploy a manual-import workaround as an update solution.

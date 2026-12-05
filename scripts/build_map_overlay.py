@@ -34,7 +34,7 @@ def build(source, output, *, input_layer, output_layer, provenance):
                                stdout=subprocess.PIPE)
         try:
             tiles = subprocess.run(["tippecanoe", "-o", str(mbtiles), "-l", output_layer,
-                                    "-zg", "--drop-densest-as-needed", "-"],
+                                    "-zg", "-"],
                                    stdin=ogr.stdout, check=False, capture_output=True)
         finally:
             ogr.stdout.close()
