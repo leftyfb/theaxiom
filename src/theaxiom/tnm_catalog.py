@@ -5,6 +5,8 @@ responsible for transfer, checksum verification and publication.
 """
 import json
 import re
+import time
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
@@ -77,13 +79,22 @@ def list_products(role, bbox, *, limit=MAX_PRODUCTS, fetch=None):
 
 def _fetch(url):
     request = Request(url, headers={"Accept": "application/json", "User-Agent": "TheAxiom/1 map product discovery"})
-    with urlopen(request, timeout=20) as response:
-        if response.geturl().split("?", 1)[0] != ENDPOINT:
-            raise ValueError("USGS product endpoint redirected")
-        body = response.read(MAX_RESPONSE + 1)
-        if len(body) > MAX_RESPONSE:
-            raise ValueError("USGS product response is too large")
-        return json.loads(body)
+    for attempt in range(3):
+        try:
+            with urlopen(request, timeout=20) as response:
+                if response.geturl().split("?", 1)[0] != ENDPOINT:
+                    raise ValueError("USGS product endpoint redirected")
+                body = response.read(MAX_RESPONSE + 1)
+                if len(body) > MAX_RESPONSE:
+                    raise ValueError("USGS product response is too large")
+                return json.loads(body)
+        except HTTPError as exc:
+            if exc.code not in {429, 500, 502, 503, 504} or attempt == 2:
+                raise
+        except (URLError, TimeoutError):
+            if attempt == 2:
+                raise
+        time.sleep(2 ** attempt)
 
 
 def official_archive_url(url):
