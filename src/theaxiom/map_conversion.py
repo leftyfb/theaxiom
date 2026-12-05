@@ -54,23 +54,26 @@ def gdal_source(source, *, force_zip=False):
         members = archive.namelist()
     if any(name.startswith("/") or "\\" in name or ".." in name.split("/") for name in members):
         raise ValueError("Unsafe GIS archive member path")
-    geodatabases = {name.split(".gdb/", 1)[0] + ".gdb" for name in members if ".gdb/" in name}
+    # GDAL requires braces for ZIP archives without a .zip filename, such as
+    # the acquisition job's extensionless staging inode.
+    prefix = "/vsizip/" + ("{" + str(source) + "}" if force_zip else str(source))
+    geodatabases = {name[:name.lower().index(".gdb/") + 4] for name in members if ".gdb/" in name.lower()}
     if len(geodatabases) == 1:
-        return "/vsizip/" + str(source) + "/" + geodatabases.pop()
+        return prefix + "/" + geodatabases.pop()
     if geodatabases:
         raise ValueError("Select a ZIP containing one geodatabase")
     shapefiles = [name for name in members if name.lower().endswith(".shp")]
     if len(shapefiles) == 1:
-        return "/vsizip/" + str(source) + "/" + shapefiles[0]
+        return prefix + "/" + shapefiles[0]
     if shapefiles:
         parents = {str(Path(name).parent) for name in shapefiles}
         if len(parents) == 1:
             parent = parents.pop()
-            return "/vsizip/" + str(source) + ("/" + parent if parent != "." else "")
+            return prefix + ("/" + parent if parent != "." else "")
         raise ValueError("Select a ZIP with shapefiles in one directory")
     geopackages = [name for name in members if name.lower().endswith(".gpkg")]
     if len(geopackages) == 1:
-        return "/vsizip/" + str(source) + "/" + geopackages[0]
+        return prefix + "/" + geopackages[0]
     if geopackages:
         raise ValueError("Select a ZIP containing one GeoPackage")
     raise ValueError("ZIP does not contain a geodatabase or shapefile")
