@@ -108,9 +108,37 @@ def build(source, output, *, input_layer, output_layer, provenance,
         mbtiles = Path(tmp) / "overlay.mbtiles"
         archive = Path(tmp) / "overlay.pmtiles"
         log = Path(tmp) / "conversion.log"
+        dataset = gdal_source(source, force_zip=source_is_zip)
+        # FileGDB uses random access across compressed ZIP members; repeated
+        # decompression is prohibitively slow for dense contour datasets.
+        # Materialize only the validated geodatabase members in job scratch.
+        if dataset.startswith("/vsizip/") and dataset.lower().endswith(".gdb"):
+            # Resolve the archive member independently of the VSI path syntax.
+            with zipfile.ZipFile(source) as packed:
+                names = packed.namelist()
+                roots = {name[:name.lower().index(".gdb/") + 4]
+                         for name in names if ".gdb/" in name.lower()}
+                root = roots.pop()
+                extracted = Path(tmp) / "dataset.gdb"
+                extracted.mkdir()
+                for member in packed.infolist():
+                    if not member.filename.startswith(root + "/") or member.is_dir():
+                        continue
+                    relative = Path(member.filename[len(root) + 1:])
+                    if relative.is_absolute() or ".." in relative.parts or "\\" in str(relative):
+                        raise ValueError("Unsafe GIS archive member path")
+                    target = extracted / relative
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    with packed.open(member) as stream, target.open("xb") as out:
+                        while chunk := stream.read(1024 * 1024):
+                            if stopped():
+                                raise InterruptedError("Map overlay conversion cancelled")
+                            check_storage()
+                            out.write(chunk)
+                dataset = str(extracted)
         with log.open("w+b") as diagnostics:
             with subprocess.Popen(
-                ["ogr2ogr", "-f", "GeoJSONSeq", "/vsistdout/", gdal_source(source, force_zip=source_is_zip),
+                ["ogr2ogr", "-f", "GeoJSONSeq", "/vsistdout/", dataset,
                  input_layer, "-t_srs", "EPSG:4326"],
                 stdout=subprocess.PIPE, stderr=diagnostics,
             ) as ogr:
