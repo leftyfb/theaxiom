@@ -55,6 +55,9 @@ def test_gis_package_prepares_verified_overlay(disk, monkeypatch):
     def convert(source, target, **options):
         assert options["source_is_zip"] is True
         assert options["input_layer"] == "Trans_TrailSegment"
+        assert options["provenance"] == (
+            "https://example.org/product.zip (SHA-256: " + hashlib.sha256(package).hexdigest() + ")"
+        )
         from pathlib import Path
         Path(target).write_bytes(map_bytes)
         return {"sha256": hashlib.sha256(map_bytes).hexdigest(), "bytes": len(map_bytes)}
