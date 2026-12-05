@@ -163,17 +163,25 @@ def test_catalog_status_reuses_manifest_and_checks_next_snapshot(disk, tmp_path,
     monkeypatch.setattr(publication, "reader_names", names)
     render = Mock(wraps=zim_catalog.render_xml)
     monkeypatch.setattr(zim_catalog, "render_xml", render)
+    installed = Mock(wraps=zim_jobs.installed)
+    jobs = Mock(wraps=zim_jobs.status)
+    monkeypatch.setattr(zim_jobs, "installed", installed)
+    monkeypatch.setattr(zim_jobs, "status", jobs)
 
     read_status = zim_catalog.status_for_catalog(records)
     assert all(item["published"] for item in map(read_status, records))
-    render.assert_called_once_with(records)
+    assert render.call_count == 1
     names.assert_called_once_with(zim_catalog.GENERIC_READER)
+    assert installed.call_count == jobs.call_count == len(records)
+    installed.reset_mock()
+    jobs.reset_mock()
 
     names.reset_mock()
     names.return_value = None
     render.reset_mock()
     assert all(not item["published"] for item in map(zim_catalog.status_for_catalog(records), records))
     names.assert_called_once_with(zim_catalog.GENERIC_READER)
+    assert installed.call_count == jobs.call_count == len(records)
 
     ack.unlink()
     monkeypatch.setattr(zim_catalog, "activation_failure", (manifest, "Reader reload failed"))
@@ -182,7 +190,7 @@ def test_catalog_status_reuses_manifest_and_checks_next_snapshot(disk, tmp_path,
     states = list(map(read_status, records))
     assert all(not item["published"] for item in states)
     assert all(item["publication_reason"] == "Reader reload failed" for item in states)
-    render.assert_called_once_with(records)
+    assert render.call_count == 1
 
 
 def test_reader_content_auth_requires_specific_published_book(disk):

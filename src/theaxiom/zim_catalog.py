@@ -36,7 +36,15 @@ def archive_uuid(stream):
     return str(uuid.UUID(bytes=header[8:24]))
 
 
-def verified_books(records, enabled=None):
+def _installed_snapshot(sid):
+    """Return the serving job and its checked artifact, not replacement intent."""
+    job = zim_jobs.status(sid)
+    if not job or job.get("verified") is not True or job.get("active") is not False:
+        return None, None
+    return job, zim_jobs.installed(job, job["configuration"])
+
+
+def verified_books(records, enabled=None, *, installed_snapshot=None):
     """Return vetted Kiwix entries without touching installed content or its modes.
 
     The caller supplies catalog records rather than candidate strings. Never
@@ -57,13 +65,7 @@ def verified_books(records, enabled=None):
             for record in candidates:
                 sid = record["source_id"]
                 config = record["configuration"]
-                job = zim_jobs.status(sid)
-                if not job or job.get("verified") is not True or job.get("active") is not False:
-                    continue
-                # Catalog URL edits are replacement intent, not a serving
-                # switch. Keep the last verified installed book in the reader
-                # until an explicit activation changes the serving job.
-                artifact = zim_jobs.installed(job, job["configuration"])
+                job, artifact = (installed_snapshot or _installed_snapshot)(sid)
                 if not artifact:
                     continue
                 digest = artifact["sha256"]
@@ -90,10 +92,10 @@ def verified_books(records, enabled=None):
     return sorted(result, key=lambda book: book["id"])
 
 
-def render_xml(records, enabled=None):
+def render_xml(records, enabled=None, *, installed_snapshot=None):
     """Generate deterministic XML with standard escaping and no arbitrary paths."""
     root = ET.Element("library", {"version": "20110515"})
-    for book in verified_books(records, enabled):
+    for book in verified_books(records, enabled, installed_snapshot=installed_snapshot):
         ET.SubElement(root, "book", book)
     return ET.tostring(root, encoding="utf-8", xml_declaration=True) + b"\n"
 
@@ -274,8 +276,12 @@ activation_failure = None
 def status_for_catalog(records):
     """Build a status reader whose manifest snapshot lives for one catalog pass."""
     @cache
+    def installed_snapshot(sid):
+        return _installed_snapshot(sid)
+
+    @cache
     def expected_manifest():
-        return render_xml(records)
+        return render_xml(records, installed_snapshot=installed_snapshot)
 
     @cache
     def manifest_matches():
@@ -286,10 +292,12 @@ def status_for_catalog(records):
         return publication.reader_names(GENERIC_READER)
 
     return lambda record: status(record, records, manifest_matches=manifest_matches,
-                                 expected_manifest=expected_manifest, reader_names=reader_names)
+                                 expected_manifest=expected_manifest, reader_names=reader_names,
+                                 installed_snapshot=installed_snapshot)
 
 
-def status(record, records, *, manifest_matches=None, expected_manifest=None, reader_names=None):
+def status(record, records, *, manifest_matches=None, expected_manifest=None, reader_names=None,
+           installed_snapshot=None):
     """User-visible publication state for a generic, acquired ZIM."""
     sid = record["source_id"]
     path = "/read/zim/" + sid
@@ -301,12 +309,7 @@ def status(record, records, *, manifest_matches=None, expected_manifest=None, re
         if config.get("format") != "zim":
             return result
         enabled = publication.load().get(sid, False)
-        job = zim_jobs.status(sid)
-        # The serving record remains authoritative while the catalog URL is
-        # edited to prepare a replacement. Do not report the still-installed
-        # published archive as missing until activation changes that record.
-        artifact = (zim_jobs.installed(job, job["configuration"]) if job and
-                    job.get("verified") is True and job.get("active") is False else None)
+        _, artifact = (installed_snapshot or _installed_snapshot)(sid)
         verified = artifact is not None
         rights = bool(config.get("license", "").strip())
         # Distinguish missing prerequisites from a reader that has not yet
