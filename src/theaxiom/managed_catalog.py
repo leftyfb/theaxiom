@@ -1,4 +1,5 @@
 """Shared administrative interface for registered multi-item catalog adapters."""
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import logging
@@ -466,7 +467,7 @@ def source_status(provider):
     return result
 
 
-def public_entries(parent):
+def public_entries(parent, *, homepage=False):
     provider = provider_for(parent["configuration"])
     if not provider:
         return []
@@ -497,13 +498,22 @@ def public_entries(parent):
         verified = []
         try:
             with pdf_source._directory("library", format_name=kind) as (directory, mount, _):
-                for entry in entries:
+                def check(entry):
                     artifact = entry["artifact"]
                     try:
                         with pdf_source._file(directory, mount, artifact["filename"], artifact["bytes"]):
-                            verified.append(entry)
+                            return entry
                     except (OSError, ValueError):
-                        continue
+                        return None
+
+                # The homepage holds publication.LOCK throughout this pass.
+                # Overlap independent metadata reads without relaxing checks
+                # or increasing parallelism on the direct reader path.
+                if homepage and len(entries) > 1:
+                    with ThreadPoolExecutor(max_workers=4) as workers:
+                        verified.extend(entry for entry in workers.map(check, entries) if entry is not None)
+                else:
+                    verified.extend(entry for entry in map(check, entries) if entry is not None)
                 # Revalidate the named directory after the pass. Do not return
                 # entries from an unmounted or replaced directory.
                 with pdf_source._directory("library", format_name=kind) as (current, current_mount, _):
@@ -609,9 +619,9 @@ ROUTE_PREFIX = "/api/library/catalog/"
 ROUTE = re.compile(ROUTE_PREFIX + r"([a-z0-9-]{1,63})$")
 
 
-def safe_entries(parent):
+def safe_entries(parent, *, homepage=False):
     try:
-        return public_entries(parent)
+        return public_entries(parent, homepage=homepage)
     except (OSError, ValueError):
         return []
 
