@@ -85,6 +85,29 @@ def main():
                             expect(page.locator("#map")).to_have_attribute("data-ready", "true", timeout=25000)
                             expect(page.locator("#map-error")).to_be_hidden()
                             expect(page.locator("canvas.maplibregl-canvas")).to_be_visible()
+                            trails = page.get_by_role("button", name="Trails", exact=True)
+                            expect(trails).to_be_enabled()
+                            expect(trails).to_have_attribute("aria-pressed", "false")
+                            expect(page.locator("#map-trail-legend")).to_be_hidden()
+                            trails.click()
+                            expect(trails).to_have_attribute("aria-pressed", "true")
+                            expect(page.locator("#map-trail-legend")).to_be_visible()
+                            # The same locally served module is cached; inspect the
+                            # overlay contract without exposing the map instance.
+                            layers = page.evaluate("""async () => {
+                                const reader = await import('/api/map-assets/map-reader.mjs');
+                                return reader.trailStyleLayers();
+                            }""")
+                            assert [layer["id"] for layer in layers] == [
+                                "axiom-paths", "axiom-cycleways", "axiom-path-names"]
+                            assert all(layer["source"] == "protomaps" and
+                                       layer["source-layer"] == "roads" and
+                                       layer["layout"]["visibility"] == "none" for layer in layers)
+                            assert "track" in layers[0]["filter"][2][2][1]
+                            assert layers[1]["filter"][2][-1] == "cycleway"
+                            trails.click()
+                            expect(trails).to_have_attribute("aria-pressed", "false")
+                            expect(page.locator("#map-trail-legend")).to_be_hidden()
                             page.get_by_role("button", name="Zoom in").click()
                             expect(page.get_by_role("link", name="Back to library")).to_be_visible()
                             assert not external, external
