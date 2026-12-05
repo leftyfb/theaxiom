@@ -463,10 +463,13 @@ def verified_document_batch(artifacts, *, format_name, verify):
                     return None
 
             # Overlap independent reads and hashing on the configured mount.
-            # PDFs stream in bounded chunks, so allow four independent reads.
+            # PDFs stream in bounded chunks, so allow six independent reads.
             # EPUB inspection loads entire documents; keep its two-worker cap.
+            # Start larger PDFs first to reduce the serial tail of the batch.
             # The checked directory stays open until all workers finish.
-            worker_limit = 4 if format_name == "pdf" else 2
+            worker_limit = 6 if format_name == "pdf" else 2
+            if format_name == "pdf":
+                artifacts = sorted(artifacts, key=lambda artifact: artifact["bytes"], reverse=True)
             if len(artifacts) == 1:
                 verified.update(name for name in map(check, artifacts) if name is not None)
             else:
