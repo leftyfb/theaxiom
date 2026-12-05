@@ -23,6 +23,12 @@ download sizes for one product each. They exclude conversion workspace,
 additional contour tiles, the resulting PMTiles, and replacement/rollback
 editions. The product URLs and release dates must be rechecked before an
 acquisition because the staged filenames can stay the same across releases.
+The Massachusetts Shapefile product reports 122,211,533 bytes through TNM
+Access, while its official object returned 116,760,048 bytes and an HTTP ETag
+when checked on 2026-12-05. Treat the API size as an estimate and compare the
+actual transfer with the object's response metadata. A missing publisher
+checksum still requires a measured local SHA-256 and stable ETag/length on
+the downloaded bytes before conversion.
 
 ## Conversion checkpoint
 
@@ -33,8 +39,8 @@ envelope, and writes a SHA-256 manifest containing the input, output layer and
 provenance. Example, after verifying the downloaded input independently:
 
 ```sh
-PYTHONPATH=src python3 scripts/build_map_overlay.py extracted.gdb trails.pmtiles \
-  --input-layer TRAIL --output-layer trails \
+PYTHONPATH=src python3 scripts/build_map_overlay.py TRAN_Massachusetts_State_Shape.zip trails.pmtiles \
+  --input-layer Trans_TrailSegment --output-layer trails \
   --provenance 'USGS TNM product URL and release timestamp'
 ```
 
@@ -45,9 +51,18 @@ fails if the tile limit is exceeded; inspect output geometry and feature coverag
 before use for navigation. Never silently drop trail or contour features.
 Named trails and trailheads require separate verified
 feature class mapping and an offline search index. The current PMTiles reader
-expects Protomaps v4 basemap schema; an overlay cannot simply replace its map
-URL. A separately authenticated, publication-gated overlay route and style
-layers must be added before exposing converted archives to readers.
+uses a Protomaps v4 basemap and accepts separate publication-gated PMTiles
+overlays with declared vector layer names. Product archives still need
+automatic conversion before those overlays can be published.
+
+The checked Massachusetts Transportation Shapefile ZIP contains the
+`Trans_TrailSegment` feature class under `Shape/`, with fields including
+`name`, `maplabel`, `nationaltr`, `routetype`, `trailtype`, `trailsurfa`,
+`seasonopen`, and source dates. The checked Boston E contour FileGDB ZIP
+contains `Elev_Contour`, with `contourelevation`, `contourunits`, and
+`contourinterval`. The Transportation extract did not contain a trailhead
+point layer. Trailheads need a separately verified source rather than inferred
+endpoints labeled as official trailheads.
 
 ## Required recurring acquisition path
 

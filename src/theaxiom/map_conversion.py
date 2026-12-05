@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""Convert one operator-selected GIS layer into a portable PMTiles overlay.
+
+Requires GDAL ogr2ogr, tippecanoe and pmtiles CLI on the conversion host.
+The resulting archive can be checked and distributed independently of a basemap.
+This tool does not publish content or bypass Axiom's archive verification.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import zipfile
+
+
+def gdal_source(source):
+    """Address a single packaged GIS dataset without extracting archive members."""
+    if source.suffix.lower() != ".zip":
+        return str(source)
+    with zipfile.ZipFile(source) as archive:
+        members = archive.namelist()
+    if any(name.startswith("/") or "\\" in name or ".." in name.split("/") for name in members):
+        raise ValueError("Unsafe GIS archive member path")
+    geodatabases = {name.split(".gdb/", 1)[0] + ".gdb" for name in members if ".gdb/" in name}
+    if len(geodatabases) == 1:
+        return "/vsizip/" + str(source) + "/" + geodatabases.pop()
+    if geodatabases:
+        raise ValueError("Select a ZIP containing one geodatabase")
+    shapefiles = [name for name in members if name.lower().endswith(".shp")]
+    if len(shapefiles) == 1:
+        return "/vsizip/" + str(source) + "/" + shapefiles[0]
+    if shapefiles:
+        parents = {str(Path(name).parent) for name in shapefiles}
+        if len(parents) == 1:
+            parent = parents.pop()
+            return "/vsizip/" + str(source) + ("/" + parent if parent != "." else "")
+        raise ValueError("Select a ZIP with shapefiles in one directory")
+    raise ValueError("ZIP does not contain a geodatabase or shapefile")
+
+
+def wait_for_conversion(process, *, stopped, check_storage):
+    """Poll the worker so the acquisition job can stop it or enforce its reserve."""
+    while True:
+        if stopped():
+            raise InterruptedError("Map overlay conversion cancelled")
+        check_storage()
+        try:
+            return process.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            continue
+
+
+def build(source, output, *, input_layer, output_layer, provenance,
+          stopped=lambda: False, check_storage=lambda: None):
+    source, output = Path(source).resolve(), Path(output).resolve()
+    if not source.is_file() and not source.is_dir():
+        raise ValueError("Input GIS dataset does not exist")
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,62}", output_layer):
+        raise ValueError("Invalid vector tile layer name")
+    if not input_layer or len(input_layer) > 128 or not provenance:
+        raise ValueError("Input layer and provenance are required")
+    if output.exists():
+        raise FileExistsError(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="map-overlay-", dir=output.parent) as tmp:
+        mbtiles = Path(tmp) / "overlay.mbtiles"
+        archive = Path(tmp) / "overlay.pmtiles"
+        log = Path(tmp) / "conversion.log"
+        with log.open("w+b") as diagnostics:
+            with subprocess.Popen(
+                ["ogr2ogr", "-f", "GeoJSONSeq", "/vsistdout/", gdal_source(source),
+                 input_layer, "-t_srs", "EPSG:4326"],
+                stdout=subprocess.PIPE, stderr=diagnostics,
+            ) as ogr:
+                try:
+                    with subprocess.Popen(
+                        ["tippecanoe", "-o", str(mbtiles), "-l", output_layer,
+                         "-zg", "-q", "-"], stdin=ogr.stdout, stderr=diagnostics,
+                    ) as tiles:
+                        ogr.stdout.close()
+                        try:
+                            result = wait_for_conversion(tiles, stopped=stopped,
+                                                         check_storage=check_storage)
+                        finally:
+                            if tiles.poll() is None:
+                                tiles.kill()
+                    if result or wait_for_conversion(ogr, stopped=stopped,
+                                                      check_storage=check_storage):
+                        diagnostics.seek(max(0, log.stat().st_size - 2000))
+                        raise RuntimeError("GIS conversion failed: " +
+                                           diagnostics.read().decode(errors="replace"))
+                finally:
+                    if ogr.poll() is None:
+                        ogr.kill()
+            with subprocess.Popen(["pmtiles", "convert", str(mbtiles), str(archive)],
+                                  stdout=diagnostics, stderr=diagnostics) as converter:
+                try:
+                    if wait_for_conversion(converter, stopped=stopped, check_storage=check_storage):
+                        diagnostics.seek(max(0, log.stat().st_size - 2000))
+                        raise RuntimeError("PMTiles conversion failed: " +
+                                           diagnostics.read().decode(errors="replace"))
+                finally:
+                    if converter.poll() is None:
+                        converter.kill()
+        with archive.open("rb") as stream:
+            from theaxiom.pmtiles_source import check_header
+            check_header(stream.read(127), archive.stat().st_size)
+            digest = hashlib.sha256()
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                if stopped():
+                    raise InterruptedError("Map overlay verification cancelled")
+                digest.update(chunk)
+        manifest = {"source": str(source), "input_layer": input_layer,
+                    "tile_layer": output_layer, "provenance": provenance,
+                    "sha256": digest.hexdigest(), "bytes": archive.stat().st_size}
+        os.replace(archive, output)
+        (output.parent / (output.name + ".json")).write_text(
+            json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        return manifest
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", help="Local GIS file or geodatabase directory")
+    parser.add_argument("output", help="New PMTiles path")
+    parser.add_argument("--input-layer", required=True)
+    parser.add_argument("--output-layer", required=True)
+    parser.add_argument("--provenance", required=True, help="Publisher URL and release date")
+    args = parser.parse_args()
+    print(json.dumps(build(args.source, args.output, input_layer=args.input_layer,
+                           output_layer=args.output_layer, provenance=args.provenance), indent=2))
+
+
+if __name__ == "__main__":
+    main()
