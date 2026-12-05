@@ -1194,11 +1194,17 @@ def open_installed_archive(directory, mount, job, artifact):
         yield stream
 
 
-def installed(job, config):
+def installed(job, config, *, checked_directory=None):
     if not matches(job, config) or job["state"] != "completed":
         return None
     try:
         artifact = job["artifact"]
+        if checked_directory is not None:
+            if job["configuration"]["format"] != "zim":
+                return None
+            fd, mount = checked_directory
+            with open_installed_archive(fd, mount, job, artifact):
+                return artifact
         with pdf_source._directory("library", format_name=job["configuration"]["format"]) as (fd, mount, _):
             with open_installed_archive(fd, mount, job, artifact):
                 return artifact

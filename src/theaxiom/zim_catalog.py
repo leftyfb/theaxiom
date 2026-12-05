@@ -36,12 +36,39 @@ def archive_uuid(stream):
     return str(uuid.UUID(bytes=header[8:24]))
 
 
-def _installed_snapshot(sid):
+def _installed_snapshot(sid, *, checked_directory=None):
     """Return the serving job and its checked artifact, not replacement intent."""
     job = zim_jobs.status(sid)
     if not job or job.get("verified") is not True or job.get("active") is not False:
         return None, None
-    return job, zim_jobs.installed(job, job["configuration"])
+    if checked_directory is None:
+        return job, zim_jobs.installed(job, job["configuration"])
+    return job, zim_jobs.installed(job, job["configuration"], checked_directory=checked_directory)
+
+
+def _batch_installed(records, enabled):
+    """Check public ZIMs against one pinned directory; never cache across requests."""
+    candidates = [record["source_id"] for record in records
+                  if record["configuration"].get("format") == "zim"
+                  and enabled.get(record["source_id"], False)]
+    if not candidates:
+        return {}
+    try:
+        with pdf_source._directory("library", format_name="zim") as (directory, mount, _):
+            snapshots = {}
+            for sid in candidates:
+                try:
+                    snapshots[sid] = _installed_snapshot(sid, checked_directory=(directory, mount))
+                except (OSError, ValueError, KeyError, TypeError):
+                    continue
+            # Confirm the named directory and configured mount still match.
+            with pdf_source._directory("library", format_name="zim") as (current, current_mount, _):
+                before, after = os.fstat(directory), os.fstat(current)
+                if mount != current_mount or (before.st_dev, before.st_ino) != (after.st_dev, after.st_ino):
+                    return {}
+            return snapshots
+    except (OSError, ValueError):
+        return {}
 
 
 def verified_books(records, enabled=None, *, installed_snapshot=None):
@@ -273,10 +300,20 @@ GENERIC_READER = generic_reader()
 activation_failure = None
 
 
-def status_for_catalog(records):
-    """Build a status reader whose manifest snapshot lives for one catalog pass."""
+def status_for_catalog(records, *, enabled=None):
+    """Build a status reader whose manifest snapshot lives for one catalog pass.
+
+    Public callers hold publication.LOCK and supply their fresh intent snapshot.
+    Admin callers retain per-source checks, including unpublished sources.
+    """
+    @cache
+    def batched():
+        return _batch_installed(records, enabled)
+
     @cache
     def installed_snapshot(sid):
+        if enabled is not None and enabled.get(sid, False):
+            return batched().get(sid, (None, None))
         return _installed_snapshot(sid)
 
     @cache

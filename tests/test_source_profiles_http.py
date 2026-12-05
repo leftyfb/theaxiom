@@ -55,6 +55,12 @@ def app(tmp_path, monkeypatch):
                     names.add(installed["filename"].removesuffix(".zim"))
         return frozenset(names)
     monkeypatch.setattr(publication, "reader_names", fixture_reader_names)
+    # This fixture simulates installed ZIMs without mounting an archive store.
+    monkeypatch.setattr(admin_api.zim_catalog, "_batch_installed",
+                        lambda records, enabled: {
+                            r["source_id"]: admin_api.zim_catalog._installed_snapshot(r["source_id"])
+                            for r in records if r["configuration"].get("format") == "zim"
+                            and enabled.get(r["source_id"])})
     monkeypatch.setattr(admin_api.zim_catalog, "active_manifest_matches", lambda _, **kwargs: True)
     monkeypatch.setattr(admin_api.zim_catalog, "acknowledged_reader_books",
                         lambda _: {filename[:-4]: SID} if publication.load().get(SID) else {})
@@ -2396,8 +2402,8 @@ def test_imported_source_artwork_real_catalog_and_rendered_pages(app, monkeypatc
     admin_api.publication.save(sid, True)
     # Stub only publication acknowledgement, not the catalog or artwork.
     original_status = admin_api.zim_catalog.status_for_catalog
-    def statuses(records):
-        status = original_status(records)
+    def statuses(records, **kwargs):
+        status = original_status(records, **kwargs)
         def resolve(record):
             result = status(record)
             if record["source_id"] == sid:
@@ -2427,7 +2433,7 @@ def test_public_homepage_timing_template_reuse_and_unpublished_document_skip(app
         return original(record, artifact)
     monkeypatch.setattr(admin_api.pdf_source, "status", track)
     zim_checked = []
-    def zim_statuses(records):
+    def zim_statuses(records, **kwargs):
         def resolve(record):
             zim_checked.append(record["source_id"])
             return {"published": False}

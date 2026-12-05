@@ -334,3 +334,48 @@ def test_mdwiki_seed_does_not_enter_reader_manifest_without_verified_install(dis
     assert zim_catalog.verified_books([row], {}) == []
     assert zim_catalog.verified_books([row], {"mdwiki": True}) == []
     assert ET.fromstring(zim_catalog.render_xml([row], {"mdwiki": True})).find("book") is None
+
+
+def test_public_catalog_batches_zim_directories_and_rechecks_next_request(disk, tmp_path, monkeypatch):
+    import hashlib
+    from contextlib import contextmanager
+
+    config = CONFIG | {"license": "CC-BY"}
+    records = [record(sid, config=config) for sid in ("first", "second", "third", "fourth")]
+    enabled = {}
+    artifacts = []
+    for rec in records:
+        sid = rec["source_id"]
+        artifact = zim_source.install_stream(sid, config, BytesIO(fixture_bytes()))
+        artifacts.append(artifact)
+        zim_jobs.save(dict(source_id=sid, state="completed", active=False,
+                           verified=True, configuration=zim_jobs.identity(config),
+                           artifact=artifact))
+        publication.save(sid, True)
+        enabled[sid] = True
+    manifest = zim_catalog.write_manifest(records).read_bytes()
+    ack = tmp_path / "manifest.sha256"
+    ack.write_text(hashlib.sha256(manifest).hexdigest() + "\n")
+    monkeypatch.setattr(zim_catalog, "RUNTIME_ACK", ack)
+    names = {Path(a["filename"]).stem for a in artifacts}
+    monkeypatch.setattr(publication, "reader_names", lambda _: names)
+    original = zim_catalog.pdf_source._directory
+    opened = []
+
+    @contextmanager
+    def track(*args, **kwargs):
+        opened.append(kwargs.get("format_name"))
+        with original(*args, **kwargs) as result:
+            yield result
+
+    monkeypatch.setattr(zim_catalog.pdf_source, "_directory", track)
+    with publication.LOCK:
+        read = zim_catalog.status_for_catalog(records, enabled=enabled)
+        assert all(read(rec)["published"] for rec in records)
+    assert opened == ["zim", "zim", "zim"]
+    # Missing archive must invalidate the old acknowledged manifest.
+    (disk / "library/zim" / artifacts[0]["filename"]).unlink()
+    with publication.LOCK:
+        read = zim_catalog.status_for_catalog(records, enabled=enabled)
+        assert all(not read(rec)["published"] for rec in records)
+        assert not read(records[0])["verified"]

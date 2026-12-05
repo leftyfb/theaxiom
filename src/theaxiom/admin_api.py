@@ -2198,7 +2198,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
 
     def _zim_publications(self, catalog=None, *, enabled=None):
         catalog = catalog if catalog is not None else SOURCE_CATALOG.get()
-        zim_status = zim_catalog.status_for_catalog(catalog["sources"])
+        zim_status = zim_catalog.status_for_catalog(catalog["sources"], enabled=enabled)
         for record in catalog["sources"]:
             if enabled is not None and not enabled.get(record["source_id"]):
                 continue
