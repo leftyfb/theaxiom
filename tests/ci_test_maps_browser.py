@@ -68,7 +68,9 @@ def main():
                 browser = playwright.chromium.launch(**options)
                 try:
                     for width, height in ((1366, 900), (390, 844)):
-                        page = browser.new_page(viewport={"width": width, "height": height})
+                        page = browser.new_page(viewport={"width": width, "height": height},
+                                                geolocation={"latitude": 0, "longitude": 0, "accuracy": 10},
+                                                permissions=["geolocation"])
                         errors, external, responses = [], [], []
                         page.on("pageerror", lambda e: errors.append(str(e)))
                         page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
@@ -105,6 +107,13 @@ def main():
                                        layer["layout"]["visibility"] == "none" for layer in layers)
                             assert "track" in layers[0]["filter"][2][2][1]
                             assert layers[1]["filter"][2][-1] == "cycleway"
+                            locate = page.locator("button.maplibregl-ctrl-geolocate")
+                            expect(locate).to_be_enabled()
+                            locate.click()
+                            expect(page.locator(".maplibregl-user-location-dot")).to_be_visible(timeout=15000)
+                            expect(trails).to_have_attribute("aria-pressed", "true")
+                            expect(page.locator("#map-trail-legend")).to_be_visible()
+                            locate.click()
                             trails.click()
                             expect(trails).to_have_attribute("aria-pressed", "false")
                             expect(page.locator("#map-trail-legend")).to_be_hidden()

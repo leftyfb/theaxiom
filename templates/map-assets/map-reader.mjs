@@ -48,6 +48,17 @@ try {
     const map = new maplibregl.Map({container: element, style, center: [header.centerLon, header.centerLat], zoom: header.centerZoom, maxZoom: 20, attributionControl: true});
     map.addControl(new maplibregl.NavigationControl(), 'top-right');
     map.addControl(new maplibregl.ScaleControl());
+    // Browser/device location is opt-in; no location is sent to Axiom
+    // or an external geolocation service by the map reader.
+    if (window.isSecureContext && navigator.geolocation) {
+        map.addControl(new maplibregl.GeolocateControl({
+            positionOptions: {enableHighAccuracy: true},
+            fitBoundsOptions: {maxZoom: 16},
+            trackUserLocation: true,
+            showAccuracyCircle: true,
+            showUserLocation: true
+        }), 'top-right');
+    }
     map.on('error', fail);
     map.once('load', () => {
         toggle.disabled = false;

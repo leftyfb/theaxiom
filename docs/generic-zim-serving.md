@@ -41,7 +41,7 @@ manual acquisitions, excluded from Axiom global search. StreetZim retains its
 own in-reader address/place search and routing. PMTiles has no routing, address
 search, satellite imagery, or terrain; its MapLibre renderer and style are
 served locally, with system fonts and text labels rather than external sprites.
-The included PMTiles style targets the Protomaps v4 vector schema.
+The included PMTiles style targets the Protomaps v4 vector schema. The optional\nTrails view highlights mapped paths/tracks and cycleways, not verified hiking\nroutes or access rights. The map's location button requests browser location\npermission only when used and can follow the device while Trails is active.\nLocation requires a secure browser context (trusted HTTPS or localhost),\npermission, and a device capable of providing a position; offline fixes depend\non the device and browser. The reader does not transmit or persist coordinates.\nThis does not add routing, elevation, or trail search to PMTiles.
 
 The Internet Archive item metadata and Protomaps dated build index support
 manual and periodic metadata-only update checks. Staged replacement, explicit
