@@ -43,6 +43,9 @@ def candidate(config):
     md5 = publisher_md5(config)
     if config["format"] == "pmtiles" and (not size or not (md5 or digest)):
         raise ValueError("PMTiles requires expected size and a publisher checksum")
+    etag = config.get("map_etag", "")
+    if etag and (config["format"] != "zip" or not pdf_transport.STRONG_ETAG.fullmatch(etag)):
+        raise ValueError("GIS archive requires a valid strong ETag")
     role = config.get("map_overlay", "")
     layer = config.get("map_overlay_layer", "")
     if role or layer or config.get("map_input_layer"):
@@ -231,7 +234,8 @@ def download(source_id, config, *, progress=lambda current, total: None):
     url, expected, _ = candidate(config)
     with pdf_transport.open_pdf(url, format_name="zim", limit=expected or byte_limit(config["format"], config),
                                 **({"media_type": structured_source.media_type(config)} if config["format"] in structured_source.FORMATS else {}),
-                                total_seconds=TOTAL_SECONDS) as stream:
+                                total_seconds=TOTAL_SECONDS,
+                                **({"required_etag": config["map_etag"]} if config.get("map_etag") else {})) as stream:
         return install_stream(source_id, config, stream, progress=progress)
 
 
@@ -331,7 +335,8 @@ def download_resumable(source_id, config, *, offset=0, validator=None,
             with pdf_transport.open_pdf(url, format_name="zim", limit=expected or byte_limit(config["format"], config),
                                 **({"media_type": structured_source.media_type(config)} if config["format"] in structured_source.FORMATS else {}),
                                         total_seconds=TOTAL_SECONDS, offset=offset,
-                                        validator=validator) as stream:
+                                        validator=validator,
+                                        **({"required_etag": config["map_etag"]} if config.get("map_etag") else {})) as stream:
                 total = stream.total_size or expected
                 if expected and total and total != expected:
                     raise ValueError("Publisher ZIM size changed")
