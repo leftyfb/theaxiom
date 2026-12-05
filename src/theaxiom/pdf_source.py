@@ -1,4 +1,5 @@
 """PDF lifecycle adapter for local and explicitly configured NFS storage. Catalog URLs are provenance, never fetched."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, ExitStack
 import hashlib
 import os
@@ -219,7 +220,7 @@ def _verify(stream, artifact, destination=None):
     while remaining and block:
         remaining -= len(block)
         digest.update(block)
-        tail = (tail + block)[-4096:]
+        tail = block[-4096:] if len(block) >= 4096 else (tail + block)[-4096:]
         if destination is not None:
             destination.write(block)
         block = stream.read(min(CHUNK, remaining))
@@ -450,16 +451,25 @@ def verified_document_batch(artifacts, *, format_name, verify):
     verified = set()
     try:
         with _directory("library", format_name=format_name) as (directory, mount, _):
-            for artifact in artifacts:
+            def check(artifact):
                 filename = artifact["filename"]
                 if not re.fullmatch(r"[a-z0-9-]{1,63}\.[a-f0-9]{64}\." + format_name, filename):
-                    continue
+                    return None
                 try:
                     with _file(directory, mount, filename, artifact["bytes"]) as stream:
                         verify(stream, artifact)
-                    verified.add(filename)
+                    return filename
                 except (OSError, ValueError):
-                    continue
+                    return None
+
+            # Overlap independent reads and hashing on the configured mount.
+            # Bound memory and I/O pressure to two workers. Each opens its own
+            # descriptor; the checked directory remains open until both finish.
+            if len(artifacts) == 1:
+                verified.update(name for name in map(check, artifacts) if name is not None)
+            else:
+                with ThreadPoolExecutor(max_workers=2) as workers:
+                    verified.update(name for name in workers.map(check, artifacts) if name is not None)
             # Reject the entire pass if the named directory or mount changed.
             with _directory("library", format_name=format_name) as (current, current_mount, _):
                 before, after = os.fstat(directory), os.fstat(current)

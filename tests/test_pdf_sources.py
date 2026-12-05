@@ -770,3 +770,36 @@ def test_document_batch_verifies_bytes_and_reuses_checked_directory(disk, monkey
             stream.write(document(b"Changed"))
         os.unlink(artifacts[1]["filename"], dir_fd=directory)
     assert check() == {artifacts[2]["filename"]}
+
+
+def test_document_batch_overlaps_bounded_independent_verification(disk):
+    from io import BytesIO
+    from threading import Barrier, Lock
+
+    artifacts = [pdf_source.install_stream(sid, BytesIO(document()))
+                 for sid in ("parallel-first", "parallel-second", "parallel-third")]
+    barrier = Barrier(2, timeout=5)
+    lock = Lock()
+    active = 0
+    peak = 0
+    started = 0
+
+    def verify(stream, artifact):
+        nonlocal active, peak, started
+        with lock:
+            active += 1
+            peak = max(peak, active)
+            started += 1
+            first_pair = started <= 2
+        try:
+            if first_pair:
+                barrier.wait()
+            pdf_source._verify(stream, artifact)
+        finally:
+            with lock:
+                active -= 1
+
+    assert pdf_source.verified_document_batch(
+        artifacts, format_name="pdf", verify=verify
+    ) == {artifact["filename"] for artifact in artifacts}
+    assert started == 3 and peak == 2 and active == 0
