@@ -48,6 +48,54 @@ jobs:
         run: |
           set -o pipefail
           /usr/bin/time -v python -m pytest -n 4 --dist loadfile -q --durations=15 --junitxml="$RUNNER_TEMP/axiom-junit.xml" | tee "$RUNNER_TEMP/axiom-pytest.log"
+      - name: Verify real regional GIS conversion (trusted push)
+        if: ${{ runner.environment == 'self-hosted' }}
+        run: |
+          set -euo pipefail
+          for tool in ogr2ogr tippecanoe pmtiles; do
+            command -v "$tool" || { echo "::error::Missing GIS dependency: $tool"; exit 1; }
+          done
+          work="$(mktemp -d "$RUNNER_TEMP/axiom-gis.XXXXXXXX")"
+          trap 'rm -rf "$work"' EXIT
+          python - "$work" <<'PY'
+          import sys
+          from pathlib import Path
+          from theaxiom import tnm_catalog, map_conversion, pdf_transport
+          from hashlib import sha256
+
+          work = Path(sys.argv[1])
+          for role, bounds, region, layer, fmt in [
+              ("trails", [-73.5, 41.2, -69.9, 42.9], "Massachusetts", "Trans_TrailSegment", "GeoPackage"),
+              ("contours", [-71.05, 42.34, -71.02, 42.37], "Boston E", "Elev_Contour", "FileGDB"),
+          ]:
+              products = tnm_catalog.list_products(role, bounds)
+              matches = [p for p in products if region.lower() in p["title"].lower() and p["format"] == fmt]
+              if not matches:
+                  raise RuntimeError(f"No official {region} {fmt} product found")
+              product = max(matches, key=lambda p: (p["updated"], p["published"]))
+              url = product["url"]
+              meta = pdf_transport.probe_document_metadata(url)
+              tag = meta["etag"]
+              size = int(meta["content_length"])
+              if not meta["reachable"] or not tag or not 96 <= size <= 512 * 1024**2:
+                  raise RuntimeError("Missing strong validator or unsafe smoke-test download size")
+              source = work / (role + ".download")
+              digest = sha256()
+              with pdf_transport.open_pdf(url, format_name="zim", limit=size, total_seconds=600,
+                                          required_etag=tag) as stream, source.open("wb") as out:
+                  while block := stream.read(1024 * 1024):
+                      out.write(block)
+                      digest.update(block)
+              if source.stat().st_size != size:
+                  raise RuntimeError("GIS transfer length mismatch")
+              with source.open("rb") as stream:
+                  map_conversion.verify_gis_zip(stream)
+              result = map_conversion.build(source, work / (role + ".pmtiles"),
+                                            input_layer=layer, output_layer=role,
+                                            provenance=url, source_is_zip=True)
+              print(role, product["title"], size, digest.hexdigest(), result, flush=True)
+              source.unlink()
+          PY
       - name: Install Chromium browser regression dependencies
         run: |
           python -m pip install 'playwright>=1.50,<2'
