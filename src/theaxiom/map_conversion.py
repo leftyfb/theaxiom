@@ -37,7 +37,7 @@ def verify_gis_zip(stream, *, stopped=lambda: False):
                     while entry.read(1024 * 1024):
                         if stopped():
                             raise InterruptedError("GIS archive verification cancelled")
-            if not any(name.lower().endswith(".shp") or ".gdb/" in name
+            if not any(name.lower().endswith((".shp", ".gpkg")) or ".gdb/" in name.lower()
                        for name in (member.filename for member in members)):
                 raise ValueError("GIS archive contains no supported feature data")
     except zipfile.BadZipFile as exc:
@@ -68,6 +68,11 @@ def gdal_source(source, *, force_zip=False):
             parent = parents.pop()
             return "/vsizip/" + str(source) + ("/" + parent if parent != "." else "")
         raise ValueError("Select a ZIP with shapefiles in one directory")
+    geopackages = [name for name in members if name.lower().endswith(".gpkg")]
+    if len(geopackages) == 1:
+        return "/vsizip/" + str(source) + "/" + geopackages[0]
+    if geopackages:
+        raise ValueError("Select a ZIP containing one GeoPackage")
     raise ValueError("ZIP does not contain a geodatabase or shapefile")
 
 
@@ -168,3 +173,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
