@@ -1,0 +1,86 @@
+"""Bounded USGS TNM product discovery for regional vector map sources.
+
+This provider returns product metadata. The generic acquisition job remains
+responsible for transfer, checksum verification and publication.
+"""
+import json
+import re
+from urllib.parse import urlencode, urlsplit
+from urllib.request import Request, urlopen
+
+ENDPOINT = "https://tnmaccess.nationalmap.gov/api/v1/products"
+DATASETS = {
+    "trails": "National Transportation Dataset (NTD)",
+    "contours": "National Elevation Dataset (NED) 1/3 arc-second - Contours",
+}
+MAX_PRODUCTS = 500
+MAX_RESPONSE = 2 * 1024 * 1024
+DOWNLOAD_HOST = "prd-tnm.s3.amazonaws.com"
+
+
+def _valid_bbox(value):
+    if not isinstance(value, (list, tuple)) or len(value) != 4:
+        raise ValueError("Select a four-coordinate geographic region")
+    try:
+        west, south, east, north = (float(item) for item in value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Invalid geographic region") from exc
+    if not (-180 <= west < east <= 180 and -90 <= south < north <= 90):
+        raise ValueError("Invalid geographic region")
+    return ",".join(str(value) for value in (west, south, east, north))
+
+
+def normalize(item, role):
+    """Keep only official archives with usable identity, size and region metadata."""
+    if not isinstance(item, dict) or role not in DATASETS:
+        raise ValueError("Invalid map product")
+    url = item.get("downloadURL", "")
+    parsed = urlsplit(url)
+    if (parsed.scheme != "https" or parsed.hostname != DOWNLOAD_HOST
+            or parsed.username or parsed.password or parsed.port or parsed.query or parsed.fragment
+            or not parsed.path.startswith("/StagedProducts/") or not parsed.path.endswith(".zip")):
+        raise ValueError("Untrusted map product download URL")
+    if item.get("format") not in {"FileGDB", "GeoPackage", "Shapefile"}:
+        raise ValueError("Unsupported map product format")
+    size = item.get("sizeInBytes")
+    if type(size) is not int or not 0 < size <= 2**40:
+        raise ValueError("Invalid map product size")
+    product_id = item.get("sourceId", "")
+    if not isinstance(product_id, str) or not re.fullmatch(r"[a-f0-9]{24}", product_id):
+        raise ValueError("Invalid map product identity")
+    return {"id": product_id, "role": role, "title": str(item.get("title", ""))[:240],
+            "url": url, "size": size, "format": item["format"],
+            "extent": item.get("extent", ""), "published": item.get("publicationDate", ""),
+            "updated": item.get("lastUpdated", ""), "bounds": item.get("boundingBox")}
+
+
+def list_products(role, bbox, *, limit=MAX_PRODUCTS, fetch=None):
+    """Paginate an official dataset within an operator-selected bounding box."""
+    if role not in DATASETS or type(limit) is not int or not 1 <= limit <= MAX_PRODUCTS:
+        raise ValueError("Invalid map product selection")
+    bounds = _valid_bbox(bbox)
+    fetch = fetch or _fetch
+    products = []
+    for offset in range(0, limit, 50):
+        count = min(50, limit - offset)
+        query = urlencode({"datasets": DATASETS[role], "bbox": bounds,
+                           "max": count, "offset": offset})
+        payload = fetch(ENDPOINT + "?" + query)
+        if (not isinstance(payload, dict) or not isinstance(payload.get("items"), list)
+                or payload.get("errors") or payload.get("errorMessage")):
+            raise ValueError("USGS product response is unavailable")
+        products.extend(normalize(item, role) for item in payload["items"])
+        if len(payload["items"]) < count:
+            break
+    return products
+
+
+def _fetch(url):
+    request = Request(url, headers={"Accept": "application/json", "User-Agent": "TheAxiom/1 map product discovery"})
+    with urlopen(request, timeout=20) as response:
+        if response.geturl().split("?", 1)[0] != ENDPOINT:
+            raise ValueError("USGS product endpoint redirected")
+        body = response.read(MAX_RESPONSE + 1)
+        if len(body) > MAX_RESPONSE:
+            raise ValueError("USGS product response is too large")
+        return json.loads(body)

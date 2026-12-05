@@ -52,6 +52,7 @@ document_update_discovery = importlib.import_module(f"{__package__}.document_upd
 document_replacement = importlib.import_module(f"{__package__}.document_replacement" if __package__ else "theaxiom.document_replacement")
 zim_jobs = importlib.import_module(f"{__package__}.zim_jobs" if __package__ else "theaxiom.zim_jobs")
 pmtiles_source = importlib.import_module(f"{__package__ or 'theaxiom'}.pmtiles_source")
+tnm_catalog = importlib.import_module(f"{__package__ or 'theaxiom'}.tnm_catalog")
 kolibri_admin = importlib.import_module(f"{__package__ or 'theaxiom'}.kolibri_admin")
 kolibri_publication = importlib.import_module(f"{__package__ or 'theaxiom'}.kolibri_publication")
 structured_source = importlib.import_module(f"{__package__ or 'theaxiom'}.structured_source")
@@ -1618,6 +1619,25 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802 - http.server convention
         if not self._guard():
+            return
+        if self.path.split("?", 1)[0] == "/api/map-products":
+            try:
+                params = parse_qs(urlsplit(self.path).query, max_num_fields=2)
+                if set(params) != {"role", "bbox"} or any(len(value) != 1 for value in params.values()):
+                    raise ValueError("Invalid map product selection")
+                bounds = params["bbox"][0].split(",")
+                if params["role"][0] not in tnm_catalog.DATASETS or len(bounds) != 4:
+                    raise ValueError("Invalid geographic region")
+                tnm_catalog._valid_bbox(bounds)
+            except ValueError:
+                self._send_json(400, {"error": "Invalid map product selection"})
+                return
+            try:
+                result = tnm_catalog.list_products(params["role"][0], bounds)
+            except (OSError, TimeoutError, ValueError, json.JSONDecodeError):
+                self._send_json(502, {"error": "USGS product catalog unavailable"})
+            else:
+                self._send_json(200, {"products": result})
             return
         if self.path == "/api/update-status":
             try:

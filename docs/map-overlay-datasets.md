@@ -15,6 +15,15 @@ Start from the [USGS Trails access guide](https://www.usgs.gov/national-digital-
 
 Do not estimate regional storage from the nationwide OSM archive. Query product sizes through TNM Access and record each original archive and converted PMTiles size before displaying a storage estimate. Reserve space for original download, conversion intermediates, current published overlay, replacement candidate and rollback. A state Transportation package includes roads and other features; extract only the selected trails feature class. Contour packages require multiple tiles for most regions. A single state footprint cannot be assumed to map to a single contour product.
 
+As checked against the TNM Access products API on 2026-12-05, the Massachusetts
+Transportation GeoPackage release dated 2026-02-12 is 140,362,383 bytes
+(about 134 MiB compressed). A Boston E 1×1 degree contour FileGDB release
+dated 2024-11-09 is 41,271,394 bytes (about 39 MiB compressed). These are
+download sizes for one product each. They exclude conversion workspace,
+additional contour tiles, the resulting PMTiles, and replacement/rollback
+editions. The product URLs and release dates must be rechecked before an
+acquisition because the staged filenames can stay the same across releases.
+
 ## Conversion checkpoint
 
 `scripts/build_map_overlay.py` accepts a local GIS file or geodatabase and an
