@@ -703,7 +703,7 @@ def _batch_available(settings, formats):
 def _reviewed_update_fields(update, reviewed_digest):
     """Resolve a reviewed publisher digest to its actual algorithm."""
     if (update.get("state") != "update_available" or update.get("stale") or not update.get("candidate_bytes")
-            or (update.get("candidate_sha256") or update.get("candidate_sha1") or update.get("candidate_md5")) != reviewed_digest):
+            or (update.get("candidate_sha256") or update.get("candidate_sha1") or update.get("candidate_md5") or update.get("candidate_token")) != reviewed_digest):
         raise ValueError("Update evidence changed; check for updates again")
     fields = {"source_url": update["candidate_url"], "sha256": update.get("candidate_sha256", ""),
               "expected_size_bytes": str(update["candidate_bytes"]), "edition": update["candidate_edition"]}
@@ -711,6 +711,8 @@ def _reviewed_update_fields(update, reviewed_digest):
         fields["publisher_sha1"] = update["candidate_sha1"]
     if update.get("candidate_md5"):
         fields["publisher_md5"] = update["candidate_md5"]
+    if update.get("candidate_etag"):
+        fields.update(map_etag=update["candidate_etag"], sha256="", publisher_md5="", publisher_sha1="")
     return fields
 
 
@@ -761,7 +763,7 @@ def _publisher_update_job(record, reviewed_digest, operation, *, rollback_retry=
     config = record["configuration"]
     if config["format"] in document_replacement.FORMATS:
         return _document_update_job(record, reviewed_digest, operation)
-    if config["format"] not in {"zim", "pmtiles"}:
+    if config["format"] not in {"zim", "pmtiles", "zip"}:
         raise ValueError("This source has no verifiable replacement workflow")
     current = zim_jobs.candidate_status(sid)
     reservation = 0
@@ -771,7 +773,7 @@ def _publisher_update_job(record, reviewed_digest, operation, *, rollback_retry=
         payload = config
     else:
         catalog_store.CatalogStore._validate_id(sid + "-candidate")
-        if update_discovery_config.settings(config)["method"] not in {"kiwix", "archive", "builds"}:
+        if update_discovery_config.settings(config)["method"] not in {"kiwix", "archive", "builds", "gis"}:
             raise ValueError("Source does not use a versioned archive update method")
         update = kiwix_update_discovery.cached_checked_source(sid)
         fields = _reviewed_update_fields(update, reviewed_digest)
@@ -846,7 +848,7 @@ def _publish_queued_update(sid, config, recovering, *, activity_trigger=None):
 
 
 def _automatic_digest(update):
-    return update.get("candidate_sha256") or update.get("candidate_sha1") or update.get("candidate_md5")
+    return update.get("candidate_sha256") or update.get("candidate_sha1") or update.get("candidate_md5") or update.get("candidate_token")
 
 
 def _verified_redownload_base(live, config, evidence):
@@ -3422,7 +3424,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                         self._send_json(409, {"error": "Another metadata check is running"})
                         return
                     with update_diagnostics.attempt(sid, discovery, trigger="manual") as diagnostic:
-                        if record["configuration"]["format"] in {"zim", "pmtiles"}:
+                        if record["configuration"]["format"] in {"zim", "pmtiles", "zip"}:
                             result = kiwix_update_discovery.refresh_checked_source(sid)
                         elif record["configuration"]["format"] in {"csv", "json"}:
                             from . import structured_update_discovery
@@ -4257,7 +4259,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 if not record or not self._archive_record(record):
                     raise ValueError("Source does not support archive updates")
                 config = record["configuration"]
-                if update_discovery_config.settings(config)["method"] not in {"kiwix", "archive", "builds"}:
+                if update_discovery_config.settings(config)["method"] not in {"kiwix", "archive", "builds", "gis"}:
                     raise ValueError("Source does not use a versioned archive update method")
                 update = kiwix_update_discovery.cached_checked_source(sid)
                 fields = _reviewed_update_fields(update, digest)
