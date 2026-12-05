@@ -1631,28 +1631,6 @@
           <p class="source-note" data-field="rate" hidden></p>
           <p data-field="detail" class="source-note" hidden></p>
         </div>
-        {% if source.configuration.format == 'pmtiles' and not source.configuration.get('map_overlay') %}
-        <details class="map-overlay-manager" data-map-overlays>
-          <summary>Map overlays</summary>
-          <p class="source-note">Choose regions, review official product sizes, then select the datasets to download. Existing regional installations appear below.</p>
-          <div class="map-overlay-filters">
-            <label>Layer <select data-overlay-role><option value="trails">USGS trails</option><option value="contours">Elevation contours</option></select></label>
-            <label>State or territory <select data-overlay-region><option value="">Choose a region</option></select></label>
-            <label>Filter products <input data-overlay-search type="search" placeholder="Product or region name"></label>
-            <button class="button" type="button" data-overlay-find>Find products</button>
-          </div>
-          <p class="source-note" data-overlay-feedback role="status" aria-live="polite"></p>
-          <div class="source-actions">
-            <button class="button" type="button" data-overlay-select-all>Select all shown</button>
-            <button class="button" type="button" data-overlay-select-none>Deselect all</button>
-            <button class="button" type="button" data-overlay-bulk="download">Download selected</button>
-            <button class="button" type="button" data-overlay-bulk="publish">Publish selected</button>
-            <button class="button" type="button" data-overlay-bulk="update">Update selected</button>
-            <button class="button danger-action" type="button" data-overlay-bulk="remove">Remove selected</button>
-          </div>
-          <div data-overlay-results></div>
-        </details>
-        {% endif %}
         {% set document = source.adapter in ('pdf','epub') %}
         {% set url_managed = source.configuration.source_url|default('', true)|trim %}
         {% set discovery = source.discovery|default({}) %}
@@ -1824,6 +1802,31 @@
           <div{% if not value %} hidden{% endif %}><dt>{{ 'Installed edition' if installed_edition else name|capitalize }}:</dt><dd data-source-profile="{{ name }}">{{ value }}</dd></div>
           {% endfor %}
         </dl>
+        {% if source.configuration.format == 'pmtiles' and not source.configuration.get('map_overlay') %}
+        <details class="map-overlay-manager" data-map-overlays>
+          <summary>Map overlays</summary>
+          <p class="source-note">Choose a region and select the packages you want. Downloads continue in the background; each row shows its current state.</p>
+          <div class="map-overlay-filters">
+            <label>Layer <select data-overlay-role><option value="trails">USGS trails</option><option value="contours">Elevation contours</option></select></label>
+            <label>State or territory <select data-overlay-region><option value="">Choose a region</option></select></label>
+            <label>Filter products <input data-overlay-search type="search" placeholder="Product or region name"></label>
+            <button class="button" type="button" data-overlay-find>Find products</button>
+          </div>
+          <label class="source-note"><input type="checkbox" data-overlay-alternatives> Show alternative file formats</label>
+          <p class="source-note">GeoPackage is the recommended single-file format for trails. FileGDB and Shapefile are alternate encodings of the same state dataset, so installing multiple formats usually duplicates coverage and storage. FileGDB is commonly used for contour tiles. Choose one format per region unless you need another for compatibility.</p>
+          <p class="source-note" data-overlay-feedback role="status" aria-live="polite"></p>
+          <p class="source-note" data-overlay-selection-status role="status">0 selected</p>
+          <div class="source-actions">
+            <button class="button" type="button" data-overlay-select-all disabled>Select all shown</button>
+            <button class="button" type="button" data-overlay-select-none disabled>Deselect all</button>
+            <button class="button" type="button" data-overlay-bulk="download" disabled>Download selected</button>
+            <button class="button" type="button" data-overlay-bulk="publish" disabled>Publish selected</button>
+            <button class="button" type="button" data-overlay-bulk="update" disabled>Update selected</button>
+            <button class="button danger-action" type="button" data-overlay-bulk="remove" disabled>Remove selected</button>
+          </div>
+          <div data-overlay-results></div>
+        </details>
+        {% endif %}
         <details class="source-organization" data-source-organization>
           {% set counts = namespace(categories=0, collections=0, tags=0) %}
           {% for group in groups if source.source_id in group.source_ids %}
@@ -5983,6 +5986,8 @@
   const feedback = manager.querySelector('[data-overlay-feedback]');
   const choices = new Set();
   let products = [], snapshot = null, busy = false;
+  const alternatives = manager.querySelector('[data-overlay-alternatives]');
+  const selectionStatus = manager.querySelector('[data-overlay-selection-status]');
   const get = () => fetch('/api/sources', {cache:'no-store',headers:{'X-Axiom-Omit-Artwork':'1'}})
     .then(async r => {const data=await r.json(); if(!r.ok)throw Error(data.error||'Catalog unavailable'); return data});
   async function post(url, body) {
@@ -5995,11 +6000,45 @@
   const known = product => installed().find(s=>s.configuration.source_url===product.url);
   const identifier = product => known(product)?.source_id || 'map-'+product.role+'-'+product.id.slice(0,20);
   const fmt = bytes => Number.isFinite(bytes) && bytes>0 ? (bytes/1048576).toFixed(1)+' MiB' : 'size unavailable';
+  const trailRegion = title => (title.match(/\bfor ([^(]+?) \(published /i)||[])[1]?.trim() || '';
+  const active = source => source?.acquisition?.active === true ||
+    ['queued','downloading','verifying','retrying','publishing'].includes(source?.acquisition?.state);
+  function eligible(sid,operation) {
+    const source=installed().find(s=>s.source_id===sid);
+    const product=products.find(p=>identifier(p)===sid);
+    if(operation==='download')return !!product && (!source || (!source.installed_verified&&!active(source)));
+    if(operation==='publish')return !!source && (source.replacement?.state==='verified' ||
+      (source.installed_verified&&!source.publication?.published));
+    if(operation==='update')return !!source?.installed_verified && !source?.replacement?.state;
+    return !!source && !active(source);
+  }
+  function updateButtons() {
+    const selected=[...choices];
+    selectionStatus.textContent=selected.length+' selected'+(selected.length?
+      ' · '+selected.filter(id=>eligible(id,'download')).length+' ready to download'+
+      ' · '+selected.filter(id=>eligible(id,'publish')).length+' ready to publish':'');
+    for(const button of manager.querySelectorAll('[data-overlay-bulk]')) {
+      const operation=button.dataset.overlayBulk;
+      const count=selected.filter(id=>eligible(id,operation)).length;
+      button.disabled=busy||!count;
+      button.textContent=({download:'Download',publish:'Publish',update:'Update',remove:'Remove'}[operation])+
+        ' selected'+(count?' ('+count+')':'');
+    }
+    manager.querySelector('[data-overlay-select-all]').disabled=busy||!results.querySelector('input[type=checkbox]');
+    manager.querySelector('[data-overlay-select-none]').disabled=busy||!choices.size;
+  }
   function render() {
     const filter=search.value.trim().toLowerCase();
     results.replaceChildren();
-    const entries = [...products.map(product=>({product,source:known(product)}))];
-    for(const source of installed())if(!entries.some(entry=>entry.source?.source_id===source.source_id))
+    const matching=products.filter(product=>role.value!=='trails' ||
+      trailRegion(product.title).toLowerCase()===region.value.toLowerCase());
+    const preferred=matching.filter(product=>product.format==='GeoPackage');
+    const visible=alternatives.checked||role.value!=='trails'||!preferred.length?matching:
+      matching.filter(product=>product.format==='GeoPackage'||!!known(product));
+    const entries = [...visible.map(product=>({product,source:known(product)}))];
+    for(const source of installed())if(source.configuration.map_overlay===role.value &&
+      (!region.value || source.profile.title.toLowerCase().includes(region.value.toLowerCase())) &&
+      !entries.some(entry=>entry.source?.source_id===source.source_id))
       entries.push({source,product:null});
     for(const entry of entries) {
       const {product,source}=entry;
@@ -6013,24 +6052,38 @@
       const label=document.createElement('label');
       const checkbox=document.createElement('input');
       checkbox.type='checkbox';checkbox.checked=choices.has(sid);checkbox.value=sid;
-      checkbox.addEventListener('change',()=>checkbox.checked?choices.add(sid):choices.delete(sid));
+      checkbox.addEventListener('change',()=>{
+        if(checkbox.checked)choices.add(sid);else choices.delete(sid);
+        updateButtons();
+      });
       label.append(checkbox,document.createTextNode(' '+title));
       const note=document.createElement('small');
       note.style.cssText='display:block;margin-left:1.5rem;color:var(--muted)';
       const state=source?.replacement?.state?'Update: '+source.replacement.state:
-        source?.publication?.published?'Published':source?.installed_verified?'Ready to publish':
+        source?.publication?.published?'Published':source?.installed_verified?'Installed · ready to publish':
+        source?.acquisition?.state==='verifying'&&source.acquisition.conversion_stage?
+          'Converting: '+source.acquisition.conversion_stage:
+        source?.acquisition?.state==='queued'?'Download queued':
+        source?.acquisition?.state==='downloading'?'Downloading':
+        source?.acquisition?.state==='failed'?'Failed':
         source?.acquisition?.state||'Not downloaded';
       note.textContent=[product?.role||source?.configuration?.map_overlay,product?.format,
         'Download '+fmt(product?.size),source?.artifact?.bytes&&'Installed '+fmt(source.artifact.bytes),
-        state,source?.acquisition?.conversion_stage&&'Conversion: '+source.acquisition.conversion_stage,
-        source?.acquisition?.detail,source?.replacement?.error,product?.published||source?.profile?.edition]
+        state,source?.acquisition?.active&&source.acquisition?.expected_bytes>0&&
+          'Transferred '+fmt(source.acquisition.downloaded_bytes)+' / '+fmt(source.acquisition.expected_bytes),
+        source?.acquisition?.detail&&!source.installed_verified&&source.acquisition.detail,
+        source?.replacement?.error,product?.published||source?.profile?.edition]
         .filter(Boolean).join(' · ');
       row.append(label,note);results.append(row);
     }
-    if(!entries.length)results.textContent='No packages found. Select a region to search official products.';
+    if(!entries.length)results.textContent='No matching packages. Choose a region and find products.';
+    updateButtons();
   }
   async function refresh(){snapshot=await get();render()}
   search.addEventListener('input',render);
+  alternatives.addEventListener('change',render);
+  role.addEventListener('change',()=>{products=[];choices.clear();render()});
+  region.addEventListener('change',()=>{products=[];choices.clear();render()});
   manager.querySelector('[data-overlay-select-all]').addEventListener('click',()=>{
     for(const input of results.querySelectorAll('input[type=checkbox]'))choices.add(input.value);
     render();
@@ -6045,9 +6098,12 @@
       const data=await response.json();
       if(!response.ok)throw Error(data.error||'Product search failed');
       products=data.products;
-      feedback.textContent=products.length+' products found for '+region.value+
-        (products.length>=500?' (result limit reached; select a smaller region)':'')+
-        '. Select packages explicitly before downloading.';
+      choices.clear();
+      const regional=products.filter(product=>role.value!=='trails' ||
+        trailRegion(product.title).toLowerCase()===region.value.toLowerCase());
+      feedback.textContent=regional.length+' '+region.value+' products found'+
+        (products.length>=500?' (catalog result limit reached)':'')+
+        '. Multiple file formats may represent the same coverage.';
       await refresh();
     }catch(error){feedback.textContent=error.message}
   });
@@ -6069,11 +6125,11 @@
   manager.querySelectorAll('[data-overlay-bulk]').forEach(button=>button.addEventListener('click',async()=>{
     if(busy||!choices.size){feedback.textContent='Select one or more packages first.';return}
     const operation=button.dataset.overlayBulk;
-    const selected=[...choices];
+    const selected=[...choices].filter(sid=>eligible(sid,operation));
     if(operation==='remove'&&!confirm('Remove '+selected.length+' selected regional packages and their downloaded files?'))return;
     if(operation==='download'&&!confirm('Download '+selected.length+' selected regional packages? Review available storage first.'))return;
     if(operation==='publish'&&!confirm('Publish selected verified regions? Confirm the recorded USGS rights and contributor attribution.'))return;
-    busy=true;manager.setAttribute('aria-busy','true');
+    busy=true;manager.setAttribute('aria-busy','true');updateButtons();
     try{
       await refresh();
       let done=0;
@@ -6128,9 +6184,9 @@
           done++;choices.delete(sid);await refresh();
         }catch(error){feedback.textContent='Stopped after '+done+' packages: '+error.message;return}
       }
-      feedback.textContent=done+' packages processed. Active downloads continue in the background.';
+      feedback.textContent=done+' request'+(done===1?'':'s')+' accepted. Follow each row below for download, conversion and publication status.';
     }catch(error){feedback.textContent=error.message}
-    finally{busy=false;manager.removeAttribute('aria-busy');await refresh().catch(()=>{})}
+    finally{busy=false;manager.removeAttribute('aria-busy');await refresh().catch(()=>{});updateButtons()}
   }));
   refresh().catch(error=>{feedback.textContent=error.message});
   setInterval(()=>{if(manager.open&&!busy)refresh().catch(()=>{})},5000);

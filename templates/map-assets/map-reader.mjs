@@ -77,6 +77,14 @@ try {
             trackUserLocation: true, showAccuracyCircle: true, showUserLocation: true
         }), 'top-right');
     }
+    function positionLayers() {
+        const location = document.querySelector('.maplibregl-ctrl-geolocate');
+        const navigation = document.querySelector('.maplibregl-ctrl-top-right');
+        const bottom = (location || navigation)?.getBoundingClientRect().bottom;
+        if (bottom) panel.style.top = Math.ceil(bottom + window.scrollY + 10) + 'px';
+    }
+    requestAnimationFrame(positionLayers);
+    window.addEventListener('resize', positionLayers);
     map.on('error', fail);
     map.once('load', () => {
         const options = document.getElementById('map-layer-options');

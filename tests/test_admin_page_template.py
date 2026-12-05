@@ -53,6 +53,19 @@ def test_configured_and_empty_cards():
     assert "No managed sources configured." in render()
 
 
+def test_map_overlays_follow_source_actions_and_precede_organization():
+    world = profile("openstreetmap-world", title="OpenStreetMap — World", format="pmtiles")
+    regional = profile("map-ma-trails", title="Massachusetts trails", format="zip",
+                       map_overlay="trails", map_overlay_layer="trails")
+    page = render([world, regional])
+    assert page.count('<details class="map-overlay-manager" data-map-overlays>') == 1
+    assert 'id="source-map-ma-trails"' not in page
+    assert page.index('data-catalog-edit="openstreetmap-world"') < page.index('data-map-overlays')
+    assert page.index('data-map-overlays') < page.index('data-source-organization')
+    assert 'data-overlay-alternatives' in page
+    assert 'data-overlay-bulk="download" disabled' in page
+
+
 def test_page_specific_scripts_and_navigation():
     sources = render(admin_page="sources", password_change_enabled=True)
     settings = render(admin_page="settings", password_change_enabled=True)

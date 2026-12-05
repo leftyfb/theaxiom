@@ -145,9 +145,11 @@ def published_overlays(records):
             continue
         state = status(record)
         if state["published"]:
+            title = record["profile"]["title"]
+            region = re.search(r"\bfor ([^(]+?) \(published ", title, re.IGNORECASE)
             result.append({"id": record["source_id"], "role": role, "layer": layer,
-                           "title": record["profile"]["title"], "provider": record["profile"].get("publisher") or "Other",
-                           "coverage": config.get("coverage") or record["profile"]["title"],
+                           "title": title, "provider": record["profile"].get("publisher") or "Other",
+                           "coverage": config.get("coverage") or (region.group(1).strip() if region else title),
                            "edition": record["profile"].get("edition") or "",
                            "attribution": config.get("provenance") or record["profile"].get("publisher") or "",
                            "archive": state["path"] + "/map.pmtiles"})

@@ -46,6 +46,17 @@ def test_only_published_overlay_records_are_exposed(monkeypatch):
             "archive": "/api/library/pmtiles/a/map.pmtiles"}]
 
 
+def test_regional_map_coverage_is_short_without_losing_edition(monkeypatch):
+    record=dict(source_id="ma", configuration={"format":"zip","map_overlay":"trails",
+                                                "map_overlay_layer":"trails"},
+                profile={"title":"USGS National Transportation Dataset (NTD) for Massachusetts (published 20260212) GeoPackage — trails",
+                         "publisher":"US Geological Survey","edition":"2026-02-12"})
+    monkeypatch.setattr(pmtiles_source,"status",lambda _:{"published":True,"path":"/api/library/pmtiles/ma"})
+    [overlay]=pmtiles_source.published_overlays([record])
+    assert overlay["coverage"]=="Massachusetts"
+    assert overlay["edition"]=="2026-02-12"
+
+
 def test_gis_package_prepares_verified_overlay(disk, monkeypatch):
     from theaxiom import map_conversion
     with BytesIO() as output:

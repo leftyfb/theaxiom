@@ -128,6 +128,11 @@ def main():
                             assert layers[1]["filter"][2][-1] == "cycleway"
                             locate = page.locator("button.maplibregl-ctrl-geolocate")
                             expect(locate).to_be_enabled()
+                            assert page.evaluate("""() => {
+                                const layers = document.getElementById('map-layers').getBoundingClientRect();
+                                const gps = document.querySelector('.maplibregl-ctrl-geolocate').getBoundingClientRect();
+                                return layers.right <= innerWidth && layers.top >= gps.bottom;
+                            }""")
                             locate.click()
                             expect(page.locator(".maplibregl-user-location-dot")).to_be_visible(timeout=15000)
                             expect(paths).to_be_checked()
