@@ -463,12 +463,14 @@ def verified_document_batch(artifacts, *, format_name, verify):
                     return None
 
             # Overlap independent reads and hashing on the configured mount.
-            # Bound memory and I/O pressure to two workers. Each opens its own
-            # descriptor; the checked directory remains open until both finish.
+            # PDFs stream in bounded chunks, so allow four independent reads.
+            # EPUB inspection loads entire documents; keep its two-worker cap.
+            # The checked directory stays open until all workers finish.
+            worker_limit = 4 if format_name == "pdf" else 2
             if len(artifacts) == 1:
                 verified.update(name for name in map(check, artifacts) if name is not None)
             else:
-                with ThreadPoolExecutor(max_workers=2) as workers:
+                with ThreadPoolExecutor(max_workers=worker_limit) as workers:
                     verified.update(name for name in workers.map(check, artifacts) if name is not None)
             # Reject the entire pass if the named directory or mount changed.
             with _directory("library", format_name=format_name) as (current, current_mount, _):

@@ -777,8 +777,9 @@ def test_document_batch_overlaps_bounded_independent_verification(disk):
     from threading import Barrier, Lock
 
     artifacts = [pdf_source.install_stream(sid, BytesIO(document()))
-                 for sid in ("parallel-first", "parallel-second", "parallel-third")]
-    barrier = Barrier(2, timeout=5)
+                 for sid in ("parallel-first", "parallel-second", "parallel-third",
+                             "parallel-fourth", "parallel-fifth")]
+    barrier = Barrier(4, timeout=5)
     lock = Lock()
     active = 0
     peak = 0
@@ -790,9 +791,9 @@ def test_document_batch_overlaps_bounded_independent_verification(disk):
             active += 1
             peak = max(peak, active)
             started += 1
-            first_pair = started <= 2
+            first_batch = started <= 4
         try:
-            if first_pair:
+            if first_batch:
                 barrier.wait()
             pdf_source._verify(stream, artifact)
         finally:
@@ -802,4 +803,4 @@ def test_document_batch_overlaps_bounded_independent_verification(disk):
     assert pdf_source.verified_document_batch(
         artifacts, format_name="pdf", verify=verify
     ) == {artifact["filename"] for artifact in artifacts}
-    assert started == 3 and peak == 2 and active == 0
+    assert started == 5 and peak == 4 and active == 0
