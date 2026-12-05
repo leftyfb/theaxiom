@@ -195,3 +195,34 @@ def test_exact_original_asset_link(kind, extension):
     assert nps_catalog.document_candidate(item)["format"] == kind
     with pytest.raises(ValueError, match="missing or ambiguous"):
         nps_catalog.parse_original_link(f'<a href="{path}?token=other">Wrong</a>'.encode(), item)
+
+
+@pytest.mark.parametrize("value", ["", "Map – Québec", "𐐀", "\x7f", "\x00", "\n", "\x1f", "\ud800", "\udfff", "x" * (item_catalog.MAX_FIELD + 1), None])
+def test_text_validation_matches_original_policy(value):
+    expected = (isinstance(value, str) and len(value) <= item_catalog.MAX_FIELD
+                and not any(ord(ch) < 32 or 0xD800 <= ord(ch) <= 0xDFFF for ch in value))
+    assert item_catalog._text(value) == expected
+
+
+def test_selection_snapshot_validates_each_list_once_and_rejects_invalid_edits(isolated, monkeypatch):
+    provider = nps_catalog.PROVIDER
+    _, _, rows = nps_catalog.parse_page(response(1, 3), 1, 3)
+    revision = item_catalog.replace(provider, rows)
+    revision = item_catalog.select(provider, revision, [rows[0]["id"]], True)
+    original = item_catalog.validate_item
+    checked = []
+    def track(item):
+        checked.append(item["id"])
+        return original(item)
+    monkeypatch.setattr(item_catalog, "validate_item", track)
+    actual, selected, current, retained = item_catalog.selection_state(provider)
+    assert actual == revision
+    assert list(selected) == [rows[0]["id"]]
+    assert len(current) == 3 and not retained
+    assert len(checked) == 4
+    path = item_catalog._path(provider)
+    state = json.loads(path.read_bytes())
+    state["selected"][0]["title"] = "Invalid\ntext"
+    path.write_text(json.dumps(state))
+    with pytest.raises(ValueError):
+        item_catalog.selection_state(provider)

@@ -31,9 +31,13 @@ def _path(provider):
     return storage_settings.SETTINGS_PATH.with_name("item-catalog-" + provider + ".json")
 
 
+_INVALID_TEXT = re.compile(r"[\x00-\x1f\ud800-\udfff]")
+
+
 def _text(value):
+    # Scan in the regex engine rather than invoking Python for every character.
     return (isinstance(value, str) and len(value) <= MAX_FIELD
-            and not any(ord(ch) < 32 or 0xD800 <= ord(ch) <= 0xDFFF for ch in value))
+            and _INVALID_TEXT.search(value) is None)
 
 
 def validate_item(item):
@@ -255,7 +259,11 @@ def selection_state(provider):
     """Read selection, discovery and retained reviewed metadata atomically."""
     with LOCK:
         state = _load(provider)
-        return state["revision"], _items(state["selected"]), _items(state["items"]), _items(state["retained"])
+        # _load already validated all three lists, including unique identities.
+        # Build indexes without repeating the full metadata validation pass.
+        return (state["revision"], {item["id"]: item for item in state["selected"]},
+                {item["id"]: item for item in state["items"]},
+                {item["id"]: item for item in state["retained"]})
 
 
 def selection(provider):
