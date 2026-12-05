@@ -30,6 +30,14 @@
       function transferStatus(job, replacement = false) {
         const state = job?.state;
         if (!['downloading','retrying','verifying','cancelling','publishing','queued','pausing'].includes(state)) return null;
+        const stage = {extracting:'Extracting GIS features', generating:'Generating vector tiles',
+          packaging:'Packaging PMTiles', ready:'Ready to publish'}[job.conversion_stage];
+        if (stage && state === 'verifying') {
+          const elapsed = Number.isFinite(job.conversion_started_at) ?
+            ' · ' + Math.max(0, Math.floor((Date.now()/1000 - job.conversion_started_at)/60)) + ' min elapsed' : '';
+          return {label:stage, text:stage + elapsed, progress:stage + elapsed,
+            percent:null, transferPercent:null, verification:true};
+        }
         const bytes = job.downloaded_bytes, total = job.expected_bytes;
         const knownBytes = Number.isFinite(bytes) && bytes >= 0;
         const knownTotal = Number.isFinite(total) && total > 0;
@@ -1380,8 +1388,8 @@
           <div class="editor-wide"><label for="catalog-title">Source name</label><input id="catalog-title" name="title" required maxlength="512"></div>
           <div class="editor-wide"><label for="catalog-url">Download URL</label><input id="catalog-url" name="source_url" type="url" maxlength="512">
             <small>Direct HTTP(S) download URL, if available.</small></div>
-          <div><label for="catalog-format">Content format</label><select id="catalog-format" name="format"><option value="unspecified">Auto / not yet specified</option><option value="zim">Kiwix / ZIM</option><option value="pmtiles">PMTiles map</option><option value="zip">GIS ZIP map overlay</option><option value="pdf">PDF</option><option value="epub">EPUB</option><option value="json">JSON data</option><option value="csv">CSV data</option><option value="kolibri">Kolibri education</option><option value="catalog">Managed catalog</option></select></div>
-          <div class="editor-wide" id="gis-picker"><details><summary>Find USGS regional trail or contour maps</summary>
+          <div><label for="catalog-format">Content format</label><select id="catalog-format" name="format"><option value="unspecified">Auto / not yet specified</option><option value="zim">Kiwix / ZIM</option><option value="pmtiles">PMTiles map</option><option value="pdf">PDF</option><option value="epub">EPUB</option><option value="json">JSON data</option><option value="csv">CSV data</option><option value="kolibri">Kolibri education</option><option value="catalog">Managed catalog</option></select></div>
+          <div class="editor-wide" id="gis-picker" hidden><details><summary>Find USGS regional trail or contour maps</summary>
             <label for="gis-role">Dataset</label><select id="gis-role"><option value="trails">Trails</option><option value="contours">Contours</option></select>
             <label for="gis-bounds">Region (west, south, east, north in decimal degrees)</label><input id="gis-bounds" placeholder="-73.5,41.2,-69.9,42.9">
             <button type="button" class="button" id="gis-search">Find regional products</button><p class="source-note" id="gis-feedback" role="status"></p>
@@ -1579,7 +1587,7 @@
     </section>
     <p id="source-filter-empty" class="empty" hidden>No sources match the selected filters.</p>
     <div id="source-cards">
-    {% for source in (catalog|default({})).sources|default([]) %}
+    {% for source in (catalog|default({})).sources|default([]) if not source.configuration.get('map_overlay') %}
       {% set pub = source.publication %}
       {% set publication_label = 'Publication status unavailable' if pub.error else 'Published · available in library' if pub.published else ((pub.publication_reason or 'Reader unavailable') if pub.ready_for_publication else 'Enabled · reader unavailable') if pub.enabled else 'Unpublished · ready to publish' if pub.serving else 'Verified · ready to publish' if pub.ready_for_publication else 'Unpublished · ' + pub.publication_reason if pub.publication_reason else 'Unpublished · reader not ready' %}
       <div class="source-row">
@@ -1623,6 +1631,28 @@
           <p class="source-note" data-field="rate" hidden></p>
           <p data-field="detail" class="source-note" hidden></p>
         </div>
+        {% if source.configuration.format == 'pmtiles' and not source.configuration.get('map_overlay') %}
+        <details class="map-overlay-manager" data-map-overlays>
+          <summary>Map overlays</summary>
+          <p class="source-note">Choose regions, review official product sizes, then select the datasets to download. Existing regional installations appear below.</p>
+          <div class="map-overlay-filters">
+            <label>Layer <select data-overlay-role><option value="trails">USGS trails</option><option value="contours">Elevation contours</option></select></label>
+            <label>State or territory <select data-overlay-region><option value="">Choose a region</option></select></label>
+            <label>Filter products <input data-overlay-search type="search" placeholder="Product or region name"></label>
+            <button class="button" type="button" data-overlay-find>Find products</button>
+          </div>
+          <p class="source-note" data-overlay-feedback role="status" aria-live="polite"></p>
+          <div class="source-actions">
+            <button class="button" type="button" data-overlay-select-all>Select all shown</button>
+            <button class="button" type="button" data-overlay-select-none>Deselect all</button>
+            <button class="button" type="button" data-overlay-bulk="download">Download selected</button>
+            <button class="button" type="button" data-overlay-bulk="publish">Publish selected</button>
+            <button class="button" type="button" data-overlay-bulk="update">Update selected</button>
+            <button class="button danger-action" type="button" data-overlay-bulk="remove">Remove selected</button>
+          </div>
+          <div data-overlay-results></div>
+        </details>
+        {% endif %}
         {% set document = source.adapter in ('pdf','epub') %}
         {% set url_managed = source.configuration.source_url|default('', true)|trim %}
         {% set discovery = source.discovery|default({}) %}
@@ -4641,7 +4671,7 @@
         const status = installedSource ?
           (Number.isSafeInteger(installedBytes) && installedBytes > 0 ? size(installedBytes) : 'Installed · size unavailable') :
           stale ? 'Stale sample — status unknown' :
-          !job ? 'Waiting for status' : (indexStatus(job) ? 'Building search index' : labels[job.state] || 'Status unknown') +
+          !job ? 'Waiting for status' : (transferStatus(job)?.label || indexStatus(job) || labels[job.state] || 'Status unknown') +
             (job.automatic_retry_count ? ' · automatic retries: ' + job.automatic_retry_count + ' of 3' : '');
         put('status', status);
         field('status').className = 'badge' + (installedSource || verified ?
@@ -4666,7 +4696,7 @@
         } else {
           verify.removeAttribute('value');
         }
-        put('verification-label', checking ? (indexStatus(job) || (sample ? checksumLabel(sample) :
+        put('verification-label', checking ? (transfer?.label && job?.conversion_stage ? transfer.text : indexStatus(job) || (sample ? checksumLabel(sample) :
           'Checksum / publishing in progress — percentage unavailable.')) : '');
         put('rate', transfer?.rate || '');
         put('detail', verified ? '' : job?.detail || '');
@@ -5915,6 +5945,195 @@
   document.addEventListener('visibilitychange',()=>{clearTimeout(timer);if(!document.hidden)refresh()});
   window.axiomRefreshUpdateStatus=refresh;
   refresh();
+})();
+</script>
+<script>
+// The parent card is the only visible map administration entry. Overlay
+// records retain their existing source IDs, acquisition jobs and publication.
+(() => {
+  const manager = document.querySelector('[data-map-overlays]');
+  if (!manager) return;
+  const regions = {
+    'Alabama':[-89,30,-85,35],'Alaska':[-180,51,-129,72],'Arizona':[-115,31,-109,37],
+    'Arkansas':[-95,33,-89,37],'California':[-125,32,-114,42],'Colorado':[-109,37,-102,41],
+    'Connecticut':[-74,41,-71,43],'Delaware':[-76,38,-75,40],'District of Columbia':[-78,38,-76,40],
+    'Florida':[-88,24,-80,32],'Georgia':[-86,30,-80,35],'Hawaii':[-161,18,-154,23],
+    'Idaho':[-118,42,-111,49],'Illinois':[-92,37,-87,43],'Indiana':[-88,37,-84,42],
+    'Iowa':[-97,40,-90,44],'Kansas':[-103,37,-94,40],'Kentucky':[-90,36,-81,40],
+    'Louisiana':[-94,28,-88,34],'Maine':[-72,43,-66,48],'Maryland':[-80,37,-75,40],
+    'Massachusetts':[-74,41,-69,43],'Michigan':[-91,41,-82,49],'Minnesota':[-98,43,-89,50],
+    'Mississippi':[-92,30,-88,35],'Missouri':[-96,35,-89,41],'Montana':[-117,44,-104,49],
+    'Nebraska':[-105,40,-95,43],'Nevada':[-120,35,-114,42],'New Hampshire':[-73,42,-70,46],
+    'New Jersey':[-75,38,-73,42],'New Mexico':[-109,31,-103,37],'New York':[-80,40,-71,46],
+    'North Carolina':[-85,33,-75,37],'North Dakota':[-104,45,-96,49],'Ohio':[-85,38,-80,42],
+    'Oklahoma':[-103,33,-94,37],'Oregon':[-125,42,-116,47],'Pennsylvania':[-81,39,-74,43],
+    'Rhode Island':[-72,41,-71,42],'South Carolina':[-84,32,-78,35],'South Dakota':[-104,42,-96,46],
+    'Tennessee':[-91,34,-81,37],'Texas':[-107,25,-93,37],'Utah':[-114,37,-109,42],
+    'Vermont':[-74,42,-71,46],'Virginia':[-84,36,-75,40],'Washington':[-125,45,-116,49],
+    'West Virginia':[-83,37,-77,41],'Wisconsin':[-93,42,-86,47],'Wyoming':[-111,41,-104,45],
+    'Puerto Rico':[-68,17,-65,19],'US Virgin Islands':[-65,17,-64,19],
+    'Guam':[144,13,145,14],'Northern Mariana Islands':[145,14,146,21],
+    'American Samoa':[-172,-15,-168,-11]
+  };
+  const region = manager.querySelector('[data-overlay-region]');
+  for (const name of Object.keys(regions).sort()) region.add(new Option(name, name));
+  const role = manager.querySelector('[data-overlay-role]');
+  const search = manager.querySelector('[data-overlay-search]');
+  const results = manager.querySelector('[data-overlay-results]');
+  const feedback = manager.querySelector('[data-overlay-feedback]');
+  const choices = new Set();
+  let products = [], snapshot = null, busy = false;
+  const get = () => fetch('/api/sources', {cache:'no-store',headers:{'X-Axiom-Omit-Artwork':'1'}})
+    .then(async r => {const data=await r.json(); if(!r.ok)throw Error(data.error||'Catalog unavailable'); return data});
+  async function post(url, body) {
+    const response = await fetch(url,{method:'POST',headers:{...window.axiomCsrfHeaders(), 'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok)throw Error(data.error||'Operation failed (HTTP '+response.status+')');
+    return data;
+  }
+  const installed = () => (snapshot?.sources||[]).filter(s=>s.configuration?.map_overlay);
+  const known = product => installed().find(s=>s.configuration.source_url===product.url);
+  const identifier = product => known(product)?.source_id || 'map-'+product.role+'-'+product.id.slice(0,20);
+  const fmt = bytes => Number.isFinite(bytes) && bytes>0 ? (bytes/1048576).toFixed(1)+' MiB' : 'size unavailable';
+  function render() {
+    const filter=search.value.trim().toLowerCase();
+    results.replaceChildren();
+    const entries = [...products.map(product=>({product,source:known(product)}))];
+    for(const source of installed())if(!entries.some(entry=>entry.source?.source_id===source.source_id))
+      entries.push({source,product:null});
+    for(const entry of entries) {
+      const {product,source}=entry;
+      const title=product?.title||source.profile.title;
+      if(filter && !title.toLowerCase().includes(filter) &&
+         !(source?.profile?.edition||'').toLowerCase().includes(filter))continue;
+      const sid=source?.source_id||identifier(product);
+      const row=document.createElement('div');
+      row.className='layer-option';
+      row.style.cssText='padding:.5rem 0;border-top:1px solid var(--line)';
+      const label=document.createElement('label');
+      const checkbox=document.createElement('input');
+      checkbox.type='checkbox';checkbox.checked=choices.has(sid);checkbox.value=sid;
+      checkbox.addEventListener('change',()=>checkbox.checked?choices.add(sid):choices.delete(sid));
+      label.append(checkbox,document.createTextNode(' '+title));
+      const note=document.createElement('small');
+      note.style.cssText='display:block;margin-left:1.5rem;color:var(--muted)';
+      const state=source?.replacement?.state?'Update: '+source.replacement.state:
+        source?.publication?.published?'Published':source?.installed_verified?'Ready to publish':
+        source?.acquisition?.state||'Not downloaded';
+      note.textContent=[product?.role||source?.configuration?.map_overlay,product?.format,
+        'Download '+fmt(product?.size),source?.artifact?.bytes&&'Installed '+fmt(source.artifact.bytes),
+        state,source?.acquisition?.conversion_stage&&'Conversion: '+source.acquisition.conversion_stage,
+        source?.acquisition?.detail,source?.replacement?.error,product?.published||source?.profile?.edition]
+        .filter(Boolean).join(' · ');
+      row.append(label,note);results.append(row);
+    }
+    if(!entries.length)results.textContent='No packages found. Select a region to search official products.';
+  }
+  async function refresh(){snapshot=await get();render()}
+  search.addEventListener('input',render);
+  manager.querySelector('[data-overlay-select-all]').addEventListener('click',()=>{
+    for(const input of results.querySelectorAll('input[type=checkbox]'))choices.add(input.value);
+    render();
+  });
+  manager.querySelector('[data-overlay-select-none]').addEventListener('click',()=>{choices.clear();render()});
+  manager.querySelector('[data-overlay-find]').addEventListener('click',async()=>{
+    if(!region.value){feedback.textContent='Choose a state or territory first.';return}
+    feedback.textContent='Searching official USGS products…';
+    try{
+      const response=await fetch('/api/map-products?'+new URLSearchParams({
+        role:role.value,bbox:regions[region.value].join(',')}));
+      const data=await response.json();
+      if(!response.ok)throw Error(data.error||'Product search failed');
+      products=data.products;
+      feedback.textContent=products.length+' products found for '+region.value+
+        (products.length>=500?' (result limit reached; select a smaller region)':'')+
+        '. Select packages explicitly before downloading.';
+      await refresh();
+    }catch(error){feedback.textContent=error.message}
+  });
+  async function act(action,sid,extra={}) {
+    return post('/api/action',{action,source_id:sid,revision:snapshot.revision,...extra});
+  }
+  async function create(product){
+    const source_id=identifier(product);
+    const fields={format:'zip',title:(product.title+' — '+product.role).slice(0,512),
+      source_url:product.url,publisher:'US Geological Survey',edition:product.published||product.updated||'',
+      license:'USGS public domain; retain contributor attribution. Coverage does not establish public access or safety.',
+      provenance:('USGS TNM product '+product.id+'; published '+product.published+'; '+product.url).slice(0,512),
+      map_overlay:product.role,map_overlay_layer:product.role,
+      map_input_layer:product.role==='trails'?'Trans_TrailSegment':'Elev_Contour',
+      update_method:'gis',update_policy:'notify'};
+    await post('/api/sources',{operation:'add',source_id,fields,revision:snapshot.revision});
+    await refresh();return source_id;
+  }
+  manager.querySelectorAll('[data-overlay-bulk]').forEach(button=>button.addEventListener('click',async()=>{
+    if(busy||!choices.size){feedback.textContent='Select one or more packages first.';return}
+    const operation=button.dataset.overlayBulk;
+    const selected=[...choices];
+    if(operation==='remove'&&!confirm('Remove '+selected.length+' selected regional packages and their downloaded files?'))return;
+    if(operation==='download'&&!confirm('Download '+selected.length+' selected regional packages? Review available storage first.'))return;
+    if(operation==='publish'&&!confirm('Publish selected verified regions? Confirm the recorded USGS rights and contributor attribution.'))return;
+    busy=true;manager.setAttribute('aria-busy','true');
+    try{
+      await refresh();
+      let done=0;
+      for(const sid of selected){
+        let source=installed().find(s=>s.source_id===sid);
+        const product=products.find(p=>identifier(p)===sid);
+        feedback.textContent=operation+' '+(done+1)+' of '+selected.length+': '+(source?.profile.title||product?.title||sid);
+        try{
+          if(operation==='download'){
+            if(!source){if(!product)throw Error('Select an official product first'); await create(product);source=installed().find(s=>s.source_id===sid)}
+            if(!source.installed_verified){
+              const state=source.acquisition?.state;
+              const complete=source.acquisition?.retained===true &&
+                Number.isSafeInteger(source.acquisition?.expected_bytes) &&
+                source.acquisition.expected_bytes>=96 &&
+                source.acquisition.downloaded_bytes===source.acquisition.expected_bytes;
+              await act(complete&&['failed','paused','interrupted'].includes(state)?'zim-revalidate':
+                state==='failed'?'zim-retry':state==='paused'||state==='interrupted'?'zim-resume':'zim-download',sid);
+            }
+          }else if(!source)throw Error('Package has not been added');
+          else if(operation==='publish'){
+            if(source.replacement?.state==='verified')
+              await act('zim-replacement-activate',sid,{confirm_restart:true,expected_replacement:source.replacement.review_token});
+            else if(source.installed_verified&&!source.publication?.published)
+              await post('/api/publication',{source_id:sid,enabled:true,acknowledge_rights:true,revision:snapshot.revision});
+            else if(!source.installed_verified)throw Error('Download and verify before publishing');
+          }else if(operation==='update'){
+            if(!source.installed_verified)throw Error('Install this region first');
+            const check=await post('/api/update-check',{source_id:sid,revision:snapshot.revision});
+            if(check.state==='update_available'){
+              await act('zim-replacement-update',sid,{candidate_sha256:check.candidate_token});
+            }else if(check.state!=='up_to_date')throw Error(check.evidence||'Update status unavailable');
+          }else if(operation==='remove'){
+            if(source.acquisition?.active)throw Error('Stop the active acquisition first');
+            const replacement=source.replacement;
+            if(['downloading','retrying','verifying','cancelling'].includes(replacement?.state))
+              throw Error('Stop the active regional update first');
+            if(['verified','rolled_back'].includes(replacement?.state)&&replacement.sha256)
+              await act('zim-replacement-delete-verified',sid,
+                {candidate_sha256:replacement.sha256,confirm:true});
+            else if(['prepared','failed','interrupted','cancelled'].includes(replacement?.state))
+              await act('zim-replacement-discard',sid);
+            if(source.installed_verified){
+              const plan=await act('delete-downloaded-files',sid);
+              await act('delete-downloaded-files',sid,{confirmation:plan.confirmation});
+            }else if(['paused','failed','interrupted'].includes(source.acquisition?.state)&&
+              source.acquisition?.downloaded_bytes>0){
+              await act('zim-cancel',sid);
+            }
+            await post('/api/sources',{operation:'remove',source_id:sid,fields:{},revision:snapshot.revision});
+          }
+          done++;choices.delete(sid);await refresh();
+        }catch(error){feedback.textContent='Stopped after '+done+' packages: '+error.message;return}
+      }
+      feedback.textContent=done+' packages processed. Active downloads continue in the background.';
+    }catch(error){feedback.textContent=error.message}
+    finally{busy=false;manager.removeAttribute('aria-busy');await refresh().catch(()=>{})}
+  }));
+  refresh().catch(error=>{feedback.textContent=error.message});
+  setInterval(()=>{if(manager.open&&!busy)refresh().catch(()=>{})},5000);
 })();
 </script>
 <script src="/api/update-notifications.js" data-scope="admin"></script></body>

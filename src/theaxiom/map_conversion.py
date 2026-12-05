@@ -11,9 +11,26 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 import zipfile
+
+
+def validate_tools(*, which=shutil.which, run=subprocess.run):
+    """Fail before acquisition if a converter cannot run on this host."""
+    for name, command in (("ogr2ogr", ["--version"]), ("tippecanoe", ["--version"]),
+                          ("pmtiles", ["--help"])):
+        executable = which(name)
+        if not executable:
+            raise ValueError(f"GIS conversion requires {name} installed on this server and available in PATH")
+        try:
+            result = run([executable, *command], stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, timeout=10, check=False)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise ValueError(f"GIS converter {name} cannot run on this server architecture: {exc}") from exc
+        if result.returncode != 0:
+            raise ValueError(f"GIS converter {name} failed its startup check (exit {result.returncode}); install a compatible executable")
 
 
 def verify_gis_zip(stream, *, stopped=lambda: False):
@@ -93,7 +110,8 @@ def wait_for_conversion(process, *, stopped, check_storage):
 
 def build(source, output, *, input_layer, output_layer, provenance,
           stopped=lambda: False, check_storage=lambda: None,
-          source_is_zip=False, write_manifest=True):
+          source_is_zip=False, write_manifest=True, progress=lambda stage: None):
+    validate_tools()
     # Preserve the parent process descriptor path for verified staged inputs.
     # Resolving /proc/self/fd can lose the pinned inode or produce a deleted pathname.
     source = Path(source)
@@ -115,6 +133,7 @@ def build(source, output, *, input_layer, output_layer, provenance,
         mbtiles = Path(tmp) / "overlay.mbtiles"
         archive = Path(tmp) / "overlay.pmtiles"
         log = Path(tmp) / "conversion.log"
+        progress("extracting")
         dataset = gdal_source(source, force_zip=source_is_zip)
         # FileGDB uses random access across compressed ZIP members; repeated
         # decompression is prohibitively slow for dense contour datasets.
@@ -143,6 +162,7 @@ def build(source, output, *, input_layer, output_layer, provenance,
                             check_storage()
                             out.write(chunk)
                 dataset = str(extracted)
+        progress("generating")
         with log.open("w+b") as diagnostics:
             with subprocess.Popen(
                 ["ogr2ogr", "-f", "GeoJSONSeq", "/vsistdout/", dataset,
@@ -169,6 +189,7 @@ def build(source, output, *, input_layer, output_layer, provenance,
                 finally:
                     if ogr.poll() is None:
                         ogr.kill()
+            progress("packaging")
             with subprocess.Popen(["pmtiles", "convert", str(mbtiles), str(archive)],
                                   stdout=diagnostics, stderr=diagnostics) as converter:
                 try:

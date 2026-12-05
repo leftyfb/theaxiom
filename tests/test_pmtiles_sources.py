@@ -42,7 +42,8 @@ def test_only_published_overlay_records_are_exposed(monkeypatch):
         "published": record["source_id"] == "a", "path": "/api/library/pmtiles/" + record["source_id"]})
     assert pmtiles_source.published_overlays(records) == [{
         "id": "a", "role": "trails", "layer": "trails", "title": "Trails",
-        "archive": "/api/library/pmtiles/a/map.pmtiles"}]
+            "provider": "Other", "coverage": "Trails", "edition": "", "attribution": "",
+            "archive": "/api/library/pmtiles/a/map.pmtiles"}]
 
 
 def test_gis_package_prepares_verified_overlay(disk, monkeypatch):
@@ -111,6 +112,21 @@ def test_map_publication_range_and_unpublish(app, disk):
     revision = request("/api/sources")["revision"]
     request("/api/publication", dict(source_id="fixture-map", enabled=False, revision=revision))
     request(path + "/map.pmtiles", status=403, get_headers={"Range": "bytes=0-15"})
+
+
+def test_regional_overlay_catalog_record_remains_manageable(app):
+    request, _ = app
+    fields = dict(format="zip", title="Massachusetts trails", publisher="US Geological Survey",
+                  edition="2026-02-12", license="USGS public domain",
+                  source_url="https://prd-tnm.s3.amazonaws.com/StagedProducts/fixture.zip",
+                  map_overlay="trails", map_overlay_layer="trails",
+                  map_input_layer="Trans_TrailSegment", update_method="gis",
+                  update_policy="notify")
+    result = mutate(request, request("/api/sources"), "add", fields, sid="map-trails-massachusetts")
+    assert any(source["source_id"] == "map-trails-massachusetts" for source in result["sources"])
+    assert any(source["source_id"] == "map-trails-massachusetts"
+               for source in request("/api/sources")["sources"])
+    assert "Massachusetts trails" not in request("/")
 
 
 def test_world_seed_upgrade_adds_once_and_preserves_removed_sources(tmp_path):

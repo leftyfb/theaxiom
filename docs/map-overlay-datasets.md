@@ -1,8 +1,17 @@
 # Offline topography and USGS trails: source and conversion record
 
-Issue #258 tracks the integration. This document records the selected official
-upstreams and the current conversion tool; the application does **not yet**
-download, publish or display either overlay.
+Issue #258 tracks the integration. The map reader combines independently
+published regional overlays with the existing OSM basemap. The OSM World
+admin card manages the underlying packages; no geographic coordinates are
+required in the normal selection flow.
+
+On a fresh installation, run `scripts/install_map_conversion_tools.sh` on
+the application host before acquiring GIS archives. It checks each existing
+executable before installing anything, builds PMTiles for the host architecture
+if needed, then validates ogr2ogr, tippecanoe and pmtiles. A compatible Go
+toolchain is required if PMTiles is absent or incompatible. The application
+also checks all three tools before starting each GIS acquisition and reports
+which dependency failed. Do not copy an AMD64 executable to an ARM64 host.
 
 ## Source selection
 

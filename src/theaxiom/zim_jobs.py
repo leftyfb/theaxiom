@@ -308,7 +308,8 @@ def start_candidate_acquisition(sid, config, *, automatic_job=None, activity_tri
                 if recovering or automatic_job or candidate["state"] not in {"failed", "interrupted", "cancelled"} or not offset or candidate.get("artifact"):
                     raise ValueError("Restart requires an inactive replacement with retained staging")
                 restart_from, offset, validator = offset, 0, None
-            complete = zim_source.complete_pinned_staging(configuration, offset)
+            complete = zim_source.complete_pinned_staging(configuration, offset, validator=validator,
+                                                           observed_total=candidate.get("expected_bytes"))
             expected = int(configuration["expected_size_bytes"] or 0)
             if expected and offset >= expected and not complete:
                 raise ValueError("Staged archive is complete or oversized but cannot be verified; bytes retained for review")
@@ -409,7 +410,8 @@ def _retry_archive(transfer, staging_id, signal, offset, validator, load, persis
             if retained != job["downloaded_bytes"]:
                 raise ValueError("Staged ZIM size changed during retry backoff")
             stable = pdf_transport.resume_validator(job.get("etag"), job.get("last_modified")) if retained else None
-            complete = zim_source.complete_pinned_staging(job["configuration"], retained)
+            complete = zim_source.complete_pinned_staging(job["configuration"], retained, validator=stable,
+                                                           observed_total=job.get("expected_bytes"))
             expected = int(job["configuration"]["expected_size_bytes"] or 0)
             if expected and retained >= expected and not complete:
                 raise ValueError("Staged archive is complete or oversized but cannot be verified; bytes retained for review")
@@ -457,7 +459,7 @@ def _run_candidate(sid, configuration, guard, signal, offset, validator, *, rest
                 return
             validator_changed = any(key in metadata and metadata[key] != candidate.get(key)
                                     for key in ("etag", "last_modified"))
-            if now - last < 0.5 and not metadata.get("verifying") and not validator_changed:
+            if now - last < 0.5 and not metadata.get("verifying") and not metadata.get("conversion_stage") and not validator_changed:
                 return
             if candidate["state"] == "downloading" and not metadata.get("verifying"):
                 candidate.update(_transfer_sample(current, offset, now - begun))
@@ -469,10 +471,16 @@ def _run_candidate(sid, configuration, guard, signal, offset, validator, *, rest
             if metadata.get("verifying") and candidate["state"] != "cancelling":
                 # A verification callback must not erase a pending stop request.
                 candidate["state"] = "verifying"
+                candidate.pop("conversion_stage", None)
+                candidate.pop("conversion_started_at", None)
                 if "checksum_bytes" in metadata:
                     _record_checksum(candidate, metadata)
                 elif "index_rows" in metadata:
                     _record_index(candidate, metadata)
+            if metadata.get("conversion_stage") and candidate["state"] != "cancelling":
+                candidate["state"] = "verifying"
+                candidate["conversion_stage"] = metadata["conversion_stage"]
+                candidate["conversion_started_at"] = candidate.get("conversion_started_at") or time.time()
             _save_candidate(candidate)
         last = now
 
@@ -481,7 +489,8 @@ def _run_candidate(sid, configuration, guard, signal, offset, validator, *, rest
         last, offset, begun = 0.0, start, time.monotonic()
         return zim_source.download_resumable(
             sid, configuration, offset=start, validator=stable, promote_lock=LOCK,
-            staging_id=sid + "-candidate", progress=progress, stopped=signal.is_set, write_lock=_write_lock, **kwargs)
+            staging_id=sid + "-candidate", progress=progress, stopped=signal.is_set, write_lock=_write_lock,
+            observed_total=load().get("expected_bytes"), **kwargs)
 
     try:
         artifact = _retry_archive(transfer, sid + "-candidate", signal, offset, validator, load, _save_candidate,
@@ -1300,7 +1309,8 @@ def start(sid, config, *, resume=False, restart=False, retry=False, activity_tri
                     raise ValueError("No matching paused ZIM download")
                 offset = staged_size(sid)
                 validator = pdf_transport.resume_validator(old.get("etag"), old.get("last_modified")) if offset else None
-                complete = zim_source.complete_pinned_staging(configuration, offset)
+                complete = zim_source.complete_pinned_staging(configuration, offset, validator=validator,
+                                                               observed_total=old.get("expected_bytes"))
                 expected = int(configuration["expected_size_bytes"] or 0)
                 if expected and offset >= expected and not complete:
                     raise ValueError("Staged archive is complete or oversized but cannot be verified; bytes retained for review")
@@ -1331,7 +1341,8 @@ def start(sid, config, *, resume=False, restart=False, retry=False, activity_tri
             with (pdf_source._directory("staging", writing=True, format_name="zim") as (sfd, sm, _),
                   pdf_source._directory("library", writing=True, format_name=configuration["format"]) as (_, lm, reserve)):
                 cap = os.fstatvfs(sfd)
-                need = 0 if zim_source.complete_pinned_staging(configuration, offset) else max(zim_source.minimum_bytes(configuration["format"]), (int(configuration["expected_size_bytes"] or 0) - offset))
+                need = 0 if zim_source.complete_pinned_staging(configuration, offset, validator=validator,
+                                observed_total=old.get("expected_bytes") if old else None) else max(zim_source.minimum_bytes(configuration["format"]), (int(configuration["expected_size_bytes"] or 0) - offset))
                 if sm != lm or cap.f_flag & os.ST_RDONLY or cap.f_bavail * cap.f_frsize < reserve + need:
                     raise ValueError("Insufficient writable ZIM storage capacity")
             job.pop("speed_bytes_per_second", None)
@@ -1486,10 +1497,16 @@ def _run(job, guard, signal, offset, validator, *, local=False, restart_from=0):
                 job["expected_bytes"] = total
             if metadata.get("verifying") and job["state"] not in {"pausing", "cancelling"}:
                 job["state"] = "verifying"
+                job.pop("conversion_stage", None)
+                job.pop("conversion_started_at", None)
                 if "checksum_bytes" in metadata:
                     _record_checksum(job, metadata)
                 elif "index_rows" in metadata:
                     _record_index(job, metadata)
+            if metadata.get("conversion_stage") and job["state"] not in {"pausing", "cancelling"}:
+                job["state"] = "verifying"
+                job["conversion_stage"] = metadata["conversion_stage"]
+                job["conversion_started_at"] = job.get("conversion_started_at") or time.time()
             if now - last >= 1 or metadata.get("verifying") or current == offset:
                 job.update(_transfer_sample(current, offset, now - begun))
                 save(job)
@@ -1522,7 +1539,8 @@ def _run(job, guard, signal, offset, validator, *, local=False, restart_from=0):
                 return zim_source.download_resumable(
                     sid, job["configuration"], offset=start,
                     validator=stable, progress=progress, stopped=signal.is_set,
-                    promote_lock=LOCK, promoting=promoting, write_lock=_write_lock, **kwargs)
+                    promote_lock=LOCK, promoting=promoting, write_lock=_write_lock,
+                    observed_total=job.get("expected_bytes"), **kwargs)
             artifact = _retry_archive(transfer, sid, signal, offset, validator, lambda: job, save,
                                       restart_from=restart_from)
         job.pop("promotion_intent", None)

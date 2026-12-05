@@ -32,7 +32,8 @@ def overlay_name(source_id, digest, config):
     return f"{source_id}.{digest}.{hashlib.sha256(projection.encode()).hexdigest()[:16]}.pmtiles"
 
 
-def prepare_overlay(fd, source_id, digest, config, *, available, check_mount, stopped):
+def prepare_overlay(fd, source_id, digest, config, *, available, check_mount, stopped,
+                    progress=lambda stage: None):
     """Convert the verified GIS ZIP before its source edition is promoted."""
     from . import map_conversion
     name = overlay_name(source_id, digest, config)
@@ -46,6 +47,7 @@ def prepare_overlay(fd, source_id, digest, config, *, available, check_mount, st
                     if stopped():
                         raise InterruptedError("Map conversion cancelled")
                     sha.update(block)
+            progress("ready")
             return {"filename": name, "sha256": sha.hexdigest(), "bytes": info.st_size}
         except FileNotFoundError:
             pass
@@ -62,12 +64,13 @@ def prepare_overlay(fd, source_id, digest, config, *, available, check_mount, st
                 output_layer=config["map_overlay_layer"],
                 provenance=config.get("provenance") or f'{config["source_url"]} (SHA-256: {digest})',
                 stopped=stopped, check_storage=check_storage,
-                source_is_zip=True, write_manifest=False)
+                source_is_zip=True, write_manifest=False, progress=progress)
             if stopped():
                 raise InterruptedError("Map conversion cancelled")
             check_storage()
             os.link(temp, name, src_dir_fd=root, dst_dir_fd=root, follow_symlinks=False)
             os.fsync(root)
+            progress("ready")
             return {"filename": name, "sha256": result["sha256"], "bytes": result["bytes"]}
         finally:
             try:
@@ -136,12 +139,16 @@ def published_overlays(records):
         config = record["configuration"]
         role = config.get("map_overlay")
         layer = config.get("map_overlay_layer")
-        if (config.get("format") not in {"pmtiles", "zip"} or role not in {"trails", "contours"}
+        if (config.get("format") not in {"pmtiles", "zip"} or not isinstance(role, str)
+                or not re.fullmatch(r"[a-z][a-z0-9_-]{0,30}", role)
                 or not isinstance(layer, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,62}", layer)):
             continue
         state = status(record)
         if state["published"]:
             result.append({"id": record["source_id"], "role": role, "layer": layer,
-                           "title": record["profile"]["title"],
+                           "title": record["profile"]["title"], "provider": record["profile"].get("publisher") or "Other",
+                           "coverage": config.get("coverage") or record["profile"]["title"],
+                           "edition": record["profile"].get("edition") or "",
+                           "attribution": config.get("provenance") or record["profile"].get("publisher") or "",
                            "archive": state["path"] + "/map.pmtiles"})
     return result

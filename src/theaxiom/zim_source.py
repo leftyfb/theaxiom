@@ -256,17 +256,23 @@ def discard_partial(source_id):
         os.fsync(fd)
 
 
-def complete_pinned_staging(config, offset):
-    """A complete, independently pinned snapshot can be verified without HTTP."""
+def complete_pinned_staging(config, offset, *, validator=None, observed_total=None):
+    """Reuse exact retained bytes with a pinned checksum or strong publisher validator."""
     _, expected, digest = candidate(config)
-    return bool(expected and offset == expected and
-                (digest or publisher_sha1(config) or publisher_md5(config)))
+    if expected and offset == expected and (digest or publisher_sha1(config) or publisher_md5(config)):
+        return True
+    from . import pdf_transport, tnm_catalog
+    return bool(config["format"] == "zip" and tnm_catalog.official_archive_url(config["source_url"])
+                and pdf_transport.STRONG_ETAG.fullmatch(validator or "")
+                and (not config.get("map_etag") or config["map_etag"] == validator)
+                and type(observed_total) is int and observed_total >= minimum_bytes("zip")
+                and offset == observed_total and (not expected or expected == offset))
 
 
 def download_resumable(source_id, config, *, offset=0, validator=None,
                        progress=lambda current, total, metadata: None,
                        stopped=lambda: False, promote_lock=None, promoting=lambda artifact, identity: None,
-                       staging_id=None, write_lock=nullcontext, restart_from=0):
+                       staging_id=None, write_lock=nullcontext, restart_from=0, observed_total=None):
     """Persist source-scoped staged bytes and validate any resumed response before appending.
 
     An automatic restart without a validator may truncate only its matching,
@@ -274,9 +280,12 @@ def download_resumable(source_id, config, *, offset=0, validator=None,
     """
     url, expected, expected_digest = candidate(config)
     kind = config["format"]
+    if kind == "zip":
+        from . import map_conversion
+        map_conversion.validate_tools()
     if type(offset) is not int or offset < 0 or offset > byte_limit(kind, config):
         raise ValueError("Invalid saved archive offset")
-    complete = complete_pinned_staging(config, offset)
+    complete = complete_pinned_staging(config, offset, validator=validator, observed_total=observed_total)
     if offset and not validator and not complete:
         raise ValueError("Publisher supplied no stable ETag or Last-Modified; cannot safely resume")
     # A replacement shares the published source ID but never its staging inode.
@@ -502,7 +511,8 @@ def _verify_and_promote(fd, staging, library, name, source_id, url, count,
         try:
             overlay = pmtiles_source.prepare_overlay(
                 fd, source_id, digest, configuration,
-                available=available, check_mount=check_mount, stopped=stopped)
+                available=available, check_mount=check_mount, stopped=stopped,
+                progress=lambda stage: progress(count, count, {"conversion_stage": stage}))
         except InterruptedError as exc:
             raise TransferStopped() from exc
     # Stage is durable before we publish its inode.

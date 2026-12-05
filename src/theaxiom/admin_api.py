@@ -300,7 +300,8 @@ def _public_zim_replacement(candidate):
     if candidate is None:
         return None
     result = {key: candidate[key] for key in (
-        "state", "downloaded_bytes", "expected_bytes", "error", "automatic_retry_count", "retry_delay_seconds"
+        "state", "downloaded_bytes", "expected_bytes", "error", "automatic_retry_count", "retry_delay_seconds",
+        "conversion_stage", "conversion_started_at"
     ) if key in candidate}
     if candidate["state"] in {"verified", "activated", "rolled_back"}:
         result["sha256"] = candidate["artifact"].get("sha256")
@@ -2402,7 +2403,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                                         language=profile.get("language") or "Unspecified language"))
             mark("zim")
             for record in catalog["sources"]:
-                if record["configuration"].get("format") in {"pmtiles", "zip"} and enabled.get(record["source_id"]):
+                if (record["configuration"].get("format") in {"pmtiles", "zip"}
+                        and not record["configuration"].get("map_overlay") and enabled.get(record["source_id"])):
                     state = pmtiles_source.status(record)
                     if state["published"]:
                         profile = record["profile"]

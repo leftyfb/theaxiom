@@ -45,6 +45,9 @@ def main() -> int:
     environment_values = {value for key, value in os.environ.items() if SENSITIVE_KEY.search(key)}
     evidence = {"status": {"returncode": status.returncode, "json": json.loads(status.stdout)}, "verification": {"returncode": verification.returncode, "output": verification.stdout.splitlines()}, "fixture": {"path": str(args.fixture), "sha256": hashlib.sha256(args.fixture.read_bytes()).hexdigest()}, "report": {"path": str(args.report)}}
     evidence = redact(evidence, environment_values)
+    # A digest is derived evidence, not an environment value. Short settings
+    # (for example NODE_USE_ENV_PROXY=1) must not alter its hex characters.
+    evidence["fixture"]["sha256"] = hashlib.sha256(args.fixture.read_bytes()).hexdigest()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(f"wrote {args.output}")

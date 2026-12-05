@@ -54,14 +54,17 @@ def main():
         zim_jobs.save(dict(source_id=sid, state="completed", active=False, verified=True,
                            configuration=zim_jobs.identity(config), artifact=artifact))
         publication.save(sid, True)
-        overlay_config = dict(config, title="Fixture contours", map_overlay="contours",
-                              map_overlay_layer="earth")
-        catalog.mutate("add", "reader-contours", overlay_config, catalog.get()["revision"])
-        overlay_artifact = zim_source.install_stream("reader-contours", overlay_config, BytesIO(data))
-        zim_jobs.save(dict(source_id="reader-contours", state="completed", active=False,
-                           verified=True, configuration=zim_jobs.identity(overlay_config),
-                           artifact=overlay_artifact))
-        publication.save("reader-contours", True)
+        for source_id, role, title in (("reader-contours", "contours", "Fixture contours"),
+                                       ("reader-contours-two", "contours", "Fixture second region"),
+                                       ("reader-trails", "trails", "Fixture trails")):
+            overlay_config = dict(config, title=title, publisher="US Geological Survey",
+                                  map_overlay=role, map_overlay_layer="earth")
+            catalog.mutate("add", source_id, overlay_config, catalog.get()["revision"])
+            overlay_artifact = zim_source.install_stream(source_id, overlay_config, BytesIO(data))
+            zim_jobs.save(dict(source_id=source_id, state="completed", active=False,
+                               verified=True, configuration=zim_jobs.identity(overlay_config),
+                               artifact=overlay_artifact))
+            publication.save(source_id, True)
         server = admin_api.ThreadingHTTPServer(("127.0.0.1", 0), admin_api.AdminAPIHandler)
         server.acquisition_monitor = SimpleNamespace(snapshot=lambda: {"stale": False, "acquisitions": []})
         host, port = server.server_address
@@ -94,17 +97,22 @@ def main():
                         try:
                             expect(page.locator("#map")).to_have_attribute("data-ready", "true", timeout=25000)
                             expect(page.locator("#map-error")).to_be_hidden()
-                            expect(page.get_by_role("button", name="Fixture contours")).to_have_attribute("aria-pressed", "false")
-                            page.get_by_role("button", name="Fixture contours").click()
-                            expect(page.get_by_role("button", name="Fixture contours")).to_have_attribute("aria-pressed", "true")
+                            page.locator("#map-layers > summary").click()
+                            expect(page.locator("#map-layer-options input")).to_have_count(4)
+                            assert not page.get_by_role("button", name="Fixture contours").count()
+                            contours = page.get_by_label("Elevation contours · US Geological Survey")
+                            trails = page.get_by_label("Trails · US Geological Survey")
+                            contours.check()
+                            trails.check()
+                            expect(page.locator("#map-layer-legend li")).to_have_count(2)
+                            contours.uncheck()
+                            expect(page.locator("#map-layer-legend li")).to_have_count(1)
                             expect(page.locator("canvas.maplibregl-canvas")).to_be_visible()
-                            trails = page.get_by_role("button", name="Trails", exact=True)
-                            expect(trails).to_be_enabled()
-                            expect(trails).to_have_attribute("aria-pressed", "false")
-                            expect(page.locator("#map-trail-legend")).to_be_hidden()
-                            trails.click()
-                            expect(trails).to_have_attribute("aria-pressed", "true")
-                            expect(page.locator("#map-trail-legend")).to_be_visible()
+                            paths = page.get_by_label("OSM walking paths")
+                            cycling = page.get_by_label("OSM cycling paths")
+                            paths.check()
+                            cycling.check()
+                            expect(page.locator("#map-layer-legend li")).to_have_count(3)
                             # The same locally served module is cached; inspect the
                             # overlay contract without exposing the map instance.
                             layers = page.evaluate("""async () => {
@@ -122,12 +130,13 @@ def main():
                             expect(locate).to_be_enabled()
                             locate.click()
                             expect(page.locator(".maplibregl-user-location-dot")).to_be_visible(timeout=15000)
-                            expect(trails).to_have_attribute("aria-pressed", "true")
-                            expect(page.locator("#map-trail-legend")).to_be_visible()
+                            expect(paths).to_be_checked()
+                            expect(cycling).to_be_checked()
                             locate.click()
-                            trails.click()
-                            expect(trails).to_have_attribute("aria-pressed", "false")
-                            expect(page.locator("#map-trail-legend")).to_be_hidden()
+                            paths.uncheck()
+                            cycling.uncheck()
+                            trails.uncheck()
+                            expect(page.locator("#map-layer-legend")).to_be_hidden()
                             page.get_by_role("button", name="Zoom in").click()
                             expect(page.get_by_role("link", name="Back to library")).to_be_visible()
                             assert not external, external

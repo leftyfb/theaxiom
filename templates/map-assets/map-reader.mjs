@@ -1,12 +1,14 @@
 import * as maplibregl from './maplibre-gl.mjs';
 const element = document.getElementById('map');
 const message = document.getElementById('map-error');
-const toggle = document.getElementById('map-trails');
-const legend = document.getElementById('map-trail-legend');
-const trailLayers = ['axiom-paths', 'axiom-cycleways', 'axiom-path-names'];
-
-// Protomaps v4 stores ordinary paths and tracks in roads, not a hiking
-// route catalog. Do not infer access, surface, difficulty or route membership.
+const panel = document.getElementById('map-layers');
+const legend = document.getElementById('map-layer-legend');
+const osmIds = {paths: ['axiom-paths', 'axiom-path-names'], cycling: ['axiom-cycleways']};
+const paint = {
+    trails: {'line-color': '#ad3550', 'line-width': 2.5, 'line-dasharray': [3, 1]},
+    contours: {'line-color': '#946137', 'line-width': 1.2}
+};
+// Ordinary OSM paths and cycleways are not verified marked routes.
 export function trailStyleLayers() {
     const paths = ['all', ['==', ['geometry-type'], 'LineString'],
         ['in', ['get', 'kind_detail'], ['literal', ['path', 'track', 'bridleway', 'steps']]]];
@@ -14,22 +16,33 @@ export function trailStyleLayers() {
         ['==', ['get', 'kind_detail'], 'cycleway']];
     const base = {source: 'protomaps', 'source-layer': 'roads', minzoom: 12};
     return [
-        {...base, id: trailLayers[0], type: 'line', filter: paths,
+        {...base, id: 'axiom-paths', type: 'line', filter: paths,
             layout: {visibility: 'none', 'line-cap': 'round', 'line-join': 'round'},
-            paint: {'line-color': '#17643e', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.5, 16, 3, 20, 5],
-                'line-dasharray': [2, 1]}},
-        {...base, id: trailLayers[1], type: 'line', filter: cycles,
+            paint: {'line-color': '#17643e', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.5, 16, 3, 20, 5], 'line-dasharray': [2, 1]}},
+        {...base, id: 'axiom-cycleways', type: 'line', filter: cycles,
             layout: {visibility: 'none', 'line-cap': 'round', 'line-join': 'round'},
-            paint: {'line-color': '#244fbd', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.5, 16, 3, 20, 5],
-                'line-dasharray': [1, 1]}},
-        {...base, id: trailLayers[2], type: 'symbol', minzoom: 14,
-            filter: ['all', ['any', paths, cycles], ['any', ['has', 'name'], ['has', 'name:en']]],
-            layout: {visibility: 'none', 'symbol-placement': 'line', 'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name'], ''],
-                'text-size': 12, 'text-font': ['Noto Sans Regular']},
+            paint: {'line-color': '#244fbd', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.5, 16, 3, 20, 5], 'line-dasharray': [1, 1]}},
+        {...base, id: 'axiom-path-names', type: 'symbol', minzoom: 14,
+            filter: ['all', paths, ['any', ['has', 'name'], ['has', 'name:en']]],
+            layout: {visibility: 'none', 'symbol-placement': 'line', 'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name'], ''], 'text-size': 12, 'text-font': ['Noto Sans Regular']},
             paint: {'text-color': '#164a34', 'text-halo-color': '#ffffff', 'text-halo-width': 1.5}}
     ];
 }
-function fail() { message.hidden = false; message.textContent = 'The offline map could not be loaded. Check that the map is published and WebGL is enabled.'; }
+export function overlayGroups(overlays) {
+    const groups = new Map();
+    for (const overlay of overlays) {
+        const role = overlay.role || 'other';
+        const provider = overlay.provider || 'Other';
+        const key = role + ':' + provider;
+        if (!groups.has(key)) groups.set(key, {key, role, provider, overlays: []});
+        groups.get(key).overlays.push(overlay);
+    }
+    return [...groups.values()];
+}
+function fail() {
+    message.hidden = false;
+    message.textContent = 'The offline map could not be loaded. Check that the map is published and WebGL is enabled.';
+}
 try {
     const url = new URL(element.dataset.archive, window.location.origin).href;
     const protocol = new window.pmtiles.Protocol();
@@ -41,57 +54,76 @@ try {
     if (!response.ok) throw new Error('Map style unavailable');
     const style = await response.json();
     style.sources.protomaps.url = 'pmtiles://' + url;
-    // Keep the existing archive, attribution and standard style unchanged.
-    // Insert the trail overlay below the original labels where possible.
     const firstLabel = style.layers.findIndex(layer => layer.type === 'symbol');
     style.layers.splice(firstLabel < 0 ? style.layers.length : firstLabel, 0, ...trailStyleLayers());
     const overlays = JSON.parse(element.dataset.overlays || '[]');
+    const groups = overlayGroups(overlays);
     for (const overlay of overlays) {
         const archive = new URL(overlay.archive, window.location.origin).href;
-        style.sources['overlay-' + overlay.id] = {type: 'vector', url: 'pmtiles://' + archive,
-            attribution: overlay.title};
-        const id = 'overlay-' + overlay.id + '-line';
-        style.layers.push({id, type: 'line', source: 'overlay-' + overlay.id,
-            'source-layer': overlay.layer, layout: {visibility: overlay.id === element.dataset.selectedOverlay ? 'visible' : 'none'},
-            paint: {'line-color': overlay.role === 'contours' ? '#98683d' : '#ab3050',
-                'line-width': overlay.role === 'contours' ? 1 : 2}});
+        const source = 'overlay-' + overlay.id;
+        style.sources[source] = {type: 'vector', url: 'pmtiles://' + archive,
+            attribution: overlay.attribution || overlay.provider || overlay.title};
+        style.layers.push({id: source + '-line', type: 'line', source, 'source-layer': overlay.layer,
+            layout: {visibility: 'none', 'line-cap': 'round', 'line-join': 'round'},
+            paint: paint[overlay.role] || {'line-color': '#8050a0', 'line-width': 2}});
     }
-    const map = new maplibregl.Map({container: element, style, center: [header.centerLon, header.centerLat], zoom: header.centerZoom, maxZoom: 20, attributionControl: true});
+    const map = new maplibregl.Map({container: element, style, center: [header.centerLon, header.centerLat],
+        zoom: header.centerZoom, maxZoom: 20, attributionControl: true});
     map.addControl(new maplibregl.NavigationControl(), 'top-right');
     map.addControl(new maplibregl.ScaleControl());
-    // Browser/device location is opt-in; no location is sent to Axiom
-    // or an external geolocation service by the map reader.
     if (window.isSecureContext && navigator.geolocation) {
         map.addControl(new maplibregl.GeolocateControl({
-            positionOptions: {enableHighAccuracy: true},
-            fitBoundsOptions: {maxZoom: 16},
-            trackUserLocation: true,
-            showAccuracyCircle: true,
-            showUserLocation: true
+            positionOptions: {enableHighAccuracy: true}, fitBoundsOptions: {maxZoom: 16},
+            trackUserLocation: true, showAccuracyCircle: true, showUserLocation: true
         }), 'top-right');
     }
     map.on('error', fail);
     map.once('load', () => {
-        const controls = document.getElementById('map-overlay-controls');
-        for (const overlay of overlays) {
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.textContent = overlay.title;
-            button.setAttribute('aria-pressed', String(overlay.id === element.dataset.selectedOverlay));
-            button.addEventListener('click', () => {
-                const enabled = button.getAttribute('aria-pressed') !== 'true';
-                map.setLayoutProperty('overlay-' + overlay.id + '-line', 'visibility', enabled ? 'visible' : 'none');
-                button.setAttribute('aria-pressed', String(enabled));
-            });
-            controls.append(button);
+        const options = document.getElementById('map-layer-options');
+        function renderLegend() {
+            legend.replaceChildren();
+            for (const input of options.querySelectorAll('input:checked')) {
+                const row = document.createElement('li');
+                row.className = 'legend-' + input.dataset.role;
+                row.textContent = input.dataset.label;
+                legend.append(row);
+            }
+            legend.hidden = !legend.children.length;
         }
-        toggle.disabled = false;
-        toggle.addEventListener('click', () => {
-            const enabled = toggle.getAttribute('aria-pressed') !== 'true';
-            for (const id of trailLayers) map.setLayoutProperty(id, 'visibility', enabled ? 'visible' : 'none');
-            toggle.setAttribute('aria-pressed', String(enabled));
-            legend.hidden = !enabled;
-        });
+        function option(role, label, ids, detail, initially = false) {
+            const item = document.createElement('div');
+            item.className = 'layer-option';
+            const wrapper = document.createElement('label');
+            const input = document.createElement('input');
+            input.type = 'checkbox';
+            input.dataset.role = role;
+            input.dataset.label = label;
+            wrapper.append(input, document.createTextNode(' ' + label));
+            item.append(wrapper);
+            if (detail) {
+                const more = document.createElement('small');
+                more.textContent = detail;
+                item.append(more);
+            }
+            input.addEventListener('change', () => {
+                for (const id of ids) map.setLayoutProperty(id, 'visibility', input.checked ? 'visible' : 'none');
+                panel.dataset.enabled = String(options.querySelectorAll('input:checked').length);
+                renderLegend();
+            });
+            options.append(item);
+            if (initially) { input.checked = true; input.dispatchEvent(new Event('change')); }
+        }
+        option('paths', 'OSM walking paths', osmIds.paths, 'Ordinary mapped paths and tracks; access is not verified.');
+        option('cycling', 'OSM cycling paths', osmIds.cycling, 'Mapped cycleways; marked cycling routes are not identified.');
+        for (const group of groups) {
+            const name = ({trails: 'Trails', contours: 'Elevation contours'}[group.role] || group.role) + ' · ' + group.provider;
+            option(group.role, name, group.overlays.map(o => 'overlay-' + o.id + '-line'),
+                group.overlays.length + ' installed region' + (group.overlays.length === 1 ? '' : 's') + ': ' +
+                group.overlays.map(o => o.coverage || o.title).join(', ') +
+                '. ' + [...new Set(group.overlays.map(o => o.edition).filter(Boolean))].join(', '),
+                group.overlays.some(o => o.id === element.dataset.selectedOverlay));
+        }
+        renderLegend();
     });
     map.once('idle', () => { element.dataset.ready = 'true'; });
 } catch (error) { fail(); }
