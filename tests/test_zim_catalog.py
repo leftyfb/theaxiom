@@ -370,8 +370,13 @@ def test_public_catalog_batches_zim_directories_and_rechecks_next_request(disk, 
 
     monkeypatch.setattr(zim_catalog.pdf_source, "_directory", track)
     with publication.LOCK:
-        read = zim_catalog.status_for_catalog(records, enabled=enabled)
-        assert all(read(rec)["published"] for rec in records)
+        from unittest.mock import Mock
+        reload_intent = Mock(wraps=publication.load)
+        with monkeypatch.context() as scoped:
+            scoped.setattr(publication, "load", reload_intent)
+            read = zim_catalog.status_for_catalog(records, enabled=enabled)
+            assert all(read(rec)["published"] for rec in records)
+        reload_intent.assert_not_called()
     assert opened == ["zim", "zim", "zim"]
     # Missing archive must invalidate the old acknowledged manifest.
     (disk / "library/zim" / artifacts[0]["filename"]).unlink()
@@ -379,3 +384,8 @@ def test_public_catalog_batches_zim_directories_and_rechecks_next_request(disk, 
         read = zim_catalog.status_for_catalog(records, enabled=enabled)
         assert all(not read(rec)["published"] for rec in records)
         assert not read(records[0])["verified"]
+    publication.save(records[1]["source_id"], False)
+    with publication.LOCK:
+        read = zim_catalog.status_for_catalog(records, enabled=publication.load())
+        assert not read(records[1])["enabled"]
+        assert not read(records[1])["published"]

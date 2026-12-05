@@ -2351,7 +2351,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             mark("catalog")
             sources = []
             for record in catalog["sources"]:
-                entries = managed_catalog.safe_entries(record, homepage=True)
+                entries = managed_catalog.safe_entries(record)
                 if entries:
                     profile = record["profile"]
                     sources.append(dict(source_id=record["source_id"], name=profile["title"],

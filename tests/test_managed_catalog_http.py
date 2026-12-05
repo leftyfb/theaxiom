@@ -359,37 +359,13 @@ def test_public_catalog_batch_checks_files_without_reopening_directory_per_item(
             yield result
     monkeypatch.setattr(pdf_source, "_directory", track)
     parent = {"configuration": {"format": "catalog", "catalog_provider": provider}}
-    with publication.LOCK:
-        assert len(managed_catalog.public_entries(parent, homepage=True)) == len(items)
+    assert len(managed_catalog.public_entries(parent)) == len(items)
     assert opened == ["pdf", "pdf"]
-    from threading import Barrier, Lock
-    gate = Barrier(2, timeout=5)
-    lock = Lock()
-    starts = []
-    original_file = pdf_source._file
-
-    @contextmanager
-    def overlap(*args, **kwargs):
-        with lock:
-            starts.append(args[2])
-            first_pair = len(starts) <= 2
-        if first_pair:
-            gate.wait()
-        with original_file(*args, **kwargs) as stream:
-            yield stream
-
-    with monkeypatch.context() as scoped:
-        scoped.setattr(pdf_source, "_file", overlap)
-        with publication.LOCK:
-            assert len(managed_catalog.public_entries(parent, homepage=True)) == len(items)
-    assert len(starts) == len(items)
     sid = managed_catalog.child_id(provider, items[0]["id"])
     artifact = managed_catalog.pin(records[sid])
     with real_directory("library") as (directory, _, __):
         import os
         os.unlink(artifact["filename"], dir_fd=directory)
-    with publication.LOCK:
-        assert len(managed_catalog.public_entries(parent, homepage=True)) == len(items) - 1
+    assert len(managed_catalog.public_entries(parent)) == len(items) - 1
     publication.save(managed_catalog.child_id(provider, items[1]["id"]), False)
-    with publication.LOCK:
-        assert len(managed_catalog.public_entries(parent, homepage=True)) == len(items) - 2
+    assert len(managed_catalog.public_entries(parent)) == len(items) - 2

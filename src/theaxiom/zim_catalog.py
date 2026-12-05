@@ -318,7 +318,7 @@ def status_for_catalog(records, *, enabled=None):
 
     @cache
     def expected_manifest():
-        return render_xml(records, installed_snapshot=installed_snapshot)
+        return render_xml(records, enabled, installed_snapshot=installed_snapshot)
 
     @cache
     def manifest_matches():
@@ -330,11 +330,11 @@ def status_for_catalog(records, *, enabled=None):
 
     return lambda record: status(record, records, manifest_matches=manifest_matches,
                                  expected_manifest=expected_manifest, reader_names=reader_names,
-                                 installed_snapshot=installed_snapshot)
+                                 installed_snapshot=installed_snapshot, enabled_snapshot=enabled)
 
 
 def status(record, records, *, manifest_matches=None, expected_manifest=None, reader_names=None,
-           installed_snapshot=None):
+           installed_snapshot=None, enabled_snapshot=None):
     """User-visible publication state for a generic, acquired ZIM."""
     sid = record["source_id"]
     path = "/read/zim/" + sid
@@ -345,7 +345,7 @@ def status(record, records, *, manifest_matches=None, expected_manifest=None, re
         config = record["configuration"]
         if config.get("format") != "zim":
             return result
-        enabled = publication.load().get(sid, False)
+        enabled = (publication.load() if enabled_snapshot is None else enabled_snapshot).get(sid, False)
         _, artifact = (installed_snapshot or _installed_snapshot)(sid)
         verified = artifact is not None
         rights = bool(config.get("license", "").strip())
