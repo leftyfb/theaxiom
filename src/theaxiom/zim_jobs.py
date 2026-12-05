@@ -1532,7 +1532,16 @@ def _run(job, guard, signal, offset, validator, *, local=False, restart_from=0):
         job.update(state="paused", active=False, verified=False,
                    detail="Download paused; partial retained.", sampled_at=time.time())
     except Exception as exc:
-        detail = str(exc)[:240] if isinstance(exc, ValueError) else "ZIM acquisition failed (network or storage I/O)."
+        if job.get("configuration", {}).get("format") == "zip":
+            logging.getLogger(__name__).exception("GIS overlay acquisition failed for %s", sid)
+            if isinstance(exc, FileNotFoundError) and exc.filename in {"ogr2ogr", "tippecanoe", "pmtiles"}:
+                detail = f"GIS conversion requires {exc.filename} on the application server."
+            elif isinstance(exc, (ValueError, RuntimeError)):
+                detail = str(exc)[:240]
+            else:
+                detail = "GIS overlay acquisition failed; see application service journal for details."
+        else:
+            detail = str(exc)[:240] if isinstance(exc, ValueError) else "ZIM acquisition failed (network or storage I/O)."
         job.update(state="failed", active=False, verified=False, detail=detail, sampled_at=time.time())
         job["retry_exhausted"] = isinstance(exc, pdf_transport.RetryableDownloadError)
     finally:
