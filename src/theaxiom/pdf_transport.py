@@ -245,7 +245,7 @@ def open_pdf(url, *, format_name="pdf", limit=None, total_seconds=None, offset=0
                    or not isinstance(validator, str) or not validator
                    or not re.fullmatch(r"[\x20-\x7e]{1,202}", validator)):
         raise ValueError("Safe ZIM resume requires a validated offset and upstream validator")
-    if required_etag is not None and (format_name not in {"pdf", "epub"} or offset or not isinstance(required_etag, str) or not STRONG_ETAG.fullmatch(required_etag)):
+    if required_etag is not None and (format_name not in {"pdf", "epub", "zim"} or (offset and validator != required_etag) or not isinstance(required_etag, str) or not STRONG_ETAG.fullmatch(required_etag)):
         raise ValueError("Document replacement requires a strong ETag")
     limit = pdf_source.MAX_BYTES if limit is None else limit
     deadline = time.monotonic() + (TOTAL_SECONDS if total_seconds is None else total_seconds)
