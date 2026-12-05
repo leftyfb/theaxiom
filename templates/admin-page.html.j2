@@ -1449,6 +1449,8 @@
             <div><label for="catalog-search-enabled">Include in global search</label><select id="catalog-search-enabled" name="search_enabled"><option value="">Default (enabled)</option><option value="yes">Enabled</option><option value="no">Disabled</option></select></div>
             <div class="editor-wide"><label for="catalog-publisher-md5">Publisher MD5 (optional map checksum)</label><input id="catalog-publisher-md5" name="publisher_md5" pattern="[a-fA-F0-9]{32}" maxlength="32"></div>
             <div class="editor-wide"><label for="catalog-publisher-sha1">Publisher SHA-1 (optional ZIM checksum)</label><input id="catalog-publisher-sha1" name="publisher_sha1" pattern="[a-fA-F0-9]{40}" maxlength="40"></div>
+            <div class="editor-wide" data-map-field hidden><label for="catalog-map-overlay">Map overlay role</label><select id="catalog-map-overlay" name="map_overlay"><option value="">Basemap</option><option value="trails">Trails</option><option value="contours">Contours</option></select></div>
+            <div class="editor-wide" data-map-field hidden><label for="catalog-map-overlay-layer">Vector tile layer name</label><input id="catalog-map-overlay-layer" name="map_overlay_layer" maxlength="63" pattern="[A-Za-z][A-Za-z0-9_]{0,62}"></div>
             <div class="editor-wide"><label for="catalog-provider">Registered catalog provider (managed catalogs only)</label><input id="catalog-provider" name="catalog_provider" maxlength="63" pattern="[a-z0-9][a-z0-9-]{0,62}"></div>
             <div class="editor-wide"><label for="catalog-kolibri-channel-id">Kolibri channel ID (education only)</label><input id="catalog-kolibri-channel-id" name="kolibri_channel_id" maxlength="32" pattern="[a-f0-9]{32}"></div>
             <div class="editor-wide" data-structured-field hidden><label for="catalog-data-record-path">JSON record path (optional)</label><input id="catalog-data-record-path" name="data_record_path" maxlength="512" placeholder="e.g. results.items"><p class="source-note">Leave empty for a top-level array. Use dot-separated object keys.</p></div>
@@ -3595,6 +3597,7 @@
       let policyTouched = false;
       function discoveryOptions() {
         const structured = ['json','csv'].includes(format.value);
+        for (const node of form.querySelectorAll('[data-map-field]')) node.hidden = format.value !== 'pmtiles';
         if (format.value === 'csv') input('data_record_path').value = '';
         if (format.value !== 'csv') input('data_index').value = '';
         for (const node of form.querySelectorAll('[data-structured-field]')) {
@@ -3891,7 +3894,9 @@
         if (formPosting) return;
         if (iconDecode) { formFeedback.textContent = 'Wait for the icon preview before saving.'; return; }
         const source_id = form.dataset.operation === 'add' ? generateId() : input('source_id').value;
-        const fields = Object.fromEntries(fieldsToEdit.filter(field => !field.closest('[data-structured-field]') || ['json','csv'].includes(format.value)).map(field => [field.name, field.value]));
+        const fields = Object.fromEntries(fieldsToEdit.filter(field =>
+          (!field.closest('[data-structured-field]') || ['json','csv'].includes(format.value)) &&
+          (!field.closest('[data-map-field]') || format.value === 'pmtiles')).map(field => [field.name, field.value]));
         if (iconValue || form.dataset.operation === 'edit') fields.icon_png = iconValue;
         const save = form.querySelector('[type="submit"]');
         formPosting = true;
