@@ -15,7 +15,20 @@ import subprocess
 import tempfile
 
 
-def build(source, output, *, input_layer, output_layer, provenance):
+def wait_for_conversion(process, *, stopped, check_storage):
+    """Poll the worker so the acquisition job can stop it or enforce its reserve."""
+    while True:
+        if stopped():
+            raise InterruptedError("Map overlay conversion cancelled")
+        check_storage()
+        try:
+            return process.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            continue
+
+
+def build(source, output, *, input_layer, output_layer, provenance,
+          stopped=lambda: False, check_storage=lambda: None):
     source, output = Path(source).resolve(), Path(output).resolve()
     if not source.is_file() and not source.is_dir():
         raise ValueError("Input GIS dataset does not exist")
@@ -29,23 +42,50 @@ def build(source, output, *, input_layer, output_layer, provenance):
     with tempfile.TemporaryDirectory(prefix="map-overlay-", dir=output.parent) as tmp:
         mbtiles = Path(tmp) / "overlay.mbtiles"
         archive = Path(tmp) / "overlay.pmtiles"
-        ogr = subprocess.Popen(["ogr2ogr", "-f", "GeoJSONSeq", "/vsistdout/",
-                                str(source), input_layer, "-t_srs", "EPSG:4326"],
-                               stdout=subprocess.PIPE)
-        try:
-            tiles = subprocess.run(["tippecanoe", "-o", str(mbtiles), "-l", output_layer,
-                                    "-zg", "-"],
-                                   stdin=ogr.stdout, check=False, capture_output=True)
-        finally:
-            ogr.stdout.close()
-        if ogr.wait() or tiles.returncode:
-            raise RuntimeError("GIS conversion failed: " + tiles.stderr.decode(errors="replace")[-2000:])
-        subprocess.run(["pmtiles", "convert", str(mbtiles), str(archive)], check=True)
+        log = Path(tmp) / "conversion.log"
+        with log.open("w+b") as diagnostics:
+            with subprocess.Popen(
+                ["ogr2ogr", "-f", "GeoJSONSeq", "/vsistdout/", str(source),
+                 input_layer, "-t_srs", "EPSG:4326"],
+                stdout=subprocess.PIPE, stderr=diagnostics,
+            ) as ogr:
+                try:
+                    with subprocess.Popen(
+                        ["tippecanoe", "-o", str(mbtiles), "-l", output_layer,
+                         "-zg", "-q", "-"], stdin=ogr.stdout, stderr=diagnostics,
+                    ) as tiles:
+                        ogr.stdout.close()
+                        try:
+                            result = wait_for_conversion(tiles, stopped=stopped,
+                                                         check_storage=check_storage)
+                        finally:
+                            if tiles.poll() is None:
+                                tiles.kill()
+                    if result or wait_for_conversion(ogr, stopped=stopped,
+                                                      check_storage=check_storage):
+                        diagnostics.seek(max(0, log.stat().st_size - 2000))
+                        raise RuntimeError("GIS conversion failed: " +
+                                           diagnostics.read().decode(errors="replace"))
+                finally:
+                    if ogr.poll() is None:
+                        ogr.kill()
+            with subprocess.Popen(["pmtiles", "convert", str(mbtiles), str(archive)],
+                                  stdout=diagnostics, stderr=diagnostics) as converter:
+                try:
+                    if wait_for_conversion(converter, stopped=stopped, check_storage=check_storage):
+                        diagnostics.seek(max(0, log.stat().st_size - 2000))
+                        raise RuntimeError("PMTiles conversion failed: " +
+                                           diagnostics.read().decode(errors="replace"))
+                finally:
+                    if converter.poll() is None:
+                        converter.kill()
         with archive.open("rb") as stream:
             from theaxiom.pmtiles_source import check_header
             check_header(stream.read(127), archive.stat().st_size)
             digest = hashlib.sha256()
             for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                if stopped():
+                    raise InterruptedError("Map overlay verification cancelled")
                 digest.update(chunk)
         manifest = {"source": str(source), "input_layer": input_layer,
                     "tile_layer": output_layer, "provenance": provenance,
