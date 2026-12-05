@@ -37,10 +37,11 @@ jobs:
           from hashlib import sha256
 
           work = Path(sys.argv[1])
-          for role, bounds, region, layer, fmt in [
+          # Test the previously failing contour conversion first. Trails already passed live validation.
+          for role, bounds, region, layer, fmt in reversed([
               ("trails", [-73.5, 41.2, -69.9, 42.9], "Massachusetts", "Trans_TrailSegment", "GeoPackage"),
               ("contours", [-71.05, 42.34, -71.02, 42.37], "Boston E", "Elev_Contour", "FileGDB"),
-          ]:
+          ]):
               products = tnm_catalog.list_products(role, bounds)
               matches = [p for p in products if p["format"] == fmt and
                          (role == "contours" or region.lower() in p["title"].lower())]
