@@ -2993,7 +2993,7 @@
         }).join(' · ');
       }
       function formatEstimates(sources) {
-        const zim = sources.filter(source => ['zim', 'pmtiles', 'json', 'csv'].includes(source.format) && source.state !== 'unsupported');
+        const zim = sources.filter(source => ['zim', 'pmtiles', 'json', 'csv', 'zip'].includes(source.format) && source.state !== 'unsupported');
         const documents = sources.filter(source => ['pdf', 'epub'].includes(source.format) && source.state !== 'unsupported');
         const estimates = [];
         if (zim.length) estimates.push('Map and ZIM archives · ' + estimateSummary(zim));
@@ -4695,7 +4695,7 @@
           updateCheckButton.disabled = !canCheck || card.dataset.updateCheckPosting === 'true';
         }
         const zim = card.querySelector('[data-zim-download]');
-        if (zim && ['zim', 'pmtiles', 'json', 'csv'].includes(card.dataset.filterFormat)) {
+        if (zim && ['zim', 'pmtiles', 'json', 'csv', 'zip'].includes(card.dataset.filterFormat)) {
           zim.hidden = !!source?.installed_verified;
           card.dataset.zimBlocked = String(blocked || !!source?.installed_verified || !source?.zim_download);
           if (source?.acquisition && card.dataset.zimAccepted === 'true') {
@@ -4742,7 +4742,7 @@
           stagedDelete.dataset.edition = source?.profile?.edition || '';
         }
         if (deleteButton) {
-          deleteButton.hidden = canDeleteStaged || (['zim', 'pmtiles', 'json', 'csv'].includes(card.dataset.filterFormat) && !source?.installed_verified);
+          deleteButton.hidden = canDeleteStaged || (['zim', 'pmtiles', 'json', 'csv', 'zip'].includes(card.dataset.filterFormat) && !source?.installed_verified);
           deleteButton.disabled = blocked || (!!source?.replacement && !['pdf','epub'].includes(source?.adapter)) || card.dataset.deletePosting === 'true';
         }
         const replacement = source?.replacement;
