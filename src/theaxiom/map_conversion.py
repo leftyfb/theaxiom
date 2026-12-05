@@ -94,7 +94,14 @@ def wait_for_conversion(process, *, stopped, check_storage):
 def build(source, output, *, input_layer, output_layer, provenance,
           stopped=lambda: False, check_storage=lambda: None,
           source_is_zip=False, write_manifest=True):
-    source, output = Path(source).resolve(), Path(output).resolve()
+    # Preserve the parent process descriptor path for verified staged inputs.
+    # Resolving /proc/self/fd can lose the pinned inode or produce a deleted pathname.
+    source = Path(source)
+    if str(source).startswith("/proc/self/fd/"):
+        source = Path(f"/proc/{os.getpid()}/fd") / source.name
+    else:
+        source = source.resolve()
+    output = Path(output).resolve()
     if not source.is_file() and not source.is_dir():
         raise ValueError("Input GIS dataset does not exist")
     if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,62}", output_layer):
