@@ -84,3 +84,45 @@ def _fetch(url):
         if len(body) > MAX_RESPONSE:
             raise ValueError("USGS product response is too large")
         return json.loads(body)
+
+
+def official_archive_url(url):
+    """Recognize a pinned staged GIS product, never an arbitrary download host."""
+    try:
+        parsed = urlsplit(url)
+        return (parsed.scheme == "https" and parsed.netloc == DOWNLOAD_HOST
+                and parsed.path.startswith("/StagedProducts/")
+                and parsed.path.endswith(".zip") and not parsed.query
+                and not parsed.fragment and not any(
+                    part in {".", ".."} for part in parsed.path.split("/")))
+    except (TypeError, ValueError):
+        return False
+
+
+def check_archive_representation(installed, *, probe=None):
+    """Check the exact regional product without pretending an ETag is a hash."""
+    from hashlib import sha256
+    from . import pdf_transport
+    unknown = dict(state="unable_to_determine",
+                   evidence="GIS publisher representation could not be verified")
+    try:
+        url = installed["source_url"]
+        old = installed["etag"]
+        if (installed.get("verified") is not True or not official_archive_url(url)
+                or not pdf_transport.STRONG_ETAG.fullmatch(old)):
+            return unknown
+        response = (probe or pdf_transport.probe_document_metadata)(url, if_none_match=old)
+        if not response["reachable"] or response["source_url"] != url:
+            return unknown
+        if response["status"] == 304 or response["etag"] == old:
+            return dict(state="up_to_date", evidence="Publisher representation validator unchanged")
+        tag = response["etag"]
+        size = int(response["content_length"])
+        if (not pdf_transport.STRONG_ETAG.fullmatch(tag) or not 96 <= size <= 2**40):
+            return unknown
+        token = sha256(f"{url}\0{tag}\0{size}".encode()).hexdigest()
+        return dict(state="update_available", evidence="Publisher changed the regional GIS archive",
+                    candidate_url=url, candidate_bytes=size, candidate_etag=tag,
+                    candidate_token=token, candidate_edition=response.get("last_modified") or tag)
+    except (OSError, ValueError, TypeError, KeyError):
+        return unknown
