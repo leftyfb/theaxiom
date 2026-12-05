@@ -69,9 +69,11 @@ jobs:
               ("contours", [-71.05, 42.34, -71.02, 42.37], "Boston E", "Elev_Contour", "FileGDB"),
           ]:
               products = tnm_catalog.list_products(role, bounds)
-              matches = [p for p in products if region.lower() in p["title"].lower() and p["format"] == fmt]
+              matches = [p for p in products if p["format"] == fmt and
+                         (role == "contours" or region.lower() in p["title"].lower())]
               if not matches:
-                  raise RuntimeError(f"No official {region} {fmt} product found")
+                  raise RuntimeError(f"No official {region} {fmt} product found; catalog returned " +
+                                     repr([(p["title"], p["format"]) for p in products]))
               product = max(matches, key=lambda p: (p["updated"], p["published"]))
               url = product["url"]
               meta = pdf_transport.probe_document_metadata(url)
