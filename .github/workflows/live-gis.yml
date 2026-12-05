@@ -29,7 +29,14 @@ jobs:
             command -v "$tool" || { echo "::error::Missing GIS dependency: $tool"; exit 1; }
           done
           work="$(mktemp -d "$RUNNER_TEMP/axiom-gis.XXXXXXXX")"
-          trap 'rm -rf "$work"' EXIT
+          (while sleep 30; do
+            echo "GIS workspace progress:"
+            du -sh "$work" || true
+            find "$work" -name conversion.log -exec tail -c 500 {} \\; || true
+            ps -eo comm,etime,pcpu,rss | grep -E "^(ogr2ogr|tippecanoe|pmtiles) " || true
+          done) &
+          monitor=$!
+          trap 'kill "$monitor" 2>/dev/null || true; rm -rf "$work"' EXIT
           timeout --kill-after=15s 14m python -u - "$work" <<'PY'
           import sys
           from pathlib import Path
@@ -40,7 +47,7 @@ jobs:
           # Test the previously failing contour conversion first. Trails already passed live validation.
           for role, bounds, region, layer, fmt in reversed([
               ("trails", [-73.5, 41.2, -69.9, 42.9], "Massachusetts", "Trans_TrailSegment", "GeoPackage"),
-              ("contours", [-71.05, 42.34, -71.02, 42.37], "Boston E", "Elev_Contour", "FileGDB"),
+              ("contours", [-70.95, 42.34, -70.90, 42.37], "Boston E", "Elev_Contour", "FileGDB"),
           ]):
               products = tnm_catalog.list_products(role, bounds)
               matches = [p for p in products if p["format"] == fmt and
