@@ -54,6 +54,9 @@ def check_kiwix_update(installed: dict, *, fetch=None) -> dict:
     never built from the catalog or a user-edited source card. Only the
     transport's pinned TLS, checked DNS and allowlisted endpoints are trusted.
     """
+    if isinstance(installed, dict) and installed.get("publisher") == "gis":
+        from . import tnm_catalog
+        return tnm_catalog.check_archive_representation(installed, probe=fetch)
     if isinstance(installed, dict) and installed.get("publisher") == "protomaps":
         return archives.check_protomaps_update(installed, fetch=fetch)
     if isinstance(installed, dict) and installed.get("publisher") == "archive":
@@ -178,7 +181,7 @@ def installed_identity_from_job(job: dict, artifact: dict) -> dict | None:
             or job.get("active") is not False or job.get("artifact") != artifact):
         return None
     config = job.get("configuration")
-    if not isinstance(config, dict) or config.get("format") not in {"zim", "pmtiles"}:
+    if not isinstance(config, dict) or config.get("format") not in {"zim", "pmtiles", "zip"}:
         return None
     digest = artifact.get("sha256")
     source_id = job.get("source_id")
@@ -192,6 +195,13 @@ def installed_identity_from_job(job: dict, artifact: dict) -> dict | None:
         return None
     url = config.get("source_url")
     if not isinstance(url, str):
+        return None
+    if config["format"] == "zip":
+        from . import tnm_catalog, pdf_transport, pmtiles_source
+        tag = job.get("etag") or config.get("map_etag", "")
+        if (tnm_catalog.official_archive_url(url) and isinstance(tag, str)
+                and pdf_transport.STRONG_ETAG.fullmatch(tag) and pmtiles_source.installed_overlay(job)):
+            return dict(verified=True, sha256=digest, source_url=url, publisher="gis", etag=tag)
         return None
     if config["format"] == "pmtiles":
         map_build = archives.protomaps_identity(url)
