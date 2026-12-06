@@ -66,6 +66,13 @@ def test_map_overlays_follow_source_actions_and_precede_organization():
     assert 'data-overlay-bulk="download" disabled' in page
 
 
+def test_contour_selection_requires_named_tile_before_catalog_lookup():
+    page = render([profile("openstreetmap-world", format="pmtiles")])
+    assert 'data-overlay-tile-field hidden' in page
+    assert "if(role.value==='contours'&&!tile.value)" in page
+    assert "role.value==='contours'?tile.value:regions[region.value].join(',')" in page
+
+
 def test_page_specific_scripts_and_navigation():
     sources = render(admin_page="sources", password_change_enabled=True)
     settings = render(admin_page="settings", password_change_enabled=True)

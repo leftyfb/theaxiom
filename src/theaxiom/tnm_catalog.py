@@ -4,6 +4,7 @@ This provider returns product metadata. The generic acquisition job remains
 responsible for transfer, checksum verification and publication.
 """
 import json
+import logging
 import re
 import time
 from urllib.error import HTTPError, URLError
@@ -63,6 +64,7 @@ def list_products(role, bbox, *, limit=MAX_PRODUCTS, fetch=None):
     bounds = _valid_bbox(bbox)
     fetch = fetch or _fetch
     products = []
+    skipped = 0
     for offset in range(0, limit, 50):
         count = min(50, limit - offset)
         query = urlencode({"datasets": DATASETS[role], "bbox": bounds,
@@ -71,9 +73,19 @@ def list_products(role, bbox, *, limit=MAX_PRODUCTS, fetch=None):
         if (not isinstance(payload, dict) or not isinstance(payload.get("items"), list)
                 or payload.get("errors") or payload.get("errorMessage")):
             raise ValueError("USGS product response is unavailable")
-        products.extend(normalize(item, role) for item in payload["items"])
+        for item in payload["items"]:
+            try:
+                products.append(normalize(item, role))
+            except ValueError:
+                # The publisher may include historical or unsupported formats
+                # in an otherwise usable tile. Never expose untrusted URLs.
+                skipped += 1
         if len(payload["items"]) < count:
             break
+    if skipped:
+        logging.getLogger(__name__).warning("USGS %s catalog skipped %d unsupported products", role, skipped)
+        if not products:
+            raise ValueError("USGS returned no supported GIS ZIP products for this tile")
     return products
 
 

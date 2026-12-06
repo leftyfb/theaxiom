@@ -1809,6 +1809,7 @@
           <div class="map-overlay-filters">
             <label>Layer <select data-overlay-role><option value="trails">USGS trails</option><option value="contours">Elevation contours</option></select></label>
             <label>State or territory <select data-overlay-region><option value="">Choose a region</option></select></label>
+            <label data-overlay-tile-field hidden>Contour tile <select data-overlay-tile><option value="">Choose a 1° × 1° tile</option></select></label>
             <label>Filter products <input data-overlay-search type="search" placeholder="Product or region name"></label>
             <button class="button" type="button" data-overlay-find>Find products</button>
           </div>
@@ -5981,6 +5982,8 @@
   const region = manager.querySelector('[data-overlay-region]');
   for (const name of Object.keys(regions).sort()) region.add(new Option(name, name));
   const role = manager.querySelector('[data-overlay-role]');
+  const tile = manager.querySelector('[data-overlay-tile]');
+  const tileField = manager.querySelector('[data-overlay-tile-field]');
   const search = manager.querySelector('[data-overlay-search]');
   const results = manager.querySelector('[data-overlay-results]');
   const feedback = manager.querySelector('[data-overlay-feedback]');
@@ -6082,8 +6085,24 @@
   async function refresh(){snapshot=await get();render()}
   search.addEventListener('input',render);
   alternatives.addEventListener('change',render);
-  role.addEventListener('change',()=>{products=[];choices.clear();render()});
-  region.addEventListener('change',()=>{products=[];choices.clear();render()});
+  function updateTileChoices() {
+    tileField.hidden=role.value!=='contours';
+    tile.replaceChildren(new Option('Choose a 1° × 1° tile',''));
+    const bounds=regions[region.value];
+    if(role.value==='contours'&&bounds) {
+      for(let south=Math.floor(bounds[1]);south<Math.ceil(bounds[3]);south++)
+        for(let west=Math.floor(bounds[0]);west<Math.ceil(bounds[2]);west++) {
+          const box=[west,south,west+1,south+1];
+          tile.add(new Option(
+            Math.abs(south)+'°–'+Math.abs(south+1)+'°'+(south>=0?'N':'S')+
+            ', '+Math.abs(west)+'°–'+Math.abs(west+1)+'°'+(west<0?'W':'E'),box.join(',')));
+        }
+    }
+  }
+  function changeRegion(){products=[];choices.clear();updateTileChoices();render()}
+  role.addEventListener('change',changeRegion);
+  region.addEventListener('change',changeRegion);
+  tile.addEventListener('change',()=>{products=[];choices.clear();render()});
   manager.querySelector('[data-overlay-select-all]').addEventListener('click',()=>{
     for(const input of results.querySelectorAll('input[type=checkbox]'))choices.add(input.value);
     render();
@@ -6091,17 +6110,21 @@
   manager.querySelector('[data-overlay-select-none]').addEventListener('click',()=>{choices.clear();render()});
   manager.querySelector('[data-overlay-find]').addEventListener('click',async()=>{
     if(!region.value){feedback.textContent='Choose a state or territory first.';return}
+    if(role.value==='contours'&&!tile.value){
+      feedback.textContent='Choose a 1° × 1° contour tile within '+region.value+' first.';return;
+    }
     feedback.textContent='Searching official USGS products…';
     try{
       const response=await fetch('/api/map-products?'+new URLSearchParams({
-        role:role.value,bbox:regions[region.value].join(',')}));
+        role:role.value,bbox:role.value==='contours'?tile.value:regions[region.value].join(',')}));
       const data=await response.json();
       if(!response.ok)throw Error(data.error||'Product search failed');
       products=data.products;
       choices.clear();
       const regional=products.filter(product=>role.value!=='trails' ||
         trailRegion(product.title).toLowerCase()===region.value.toLowerCase());
-      feedback.textContent=regional.length+' '+region.value+' products found'+
+      feedback.textContent=regional.length+' '+region.value+
+        (role.value==='contours'?' contour tile':'')+' products found'+
         (products.length>=500?' (catalog result limit reached)':'')+
         '. Multiple file formats may represent the same coverage.';
       await refresh();

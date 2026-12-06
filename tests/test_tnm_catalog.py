@@ -42,6 +42,21 @@ def test_rejects_invalid_region_and_unbounded_or_failed_response():
         tnm_catalog.list_products("contours", [-73, 41, -69, 44], fetch=lambda _: {"errors": ["down"]})
 
 
+def test_contour_tile_skips_unsupported_products_without_loosening_url_validation():
+    requests = []
+    def fetch(url):
+        requests.append(url)
+        return {"items": [dict(product(), downloadURL="https://other.example/bad.zip"),
+                          dict(product(), format="Unsupported"), product()], "errors": []}
+    selected = tnm_catalog.list_products("contours", [-72, 42, -71, 43], fetch=fetch)
+    assert len(selected) == 1
+    assert selected[0]["url"] == product()["downloadURL"]
+    assert "bbox=-72.0%2C42.0%2C-71.0%2C43.0" in requests[0]
+    with pytest.raises(ValueError, match="no supported GIS ZIP products"):
+        tnm_catalog.list_products("contours", [-72, 42, -71, 43],
+                                  fetch=lambda _: {"items": [dict(product(), format="Unsupported")]})
+
+
 def test_admin_product_selection_endpoint(app, monkeypatch):
     request, _ = app
     monkeypatch.setattr(admin_api.tnm_catalog, "list_products", lambda role, bbox: [
@@ -49,6 +64,15 @@ def test_admin_product_selection_endpoint(app, monkeypatch):
     selected = request("/api/map-products?role=trails&bbox=-73.5,41.2,-69.9,42.9")
     assert selected["products"][0]["size"] == 140362383
     request("/api/map-products?role=trails&bbox=0,0,-1,1", status=400)
+
+
+def test_admin_catalog_failure_identifies_unsupported_tile(app, monkeypatch):
+    request, _ = app
+    def unavailable(role, bbox):
+        raise ValueError("USGS returned no supported GIS ZIP products for this tile")
+    monkeypatch.setattr(admin_api.tnm_catalog, "list_products", unavailable)
+    result = request("/api/map-products?role=contours&bbox=-72,42,-71,43", status=502)
+    assert "no supported GIS ZIP products" in result["error"]
 
 
 @pytest.mark.parametrize("status,tag,state", [

@@ -1637,8 +1637,13 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 return
             try:
                 result = tnm_catalog.list_products(params["role"][0], bounds)
-            except (OSError, TimeoutError, ValueError, json.JSONDecodeError):
-                self._send_json(502, {"error": "USGS product catalog unavailable"})
+            except (OSError, TimeoutError, ValueError, json.JSONDecodeError) as exc:
+                message = ("USGS catalog timed out; try another contour tile or retry"
+                           if isinstance(exc, TimeoutError) else
+                           str(exc) if isinstance(exc, ValueError) and
+                           str(exc) == "USGS returned no supported GIS ZIP products for this tile" else
+                           "USGS product catalog unavailable; retry with a smaller region")
+                self._send_json(502, {"error": message})
             else:
                 self._send_json(200, {"products": result})
             return
