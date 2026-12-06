@@ -2469,7 +2469,7 @@ def exercise_contour_state_progress(browser, base, viewport):
                 route.fulfill(json={"accepted": True, "state": "cancelling"})
             else:
                 route.continue_()
-        page.route(re.compile(r".*/api/sources(?:\?.*)?$"), sources)
+        page.route(re.compile(r".*/api/(?:sources|map-overlay-status)(?:\?.*)?$"), sources)
         page.route(re.compile(r".*/api/action$"), action)
         page.goto(base + "/admin/sources")
         manager = page.locator('[data-map-overlays]').first
@@ -2534,7 +2534,7 @@ def exercise_contour_batch_status_recovery(browser, base, viewport):
             else:
                 route.continue_()
 
-        page.route(re.compile(r".*/api/sources(?:\?.*)?$"), catalog)
+        page.route(re.compile(r".*/api/(?:sources|map-overlay-status)(?:\?.*)?$"), catalog)
         page.route(re.compile(r".*/api/action$"), action)
         page.route(re.compile(r".*/api/map-products\?.*"), lambda route: route.fulfill(json={"products": [
             {"id": "d" * 24, "role": "contours", "title": "Contour tile D FileGDB",
