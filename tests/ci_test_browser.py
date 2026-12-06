@@ -2400,6 +2400,7 @@ def exercise_contour_state_download(browser, base, viewport):
         expect(page).to_have_url(base + "/admin")
         page.goto(base + "/admin/sources")
         manager = page.locator('[data-map-overlays]').first
+        manager.evaluate("node => { const card=node.closest('details.source-card'); if(card)card.open=true; }")
         manager.locator("summary").click()
         products = [
             {"id": "a" * 24, "role": "contours", "title": "Contour tile A FileGDB",
