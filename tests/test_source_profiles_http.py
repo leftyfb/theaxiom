@@ -163,7 +163,7 @@ def test_group_artwork_and_lightweight_source_poll(app):
     assert source(request("/api/sources"))["profile"]["icon_png"] == artwork
 
 
-def test_overlay_add_can_return_revision_only_for_contour_batch(app):
+def test_new_contour_overlay_add_is_rejected_without_mutating_catalog(app):
     request, _ = app
     catalog = request("/api/sources")
     sid = "map-contours-fixture"
@@ -173,13 +173,10 @@ def test_overlay_add_can_return_revision_only_for_contour_batch(app):
         "map_overlay": "contours", "map_overlay_layer": "contours", "map_input_layer": "Elev_Contour",
         "map_region": "Massachusetts", "update_method": "gis", "update_policy": "notify",
     }
-    summary = request("/api/sources", {"operation": "add", "source_id": sid, "fields": fields,
-                                        "revision": catalog["revision"]},
-                      extra_headers={"X-Axiom-Overlay-Summary": "1"})
-    assert summary == {"source_id": sid, "revision": catalog["revision"] + 1}
-    added = source(request("/api/sources"), sid)
-    assert added["configuration"]["map_region"] == "Massachusetts"
-    assert added["configuration"]["map_overlay"] == "contours"
+    response = request("/api/sources", {"operation": "add", "source_id": sid, "fields": fields,
+                                        "revision": catalog["revision"]}, status=400)
+    assert "contour" in response["error"].lower()
+    assert all(row["source_id"] != sid for row in request("/api/sources")["sources"])
 
 
 def mutate(request, catalog, operation, fields=None, sid=SID, status=200):
