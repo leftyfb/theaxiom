@@ -2483,6 +2483,7 @@ def exercise_contour_state_progress(browser, base, viewport):
         assert cancelled == ["map-contours-ma-test"]
         expect(cards.locator('[data-overlay-state="New Hampshire"]')).to_be_visible()
     finally:
+        page.unroute_all(behavior="wait")
         page.close()
 
 

@@ -6091,6 +6091,9 @@
     button.disabled=true;
     feedback.textContent='Stopping '+name+' downloads; retained partial archives can be resumed.';
     try {
+      // Let an in-flight source creation or start request finish before taking
+      // the server snapshot, otherwise the last accepted job can be missed.
+      while(batch?.region===name&&busy)await new Promise(resolve=>setTimeout(resolve,100));
       await refresh();
       const sources=installed().filter(s=>s.configuration.map_overlay==='contours'&&sourceRegion(s)===name&&
         active(s)&&s.acquisition?.state!=='publishing');
