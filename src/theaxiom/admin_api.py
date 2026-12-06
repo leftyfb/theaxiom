@@ -2401,12 +2401,6 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 enabled = publication.load()
             except (catalog_store.CatalogError, OSError, ValueError):
                 return [], []
-        mark("publication_lock")
-        try:
-            catalog = SOURCE_CATALOG.get()
-            enabled = publication.load()
-        except (catalog_store.CatalogError, OSError, ValueError):
-            return [], []
         if timings is not None:
             self._public_catalog_snapshot = catalog
         mark("catalog")
