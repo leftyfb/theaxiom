@@ -2401,94 +2401,108 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 enabled = publication.load()
             except (catalog_store.CatalogError, OSError, ValueError):
                 return [], []
-            if timings is not None:
-                self._public_catalog_snapshot = catalog
-            mark("catalog")
-            sources = []
-            for record in catalog["sources"]:
-                entries = managed_catalog.safe_entries(record)
-                if entries:
-                    profile = record["profile"]
-                    sources.append(dict(source_id=record["source_id"], name=profile["title"],
-                        catalog_item_count=len(entries),
-                        entry_path=managed_catalog.ROUTE_PREFIX+record["source_id"],
-                        symbol="M", category="Catalog", description=profile.get("description", ""),
-                        icon_png=profile.get("icon_png", ""), language=profile.get("language") or "Unspecified language"))
-            mark("managed_items")
-            for record, state in self._pdf_publications(catalog, enabled=enabled):
+        mark("publication_lock")
+        try:
+            catalog = SOURCE_CATALOG.get()
+            enabled = publication.load()
+        except (catalog_store.CatalogError, OSError, ValueError):
+            return [], []
+        if timings is not None:
+            self._public_catalog_snapshot = catalog
+        mark("catalog")
+        sources = []
+        for record in catalog["sources"]:
+            entries = managed_catalog.safe_entries(record)
+            if entries:
+                profile = record["profile"]
+                sources.append(dict(source_id=record["source_id"], name=profile["title"],
+                    catalog_item_count=len(entries),
+                    entry_path=managed_catalog.ROUTE_PREFIX+record["source_id"],
+                    symbol="M", category="Catalog", description=profile.get("description", ""),
+                    icon_png=profile.get("icon_png", ""), language=profile.get("language") or "Unspecified language"))
+        mark("managed_items")
+        for record, state in self._pdf_publications(catalog, enabled=enabled):
+            if state["published"]:
+                profile = record["profile"]
+                sources.append(dict(source_id=record["source_id"], entry_path=state["entry_path"],
+                                    symbol="E" if self._epub_record(record) else "P", category="EPUB" if self._epub_record(record) else "PDF", name=profile["title"],
+                                    description=profile.get("description", ""), author=profile.get("author", ""),
+                                    icon_png=profile.get("icon_png", ""),
+                                    language=profile.get("language") or "Unspecified language"))
+        mark("documents")
+        for record, state in self._zim_publications(catalog, enabled=enabled):
+            if state["published"]:
+                profile = record["profile"]
+                sources.append(dict(source_id=record["source_id"],
+                                    entry_path=state["entry_path"], symbol="Z",
+                                    category="Kiwix", name=profile["title"],
+                                    description=profile.get("description", ""),
+                                    icon_png=profile.get("icon_png", ""),
+                                    language=profile.get("language") or "Unspecified language"))
+        mark("zim")
+        for record in catalog["sources"]:
+            if (record["configuration"].get("format") in {"pmtiles", "zip"}
+                    and not record["configuration"].get("map_overlay") and enabled.get(record["source_id"])):
+                state = pmtiles_source.status(record)
                 if state["published"]:
                     profile = record["profile"]
                     sources.append(dict(source_id=record["source_id"], entry_path=state["entry_path"],
-                                        symbol="E" if self._epub_record(record) else "P", category="EPUB" if self._epub_record(record) else "PDF", name=profile["title"],
-                                        description=profile.get("description", ""), author=profile.get("author", ""),
-                                        icon_png=profile.get("icon_png", ""),
-                                        language=profile.get("language") or "Unspecified language"))
-            mark("documents")
-            for record, state in self._zim_publications(catalog, enabled=enabled):
+                                        symbol="M", category="Map", name=profile["title"],
+                                        description=profile.get("description", ""), icon_png=profile.get("icon_png", ""),
+                                        language=profile.get("language") or "Unspecified language", search_enabled=False))
+        mark("maps")
+        for record in catalog["sources"]:
+            if record["configuration"].get("format") in structured_source.FORMATS and enabled.get(record["source_id"]):
+                state = structured_source.status(record)
                 if state["published"]:
                     profile = record["profile"]
-                    sources.append(dict(source_id=record["source_id"],
-                                        entry_path=state["entry_path"], symbol="Z",
-                                        category="Kiwix", name=profile["title"],
-                                        description=profile.get("description", ""),
-                                        icon_png=profile.get("icon_png", ""),
+                    sources.append(dict(source_id=record["source_id"], entry_path=state["entry_path"],
+                                        symbol="D", category="Data", name=profile["title"],
+                                        description=profile.get("description", ""), icon_png=profile.get("icon_png", ""),
                                         language=profile.get("language") or "Unspecified language"))
-            mark("zim")
-            for record in catalog["sources"]:
-                if (record["configuration"].get("format") in {"pmtiles", "zip"}
-                        and not record["configuration"].get("map_overlay") and enabled.get(record["source_id"])):
-                    state = pmtiles_source.status(record)
-                    if state["published"]:
-                        profile = record["profile"]
-                        sources.append(dict(source_id=record["source_id"], entry_path=state["entry_path"],
-                                            symbol="M", category="Map", name=profile["title"],
-                                            description=profile.get("description", ""), icon_png=profile.get("icon_png", ""),
-                                            language=profile.get("language") or "Unspecified language", search_enabled=False))
-            mark("maps")
-            for record in catalog["sources"]:
-                if record["configuration"].get("format") in structured_source.FORMATS and enabled.get(record["source_id"]):
-                    state = structured_source.status(record)
-                    if state["published"]:
-                        profile = record["profile"]
-                        sources.append(dict(source_id=record["source_id"], entry_path=state["entry_path"],
-                                            symbol="D", category="Data", name=profile["title"],
-                                            description=profile.get("description", ""), icon_png=profile.get("icon_png", ""),
-                                            language=profile.get("language") or "Unspecified language"))
-            mark("structured")
-            native_registry = kolibri_publication.configured_registry()
-            education = kolibri_publication.catalog_acknowledged(catalog["sources"], native_registry)
-            for record in catalog["sources"]:
-                sid = record["source_id"]
-                if sid in education:
-                    profile = record["profile"]
-                    try:
-                        entry_path = native_registry.channel_link(education[sid]["channel_id"])
-                    except (OSError, ValueError, sqlite3.Error):
-                        continue
-                    sources.append(dict(source_id=sid, entry_path=entry_path,
-                        symbol="K", category="Education", name=profile["title"],
-                        description=profile.get("description", ""), icon_png=profile.get("icon_png", ""),
-                        language=profile.get("language") or "Unspecified language"))
-            mark("education")
-            search_disabled = {record["source_id"] for record in catalog["sources"]
-                               if record["configuration"].get("search_enabled") == "no"}
-            for source in sources:
-                if source["source_id"] in search_disabled:
-                    source["search_enabled"] = False
-            ids = {source["source_id"] for source in sources}
-            groups = [dict(group, source_ids=[sid for sid in group["source_ids"] if sid in ids])
-                      for group in catalog.get("groups", [])]
-            groups = sorted((group for group in groups if group["source_ids"]),
-                            key=lambda group: (group["name"].casefold(), group["group_id"]))
-            layout = catalog.get("library_layout", {})
-            order = {sid: position for position, sid in enumerate(self._library_order(catalog))}
-            for source in sources:
-                sid = source["source_id"]
-                source["memberships"] = [group["name"] for group in groups if sid in group["source_ids"]]
-                source["homepage_rank"] = order.get(sid, len(order))
-                source["preserve_source_order"] = layout.get("preserve_source_order", False)
-            mark("groups")
-            return sources, groups
+        mark("structured")
+        native_registry = kolibri_publication.configured_registry()
+        education = kolibri_publication.catalog_acknowledged(catalog["sources"], native_registry)
+        for record in catalog["sources"]:
+            sid = record["source_id"]
+            if sid in education:
+                profile = record["profile"]
+                try:
+                    entry_path = native_registry.channel_link(education[sid]["channel_id"])
+                except (OSError, ValueError, sqlite3.Error):
+                    continue
+                sources.append(dict(source_id=sid, entry_path=entry_path,
+                    symbol="K", category="Education", name=profile["title"],
+                    description=profile.get("description", ""), icon_png=profile.get("icon_png", ""),
+                    language=profile.get("language") or "Unspecified language"))
+        mark("education")
+        # Verification above can scan large installed documents. Recheck publication
+        # intent under its short lock and filter again so unpublishing never leaks.
+        with publication.LOCK:
+            try:
+                currently_enabled = publication.load()
+            except (OSError, ValueError):
+                return [], []
+        sources = [source for source in sources if currently_enabled.get(source["source_id"])]
+        search_disabled = {record["source_id"] for record in catalog["sources"]
+                           if record["configuration"].get("search_enabled") == "no"}
+        for source in sources:
+            if source["source_id"] in search_disabled:
+                source["search_enabled"] = False
+        ids = {source["source_id"] for source in sources}
+        groups = [dict(group, source_ids=[sid for sid in group["source_ids"] if sid in ids])
+                  for group in catalog.get("groups", [])]
+        groups = sorted((group for group in groups if group["source_ids"]),
+                        key=lambda group: (group["name"].casefold(), group["group_id"]))
+        layout = catalog.get("library_layout", {})
+        order = {sid: position for position, sid in enumerate(self._library_order(catalog))}
+        for source in sources:
+            sid = source["source_id"]
+            source["memberships"] = [group["name"] for group in groups if sid in group["source_ids"]]
+            source["homepage_rank"] = order.get(sid, len(order))
+            source["preserve_source_order"] = layout.get("preserve_source_order", False)
+        mark("groups")
+        return sources, groups
 
     def _pdf_publications(self, catalog=None, *, enabled=None):
         if catalog is None:
