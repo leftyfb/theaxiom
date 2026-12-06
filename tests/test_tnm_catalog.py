@@ -49,10 +49,10 @@ def test_contour_region_skips_unsupported_products_without_loosening_url_validat
         requests.append(url)
         return {"items": [dict(product(), downloadURL="https://other.example/bad.zip"),
                           dict(product(), format="Unsupported"), product()], "errors": []}
-    selected = tnm_catalog.list_products("contours", [-72, 42, -71, 43], fetch=fetch)
+    selected = tnm_catalog.list_products("contours", [-74, 41, -69, 43], fetch=fetch)
     assert len(selected) == 1
     assert selected[0]["url"] == product()["downloadURL"]
-    assert "bbox=-72.0%2C42.0%2C-71.0%2C43.0" in requests[0]
+    assert "bbox=-74.0%2C41.0%2C-69.0%2C43.0" in requests[0]
     with pytest.raises(ValueError, match="no supported GIS ZIP products for this region"):
         tnm_catalog.list_products("contours", [-73, 41, -69, 44],
                                   fetch=lambda _: {"items": [dict(product(), format="Unsupported")]})

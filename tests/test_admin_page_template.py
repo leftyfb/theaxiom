@@ -70,7 +70,9 @@ def test_contour_selection_queries_whole_region_and_lists_all_tiles():
     page = render([profile("openstreetmap-world", format="pmtiles")])
     assert 'data-overlay-tile-field' not in page
     assert "bbox:regions[region.value].join(',')" in page
-    assert "Select all shown to download the state coverage" in page
+    assert "Download whole state" in page
+    assert "Estimated USGS archive download" in page
+    assert "pendingContourProducts()" in page
     assert "options.find(p=>p.format===preferredFormat(p))" in page
     assert "const preferredFormat = product => product.role==='contours'?'FileGDB':'GeoPackage'" in page
     assert "new Set(regional.map(coverageKey)).size" in page
