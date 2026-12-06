@@ -2435,6 +2435,57 @@ def exercise_contour_state_download(browser, base, viewport):
         page.close()
 
 
+def exercise_contour_state_progress(browser, base, viewport):
+    """Two states retain separate progress cards and cancellation targets one state."""
+    page = browser.new_page(viewport=viewport)
+    try:
+        page.goto(base + "/admin/login")
+        page.locator("#username").fill("admin")
+        page.locator("#password").fill("browser-only-fixture-password")
+        page.locator("#submit").click()
+        expect(page).to_have_url(base + "/admin")
+        def sources(route):
+            response = route.fetch()
+            data = response.json()
+            for name, source_id, transferred in (("Massachusetts", "map-contours-ma-test", 5),
+                                                 ("New Hampshire", "map-contours-nh-test", 8)):
+                data["sources"].append({
+                    "source_id": source_id,
+                    "configuration": {"map_overlay": "contours", "map_region": name},
+                    "profile": {"title": name + " contours"},
+                    "installed_verified": False,
+                    "publication": {"published": False},
+                    "acquisition": {"active": True, "state": "downloading",
+                                    "downloaded_bytes": transferred * 1024 * 1024,
+                                    "expected_bytes": 20 * 1024 * 1024},
+                })
+            route.fulfill(json=data)
+        cancelled = []
+        def action(route):
+            body = route.request.post_data_json
+            if body.get("action") == "zim-cancel-keep":
+                cancelled.append(body["source_id"])
+                route.fulfill(json={"accepted": True, "state": "cancelling"})
+            else:
+                route.continue_()
+        page.route(re.compile(r".*/api/sources(?:\?.*)?$"), sources)
+        page.route(re.compile(r".*/api/action$"), action)
+        page.goto(base + "/admin/sources")
+        manager = page.locator('[data-map-overlays]').first
+        manager.evaluate("node => { const card=node.closest('details.source-card'); if(card)card.open=true; node.open=true; }")
+        cards = manager.locator('[data-overlay-state-jobs]')
+        expect(cards.locator('[data-overlay-state="Massachusetts"]')).to_contain_text("Archive transfer: 5.0 MiB of 20.0 MiB")
+        expect(cards.locator('[data-overlay-state="New Hampshire"]')).to_contain_text("Archive transfer: 8.0 MiB of 20.0 MiB")
+        manager.locator('[data-overlay-region]').select_option("New Hampshire")
+        expect(cards.locator('[data-overlay-state="Massachusetts"]')).to_be_visible()
+        cards.locator('[data-overlay-cancel="Massachusetts"]').click()
+        expect(manager.locator('[data-overlay-feedback]')).to_contain_text('Cancellation requested for 1 Massachusetts package')
+        assert cancelled == ["map-contours-ma-test"]
+        expect(cards.locator('[data-overlay-state="New Hampshire"]')).to_be_visible()
+    finally:
+        page.close()
+
+
 
 def mock_idle_update_notifications(page):
     """Serve the real shared script in mocked UI journeys, with an empty queue."""
@@ -3048,9 +3099,13 @@ def main():
                                                    f"http://{host}:{port}", name, viewport, artifacts)
                                         timed_case("contour-state-download", name, exercise_contour_state_download,
                                                    browser, f"http://{host}:{port}", viewport)
+                                        timed_case("contour-state-progress", name, exercise_contour_state_progress,
+                                                   browser, f"http://{host}:{port}", viewport)
                                         timed_case("source-actions", name, exercise_source_actions, browser, viewport)
                                         timed_case("update-notifications", name, exercise_update_notifications, browser, viewport)
                                     else:
+                                        timed_case("contour-state-progress", name, exercise_contour_state_progress,
+                                                   browser, f"http://{host}:{port}", viewport)
                                         mobile_page = browser.new_page(viewport=viewport, is_mobile=True, has_touch=True)
                                         try:
                                             timed_case("kiwix-navigation", name, check_kiwix_article_navigation,

@@ -69,13 +69,16 @@ def test_map_overlays_follow_source_actions_and_precede_organization():
 def test_contour_selection_queries_whole_region_and_lists_all_tiles():
     page = render([profile("openstreetmap-world", format="pmtiles")])
     assert 'data-overlay-tile-field' not in page
-    assert "bbox:regions[region.value].join(',')" in page
+    assert "bbox:regions[requestedRegion].join(',')" in page
     assert "Download whole state" in page
     assert "Estimated USGS archive download" in page
     assert "pendingContourProducts()" in page
     assert "options.find(p=>p.format===preferredFormat(p))" in page
     assert "const preferredFormat = product => product.role==='contours'?'FileGDB':'GeoPackage'" in page
     assert "new Set(regional.map(coverageKey)).size" in page
+    assert 'data-overlay-state-jobs' in page
+    assert "await act('zim-cancel-keep',source.source_id)" in page
+    assert 'map_region:packageRegion' in page
 
 
 def test_page_specific_scripts_and_navigation():
