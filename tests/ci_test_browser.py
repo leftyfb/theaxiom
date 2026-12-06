@@ -2476,7 +2476,7 @@ def exercise_contour_state_progress(browser, base, viewport):
         manager.evaluate("node => { const card=node.closest('details.source-card'); if(card)card.open=true; node.open=true; }")
         cards = manager.locator('[data-overlay-state-jobs]')
         expect(cards.locator('[data-overlay-state="Massachusetts"]')).to_contain_text("25.0% · 5.24 MB / 20.97 MB · 1.05 MB/s")
-        expect(cards.locator('[data-overlay-state="New Hampshire"]')).to_contain_text("40.0% · 8.39 MB / 20.97 MB · 2.10 MB/s")
+        expect(cards.locator('[data-overlay-state="New Hampshire"]')).to_contain_text("40.0% · 8.39 MB / 20.97 MB · 2.1 MB/s")
         manager.locator('[data-overlay-region]').select_option("New Hampshire")
         expect(cards.locator('[data-overlay-state="Massachusetts"]')).to_be_visible()
         cards.locator('[data-overlay-cancel="Massachusetts"]').click()
