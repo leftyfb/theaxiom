@@ -168,7 +168,8 @@ def test_overlay_add_can_return_revision_only_for_contour_batch(app):
     catalog = request("/api/sources")
     sid = "map-contours-fixture"
     fields = {
-        "format": "zip", "title": "Fixture contour tile", "source_url": "https://example.org/contours.zip",
+        "format": "zip", "title": "Fixture contour tile",
+        "source_url": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Contours/fixture.zip",
         "map_overlay": "contours", "map_overlay_layer": "contours", "map_input_layer": "Elev_Contour",
         "map_region": "Massachusetts", "update_method": "gis", "update_policy": "notify",
     }
