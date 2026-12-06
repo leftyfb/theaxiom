@@ -139,7 +139,7 @@ def published_overlays(records):
         config = record["configuration"]
         role = config.get("map_overlay")
         layer = config.get("map_overlay_layer")
-        if (config.get("format") not in {"pmtiles", "zip"} or not isinstance(role, str)
+        if (role == "contours" or config.get("format") not in {"pmtiles", "zip"} or not isinstance(role, str)
                 or not re.fullmatch(r"[a-z][a-z0-9_-]{0,30}", role)
                 or not isinstance(layer, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,62}", layer)):
             continue
