@@ -14,7 +14,6 @@ from urllib.request import Request, urlopen
 ENDPOINT = "https://tnmaccess.nationalmap.gov/api/v1/products"
 DATASETS = {
     "trails": "National Transportation Dataset (NTD)",
-    "contours": "National Elevation Dataset (NED) 1/3 arc-second - Contours",
 }
 MAX_PRODUCTS = 2000
 MAX_RESPONSE = 2 * 1024 * 1024
