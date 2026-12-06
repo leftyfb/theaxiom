@@ -79,6 +79,8 @@ def test_contour_selection_queries_whole_region_and_lists_all_tiles():
     assert 'data-overlay-state-jobs' in page
     assert "await act('zim-cancel-keep',source.source_id)" in page
     assert 'map_region:packageRegion' in page
+    assert "'X-Axiom-Overlay-Summary':'1'" in page
+    assert "remaining to download" in page
 
 
 def test_page_specific_scripts_and_navigation():

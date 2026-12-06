@@ -76,7 +76,7 @@ def app(tmp_path, monkeypatch):
                                   kwargs={"poll_interval": 0.05}, daemon=True)
         thread.start()
 
-        def request(path, payload=None, status=200, *, raw=False, origin=None, upload_headers=None, get_headers=None):
+        def request(path, payload=None, status=200, *, raw=False, origin=None, upload_headers=None, get_headers=None, extra_headers=None):
             host, port = server.server_address
             conn = http.client.HTTPConnection(host, port, timeout=5)
             try:
@@ -86,6 +86,7 @@ def app(tmp_path, monkeypatch):
                     headers = {"Content-Type": "application/pdf" if upload_headers is not None else "application/json"}
                     if upload_headers is not None:
                         headers.update(upload_headers)
+                    headers.update(extra_headers or {})
                     if origin != "":
                         headers["Origin"] = origin or f"http://{host}:{port}"
                     conn.request("POST", path, payload if upload_headers is not None else json.dumps(payload), headers)
@@ -160,6 +161,24 @@ def test_group_artwork_and_lightweight_source_poll(app):
     assert "icon_png" not in source(poll)["profile"]
     assert all("icon_png" not in row for row in poll["groups"])
     assert source(request("/api/sources"))["profile"]["icon_png"] == artwork
+
+
+def test_overlay_add_can_return_revision_only_for_contour_batch(app):
+    request, _ = app
+    catalog = request("/api/sources")
+    sid = "map-contours-fixture"
+    fields = {
+        "format": "zip", "title": "Fixture contour tile", "source_url": "https://example.org/contours.zip",
+        "map_overlay": "contours", "map_overlay_layer": "contours", "map_input_layer": "Elev_Contour",
+        "map_region": "Massachusetts", "update_method": "gis", "update_policy": "notify",
+    }
+    summary = request("/api/sources", {"operation": "add", "source_id": sid, "fields": fields,
+                                        "revision": catalog["revision"]},
+                      extra_headers={"X-Axiom-Overlay-Summary": "1"})
+    assert summary == {"source_id": sid, "revision": catalog["revision"] + 1}
+    added = source(request("/api/sources"), sid)
+    assert added["configuration"]["map_region"] == "Massachusetts"
+    assert added["configuration"]["map_overlay"] == "contours"
 
 
 def mutate(request, catalog, operation, fields=None, sid=SID, status=200):

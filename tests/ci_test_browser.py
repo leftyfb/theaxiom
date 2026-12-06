@@ -2502,6 +2502,7 @@ def exercise_contour_batch_status_recovery(browser, base, viewport):
         def catalog(route):
             request = route.request
             if request.method == "POST":
+                assert request.headers.get("x-axiom-overlay-summary") == "1"
                 body = request.post_data_json
                 record = {"source_id": body["source_id"],
                           "configuration": body["fields"],

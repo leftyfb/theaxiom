@@ -3695,6 +3695,17 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             except OSError:
                 self._send_json(503, {"error": "source catalog write failed"})
                 return
+            if self.headers.get("X-Axiom-Overlay-Summary") == "1":
+                if (operation != "add" or not isinstance(fields, dict)
+                        or fields.get("map_overlay") not in {"trails", "contours"}
+                        or fields.get("update_method") != "gis"):
+                    self._send_json(400, {"error": "overlay summary is only available for GIS map packages"})
+                    return
+                # Overlay batches add one package at a time. Rendering every
+                # source profile after each add repeats filesystem and reader
+                # status work and can exceed the reverse-proxy request timeout.
+                self._send_json(200, {"source_id": sid, "revision": result["revision"]})
+                return
             self._send_json(200, self._source_profiles(result))
         elif self.path == "/api/publication":
             if not self.headers.get("Origin"):
