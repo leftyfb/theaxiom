@@ -136,7 +136,7 @@ def build(source, output, *, input_layer, output_layer, provenance,
         progress("extracting")
         dataset = gdal_source(source, force_zip=source_is_zip)
         # FileGDB uses random access across compressed ZIP members; repeated
-        # decompression is prohibitively slow for dense contour datasets.
+        # Repeated decompression can dominate conversion time for large GIS archives.
         # Materialize only the validated geodatabase members in job scratch.
         if dataset.startswith("/vsizip/") and dataset.lower().endswith(".gdb"):
             # Resolve the archive member independently of the VSI path syntax.
