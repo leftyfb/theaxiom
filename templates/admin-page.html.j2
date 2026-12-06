@@ -1466,6 +1466,7 @@
             <div class="editor-wide"><label for="catalog-publisher-md5">Publisher MD5 (optional map checksum)</label><input id="catalog-publisher-md5" name="publisher_md5" pattern="[a-fA-F0-9]{32}" maxlength="32"></div>
             <div class="editor-wide"><label for="catalog-publisher-sha1">Publisher SHA-1 (optional ZIM checksum)</label><input id="catalog-publisher-sha1" name="publisher_sha1" pattern="[a-fA-F0-9]{40}" maxlength="40"></div>
             <div class="editor-wide" data-map-field hidden><label for="catalog-map-overlay">Map overlay role</label><select id="catalog-map-overlay" name="map_overlay"><option value="">Basemap</option><option value="trails">Trails</option><option value="contours">Contours</option></select></div>
+            <input type="hidden" id="catalog-map-region" name="map_region">
             <div class="editor-wide" data-map-field hidden><label for="catalog-map-overlay-layer">Vector tile layer name</label><input id="catalog-map-overlay-layer" name="map_overlay_layer" maxlength="63" pattern="[A-Za-z][A-Za-z0-9_]{0,62}"></div>
             <div class="editor-wide" data-map-field hidden><label for="catalog-map-etag">Publisher ETag (optional GIS representation pin)</label><input id="catalog-map-etag" name="map_etag" maxlength="202"></div>
             <div class="editor-wide" data-map-field hidden><label for="catalog-map-input-layer">GIS feature class</label><input id="catalog-map-input-layer" name="map_input_layer" maxlength="63" pattern="[A-Za-z][A-Za-z0-9_]{0,62}"></div>
