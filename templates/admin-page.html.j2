@@ -5992,13 +5992,21 @@
   let batch = null;
   const alternatives = manager.querySelector('[data-overlay-alternatives]');
   const selectionStatus = manager.querySelector('[data-overlay-selection-status]');
-  const get = () => fetch('/api/sources', {cache:'no-store',headers:{'X-Axiom-Omit-Artwork':'1'}})
-    .then(async r => {const data=await r.json(); if(!r.ok)throw Error(data.error||'Catalog unavailable'); return data});
+  async function responseJson(response,context) {
+    const body=await response.text();
+    let data;
+    try{data=JSON.parse(body)}catch(_){
+      throw Error(context+' returned '+(response.headers.get('content-type')||'a non-JSON response')+
+        ' (HTTP '+response.status+'). The request may have reached the server; refresh status before retrying.');
+    }
+    if(!response.ok)throw Error(data.error||context+' failed (HTTP '+response.status+')');
+    return data;
+  }
+  const get = async () => responseJson(await fetch('/api/sources',
+    {cache:'no-store',headers:{'X-Axiom-Omit-Artwork':'1'}}),'Source status refresh');
   async function post(url, body) {
     const response = await fetch(url,{method:'POST',headers:{...window.axiomCsrfHeaders(), 'Content-Type':'application/json'},body:JSON.stringify(body)});
-    const data=await response.json().catch(()=>({}));
-    if(!response.ok)throw Error(data.error||'Operation failed (HTTP '+response.status+')');
-    return data;
+    return responseJson(response,'Map overlay operation');
   }
   const installed = () => (snapshot?.sources||[]).filter(s=>s.configuration?.map_overlay);
   const known = product => installed().find(s=>s.configuration.source_url===product.url);
@@ -6225,7 +6233,14 @@
     if(!entries.length)results.textContent='No matching packages. Choose a region and find products.';
     updateButtons();
   }
-  async function refresh(){snapshot=await get();render()}
+  async function refresh(retries=2){
+    let error;
+    for(let attempt=0;attempt<=retries;attempt++){
+      try{snapshot=await get();render();return}
+      catch(failure){error=failure;if(attempt<retries)await new Promise(resolve=>setTimeout(resolve,350*(attempt+1)))}
+    }
+    throw error;
+  }
   search.addEventListener('input',render);
   alternatives.addEventListener('change',render);
   function changeRegion(){products=[];choices.clear();hasSearched=false;render()}
@@ -6244,8 +6259,7 @@
     try{
       const response=await fetch('/api/map-products?'+new URLSearchParams({
         role:requestedRole,bbox:regions[requestedRegion].join(',')}));
-      const data=await response.json();
-      if(!response.ok)throw Error(data.error||'Product search failed');
+      const data=await responseJson(response,'USGS product search');
       if(region.value!==requestedRegion||role.value!==requestedRole)return;
       products=data.products;
       choices.clear();
@@ -6368,8 +6382,14 @@
             }
             await post('/api/sources',{operation:'remove',source_id:sid,fields:{},revision:snapshot.revision});
           }
-          done++;if(batch)batch.done=done;choices.delete(sid);await refresh();
-        }catch(error){feedback.textContent='Stopped after '+done+' packages: '+error.message;return}
+          // Count accepted work before refreshing; a transient status error
+          // must not make an accepted request appear to have failed.
+          done++;if(batch)batch.done=done;choices.delete(sid);
+          try{await refresh()}catch(error){
+            feedback.textContent=done+' '+requestedRegion+' packages accepted; status refresh is temporarily unavailable. Downloads continue in the background. '+error.message;
+            if(done<selected.length)throw Error('Stopped further submissions until status refresh works. '+error.message);
+          }
+        }catch(error){feedback.textContent='Stopped after '+done+' packages were accepted. Refresh the page or retry the remaining state packages. '+error.message;return}
       }
       if(!batch?.cancelled)feedback.textContent=requestedRole==='contours'?
         done+' '+requestedRegion+' contour download requests accepted. Progress appears in the state cards above; publication remains a separate action.':

@@ -2487,6 +2487,76 @@ def exercise_contour_state_progress(browser, base, viewport):
         page.close()
 
 
+def exercise_contour_batch_status_recovery(browser, base, viewport):
+    """A transient HTML status error after an accepted tile retries cleanly."""
+    page = browser.new_page(viewport=viewport)
+    sources = []
+    fail_next_status = [False]
+    try:
+        page.goto(base + "/admin/login")
+        page.locator("#username").fill("admin")
+        page.locator("#password").fill("browser-only-fixture-password")
+        page.locator("#submit").click()
+        expect(page).to_have_url(base + "/admin")
+
+        def catalog(route):
+            request = route.request
+            if request.method == "POST":
+                body = request.post_data_json
+                record = {"source_id": body["source_id"],
+                          "configuration": body["fields"],
+                          "profile": {"title": body["fields"]["title"]},
+                          "installed_verified": False,
+                          "publication": {"published": False},
+                          "acquisition": {"active": False, "state": "idle"}}
+                sources.append(record)
+                route.fulfill(json={"source_id": body["source_id"], "revision": "fixture"})
+                return
+            if fail_next_status[0]:
+                fail_next_status[0] = False
+                route.fulfill(status=503, content_type="text/html", body="<html>temporary failure</html>")
+                return
+            response = route.fetch()
+            data = response.json()
+            data["sources"].extend(sources)
+            route.fulfill(json=data)
+
+        def action(route):
+            body = route.request.post_data_json
+            if body.get("action") == "zim-download":
+                fail_next_status[0] = True
+                for source in sources:
+                    if source["source_id"] == body["source_id"]:
+                        source["acquisition"] = {"active": True, "state": "queued"}
+                route.fulfill(json={"accepted": True, "state": "queued"})
+            else:
+                route.continue_()
+
+        page.route(re.compile(r".*/api/sources(?:\?.*)?$"), catalog)
+        page.route(re.compile(r".*/api/action$"), action)
+        page.route(re.compile(r".*/api/map-products\?.*"), lambda route: route.fulfill(json={"products": [
+            {"id": "d" * 24, "role": "contours", "title": "Contour tile D FileGDB",
+             "url": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Contours/d.zip",
+             "size": 4 * 1024 * 1024, "format": "FileGDB",
+             "bounds": {"minX": -73, "minY": 42, "maxX": -72, "maxY": 43}}
+        ]}))
+        page.goto(base + "/admin/sources")
+        manager = page.locator('[data-map-overlays]').first
+        manager.evaluate("node => { const card=node.closest('details.source-card'); if(card)card.open=true; node.open=true; }")
+        manager.locator('[data-overlay-role]').select_option("contours")
+        manager.locator('[data-overlay-region]').select_option("Massachusetts")
+        page.on("dialog", lambda dialog: dialog.accept())
+        manager.locator('[data-overlay-find]').click()
+        expect(manager.locator('[data-overlay-feedback]')).to_contain_text(
+            "1 Massachusetts contour download requests accepted", timeout=10000)
+        expect(manager.locator('[data-overlay-feedback]')).not_to_contain_text("Unexpected token")
+        expect(manager.locator('[data-overlay-state="Massachusetts"]')).to_contain_text("1 downloading or converting")
+        assert len(sources) == 1
+    finally:
+        page.unroute_all(behavior="wait")
+        page.close()
+
+
 
 def mock_idle_update_notifications(page):
     """Serve the real shared script in mocked UI journeys, with an empty queue."""
@@ -3102,6 +3172,9 @@ def main():
                                                    browser, f"http://{host}:{port}", viewport)
                                         timed_case("contour-state-progress", name, exercise_contour_state_progress,
                                                    browser, f"http://{host}:{port}", viewport)
+                                        timed_case("contour-batch-status-recovery", name,
+                                                   exercise_contour_batch_status_recovery, browser,
+                                                   f"http://{host}:{port}", viewport)
                                         timed_case("source-actions", name, exercise_source_actions, browser, viewport)
                                         timed_case("update-notifications", name, exercise_update_notifications, browser, viewport)
                                     else:
