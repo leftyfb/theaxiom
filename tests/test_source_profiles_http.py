@@ -2473,3 +2473,19 @@ def test_public_homepage_timing_template_reuse_and_unpublished_document_skip(app
         assert info.misses == 1 and info.hits >= 3
     finally:
         admin_api._admin_template_environment.cache_clear()
+
+
+def test_public_library_verification_releases_lock_and_rechecks_unpublish(app, monkeypatch):
+    request, _ = app
+    publication.save(SID, True)
+
+    def slow_document_verification(handler, catalog=None, *, enabled=None):
+        assert not publication.LOCK._is_owned()
+        record = next(row for row in catalog["sources"] if row["source_id"] == SID)
+        # Simulate an unpublish while expensive document verification is running.
+        publication.save(SID, False)
+        return iter([(record, {"published": True, "entry_path": "/read/zim/" + SID})])
+
+    monkeypatch.setattr(admin_api.AdminAPIHandler, "_pdf_publications", slow_document_verification)
+    page = request("/")
+    assert "/read/zim/" + SID not in page
