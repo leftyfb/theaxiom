@@ -1638,7 +1638,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             try:
                 result = tnm_catalog.list_products(params["role"][0], bounds)
             except (OSError, TimeoutError, ValueError, json.JSONDecodeError) as exc:
-                message = ("USGS catalog timed out; try another contour tile or retry"
+                message = ("USGS catalog timed out; retry the trail product search"
                            if isinstance(exc, TimeoutError) else
                            str(exc) if isinstance(exc, ValueError) and
                            str(exc) == "USGS returned no supported GIS ZIP products for this region" else
@@ -2020,7 +2020,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 timings["catalog"] = time.perf_counter() - started
                 overlay_catalog = dict(catalog, sources=[
                     record for record in catalog["sources"]
-                    if record["configuration"].get("map_overlay") in {"contours", "trails"}
+                    if record["configuration"].get("map_overlay") == "trails"
                 ])
                 payload = self._source_profiles(overlay_catalog, timings=timings)
                 payload["groups"] = []
@@ -3651,6 +3651,9 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             try:
                 with publication.LOCK:
                     operation, fields, revision = data["operation"], data["fields"], data["revision"]
+                    if (operation == "add" and isinstance(fields, dict)
+                            and fields.get("map_overlay") == "contours"):
+                        raise catalog_store.CatalogError("New contour overlays are no longer supported")
                     catalog = SOURCE_CATALOG.get()
                     existing = next((item for item in catalog["sources"] if item["source_id"] == sid), None)
                     is_pdf = (existing and (self._pdf_record(existing) or self._epub_record(existing))) or (
@@ -3733,7 +3736,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 return
             if self.headers.get("X-Axiom-Overlay-Summary") == "1":
                 if (operation != "add" or not isinstance(fields, dict)
-                        or fields.get("map_overlay") not in {"trails", "contours"}
+                        or fields.get("map_overlay") != "trails"
                         or fields.get("update_method") != "gis"):
                     self._send_json(400, {"error": "overlay summary is only available for GIS map packages"})
                     return
