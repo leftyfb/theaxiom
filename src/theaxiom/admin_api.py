@@ -2477,7 +2477,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 currently_enabled = publication.load()
             except (OSError, ValueError):
                 return [], []
-        sources = [source for source in sources if currently_enabled.get(source["source_id"])]
+        sources = [source for source in sources if not enabled.get(source["source_id"]) or
+                   currently_enabled.get(source["source_id"])]
         search_disabled = {record["source_id"] for record in catalog["sources"]
                            if record["configuration"].get("search_enabled") == "no"}
         for source in sources:
