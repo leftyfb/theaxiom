@@ -2389,6 +2389,51 @@ def exercise_admin_navigation(browser, viewport):
         page.close()
 
 
+def exercise_contour_state_download(browser, base, viewport):
+    """A state lookup shows one estimate and never exposes individual tiles."""
+    page = browser.new_page(viewport=viewport)
+    try:
+        page.goto(base + "/admin/login")
+        page.locator("#username").fill("admin")
+        page.locator("#password").fill("browser-only-fixture-password")
+        page.locator("#submit").click()
+        expect(page).to_have_url(base + "/admin")
+        page.goto(base + "/admin/sources")
+        manager = page.locator('[data-map-overlays]').first
+        manager.locator("summary").click()
+        products = [
+            {"id": "a" * 24, "role": "contours", "title": "Contour tile A FileGDB",
+             "url": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Contours/a.zip",
+             "size": 10 * 1024 * 1024, "format": "FileGDB",
+             "bounds": {"minX": -73, "minY": 42, "maxX": -72, "maxY": 43}},
+            {"id": "b" * 24, "role": "contours", "title": "Contour tile A Shapefile",
+             "url": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Contours/a-shp.zip",
+             "size": 12 * 1024 * 1024, "format": "Shapefile",
+             "bounds": {"minX": -73, "minY": 42, "maxX": -72, "maxY": 43}},
+            {"id": "c" * 24, "role": "contours", "title": "Contour tile B FileGDB",
+             "url": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Contours/b.zip",
+             "size": 15 * 1024 * 1024, "format": "FileGDB",
+             "bounds": {"minX": -72, "minY": 42, "maxX": -71, "maxY": 43}},
+        ]
+        page.route(re.compile(r".*/api/map-products\?.*"),
+                   lambda route: route.fulfill(json={"products": products}))
+        manager.locator("[data-overlay-role]").select_option("contours")
+        manager.locator("[data-overlay-region]").select_option("Massachusetts")
+        dialogs = []
+        page.once("dialog", lambda dialog: (dialogs.append(dialog.message), dialog.dismiss()))
+        manager.locator("[data-overlay-find]").click()
+        summary = manager.locator("[data-overlay-results]")
+        expect(summary).to_contain_text("2 contour tiles for Massachusetts")
+        expect(summary).to_contain_text("25.0 MiB remaining download")
+        expect(summary.locator("input[type=checkbox]")).to_have_count(0)
+        assert len(dialogs) == 1
+        assert "Download all 2 remaining contour tiles for Massachusetts" in dialogs[0]
+        assert "25.0 MiB" in dialogs[0]
+        expect(manager.locator('[data-overlay-bulk="download"]')).to_have_text("Download whole state (2 tiles)")
+    finally:
+        page.close()
+
+
 
 def mock_idle_update_notifications(page):
     """Serve the real shared script in mocked UI journeys, with an empty queue."""
@@ -3000,6 +3045,8 @@ def main():
                                     if name == "desktop":
                                         timed_case("desktop-journey", name, exercise, browser,
                                                    f"http://{host}:{port}", name, viewport, artifacts)
+                                        timed_case("contour-state-download", name, exercise_contour_state_download,
+                                                   browser, f"http://{host}:{port}", viewport)
                                         timed_case("source-actions", name, exercise_source_actions, browser, viewport)
                                         timed_case("update-notifications", name, exercise_update_notifications, browser, viewport)
                                     else:
