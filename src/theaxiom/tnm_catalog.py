@@ -16,7 +16,7 @@ DATASETS = {
     "trails": "National Transportation Dataset (NTD)",
     "contours": "National Elevation Dataset (NED) 1/3 arc-second - Contours",
 }
-MAX_PRODUCTS = 500
+MAX_PRODUCTS = 2000
 MAX_RESPONSE = 2 * 1024 * 1024
 DOWNLOAD_HOST = "prd-tnm.s3.amazonaws.com"
 
@@ -85,7 +85,7 @@ def list_products(role, bbox, *, limit=MAX_PRODUCTS, fetch=None):
     if skipped:
         logging.getLogger(__name__).warning("USGS %s catalog skipped %d unsupported products", role, skipped)
         if not products:
-            raise ValueError("USGS returned no supported GIS ZIP products for this tile")
+            raise ValueError("USGS returned no supported GIS ZIP products for this region")
     return products
 
 

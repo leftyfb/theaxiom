@@ -66,11 +66,14 @@ def test_map_overlays_follow_source_actions_and_precede_organization():
     assert 'data-overlay-bulk="download" disabled' in page
 
 
-def test_contour_selection_requires_named_tile_before_catalog_lookup():
+def test_contour_selection_queries_whole_region_and_lists_all_tiles():
     page = render([profile("openstreetmap-world", format="pmtiles")])
-    assert 'data-overlay-tile-field hidden' in page
-    assert "if(role.value==='contours'&&!tile.value)" in page
-    assert "role.value==='contours'?tile.value:regions[region.value].join(',')" in page
+    assert 'data-overlay-tile-field' not in page
+    assert "bbox:regions[region.value].join(',')" in page
+    assert "Select all shown to download the state coverage" in page
+    assert "options.find(p=>p.format===preferredFormat(p))" in page
+    assert "const preferredFormat = product => product.role==='contours'?'FileGDB':'GeoPackage'" in page
+    assert "new Set(regional.map(coverageKey)).size" in page
 
 
 def test_page_specific_scripts_and_navigation():

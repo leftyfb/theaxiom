@@ -1,4 +1,5 @@
 import pytest
+from urllib.parse import parse_qs, urlsplit
 
 from theaxiom import admin_api, tnm_catalog
 from test_source_profiles_http import app
@@ -42,7 +43,7 @@ def test_rejects_invalid_region_and_unbounded_or_failed_response():
         tnm_catalog.list_products("contours", [-73, 41, -69, 44], fetch=lambda _: {"errors": ["down"]})
 
 
-def test_contour_tile_skips_unsupported_products_without_loosening_url_validation():
+def test_contour_region_skips_unsupported_products_without_loosening_url_validation():
     requests = []
     def fetch(url):
         requests.append(url)
@@ -52,9 +53,23 @@ def test_contour_tile_skips_unsupported_products_without_loosening_url_validatio
     assert len(selected) == 1
     assert selected[0]["url"] == product()["downloadURL"]
     assert "bbox=-72.0%2C42.0%2C-71.0%2C43.0" in requests[0]
-    with pytest.raises(ValueError, match="no supported GIS ZIP products"):
-        tnm_catalog.list_products("contours", [-72, 42, -71, 43],
+    with pytest.raises(ValueError, match="no supported GIS ZIP products for this region"):
+        tnm_catalog.list_products("contours", [-73, 41, -69, 44],
                                   fetch=lambda _: {"items": [dict(product(), format="Unsupported")]})
+
+
+def test_contour_region_paginates_all_products_beyond_old_catalog_limit():
+    requests = []
+    def fetch(url):
+        query = parse_qs(urlsplit(url).query)
+        requests.append(query)
+        offset, count = int(query["offset"][0]), int(query["max"][0])
+        return {"items": [dict(product(), sourceId=f"{i:024x}", format="FileGDB",
+                                boundingBox={"minX": -73, "minY": 41, "maxX": -72, "maxY": 42})
+                           for i in range(offset, offset + count)], "errors": []}
+    selected = tnm_catalog.list_products("contours", [-74, 41, -69, 44], limit=120, fetch=fetch)
+    assert len(selected) == 120
+    assert [int(query["offset"][0]) for query in requests] == [0, 50, 100]
 
 
 def test_admin_product_selection_endpoint(app, monkeypatch):
@@ -69,7 +84,7 @@ def test_admin_product_selection_endpoint(app, monkeypatch):
 def test_admin_catalog_failure_identifies_unsupported_tile(app, monkeypatch):
     request, _ = app
     def unavailable(role, bbox):
-        raise ValueError("USGS returned no supported GIS ZIP products for this tile")
+        raise ValueError("USGS returned no supported GIS ZIP products for this region")
     monkeypatch.setattr(admin_api.tnm_catalog, "list_products", unavailable)
     result = request("/api/map-products?role=contours&bbox=-72,42,-71,43", status=502)
     assert "no supported GIS ZIP products" in result["error"]

@@ -1809,12 +1809,11 @@
           <div class="map-overlay-filters">
             <label>Layer <select data-overlay-role><option value="trails">USGS trails</option><option value="contours">Elevation contours</option></select></label>
             <label>State or territory <select data-overlay-region><option value="">Choose a region</option></select></label>
-            <label data-overlay-tile-field hidden>Contour tile <select data-overlay-tile><option value="">Choose a 1° × 1° tile</option></select></label>
             <label>Filter products <input data-overlay-search type="search" placeholder="Product or region name"></label>
             <button class="button" type="button" data-overlay-find>Find products</button>
           </div>
-          <label class="source-note"><input type="checkbox" data-overlay-alternatives> Show alternative file formats</label>
-          <p class="source-note">GeoPackage is the recommended single-file format for trails. FileGDB and Shapefile are alternate encodings of the same state dataset, so installing multiple formats usually duplicates coverage and storage. FileGDB is commonly used for contour tiles. Choose one format per region unless you need another for compatibility.</p>
+          <label class="source-note"><input type="checkbox" data-overlay-alternatives> Show alternate formats for the same coverage</label>
+          <p class="source-note">Choose a state or territory and find products to list its coverage. Contours are listed as individual map tiles; Select all shown selects one preferred format for every tile. GeoPackage is preferred for trails and FileGDB for contours. Alternate formats contain the same coverage and use additional storage.</p>
           <p class="source-note" data-overlay-feedback role="status" aria-live="polite"></p>
           <p class="source-note" data-overlay-selection-status role="status">0 selected</p>
           <div class="source-actions">
@@ -5982,8 +5981,6 @@
   const region = manager.querySelector('[data-overlay-region]');
   for (const name of Object.keys(regions).sort()) region.add(new Option(name, name));
   const role = manager.querySelector('[data-overlay-role]');
-  const tile = manager.querySelector('[data-overlay-tile]');
-  const tileField = manager.querySelector('[data-overlay-tile-field]');
   const search = manager.querySelector('[data-overlay-search]');
   const results = manager.querySelector('[data-overlay-results]');
   const feedback = manager.querySelector('[data-overlay-feedback]');
@@ -6004,6 +6001,22 @@
   const identifier = product => known(product)?.source_id || 'map-'+product.role+'-'+product.id.slice(0,20);
   const fmt = bytes => Number.isFinite(bytes) && bytes>0 ? (bytes/1048576).toFixed(1)+' MiB' : 'size unavailable';
   const trailRegion = title => (title.match(/\bfor ([^(]+?) \(published /i)||[])[1]?.trim() || '';
+  const coverageKey = product => {
+    const bounds=product.bounds||{};
+    const values=[bounds.minX,bounds.minY,bounds.maxX,bounds.maxY].map(Number);
+    return values.every(Number.isFinite)?values.join(','):
+      product.title.replace(/\s+(GeoPackage|FileGDB|Shapefile)$/i,'').toLowerCase();
+  };
+  const preferredFormat = product => product.role==='contours'?'FileGDB':'GeoPackage';
+  function contourTileLabel(product) {
+    const b=product.bounds||{};
+    const values=[b.minX,b.minY,b.maxX,b.maxY].map(Number);
+    if(!values.every(Number.isFinite))return product.title;
+    const [west,south,east,north]=values;
+    const lat=n=>Math.abs(n)+'°'+(n>=0?'N':'S');
+    const lon=n=>Math.abs(n)+'°'+(n>=0?'E':'W');
+    return lat(south)+'–'+lat(north)+', '+lon(west)+'–'+lon(east)+' · '+product.format;
+  }
   const active = source => source?.acquisition?.active === true ||
     ['queued','downloading','verifying','retrying','publishing'].includes(source?.acquisition?.state);
   function eligible(sid,operation) {
@@ -6035,17 +6048,27 @@
     results.replaceChildren();
     const matching=products.filter(product=>role.value!=='trails' ||
       trailRegion(product.title).toLowerCase()===region.value.toLowerCase());
-    const preferred=matching.filter(product=>product.format==='GeoPackage');
-    const visible=alternatives.checked||role.value!=='trails'||!preferred.length?matching:
-      matching.filter(product=>product.format==='GeoPackage'||!!known(product));
+    const defaults=[];
+    if(!alternatives.checked) {
+      const groups=new Map();
+      for(const product of matching) {
+        const key=coverageKey(product);
+        if(!groups.has(key))groups.set(key,[]);
+        groups.get(key).push(product);
+      }
+      for(const options of groups.values())
+        defaults.push(options.find(known)||options.find(p=>p.format===preferredFormat(p))||options[0]);
+    }
+    const visible=alternatives.checked?matching:defaults;
     const entries = [...visible.map(product=>({product,source:known(product)}))];
     for(const source of installed())if(source.configuration.map_overlay===role.value &&
-      (!region.value || source.profile.title.toLowerCase().includes(region.value.toLowerCase())) &&
+      (!region.value || source.configuration.map_region===region.value ||
+        source.profile.title.toLowerCase().includes(region.value.toLowerCase())) &&
       !entries.some(entry=>entry.source?.source_id===source.source_id))
       entries.push({source,product:null});
     for(const entry of entries) {
       const {product,source}=entry;
-      const title=product?.title||source.profile.title;
+      const title=product?(role.value==='contours'?contourTileLabel(product):product.title):source.profile.title;
       if(filter && !title.toLowerCase().includes(filter) &&
          !(source?.profile?.edition||'').toLowerCase().includes(filter))continue;
       const sid=source?.source_id||identifier(product);
@@ -6085,24 +6108,9 @@
   async function refresh(){snapshot=await get();render()}
   search.addEventListener('input',render);
   alternatives.addEventListener('change',render);
-  function updateTileChoices() {
-    tileField.hidden=role.value!=='contours';
-    tile.replaceChildren(new Option('Choose a 1° × 1° tile',''));
-    const bounds=regions[region.value];
-    if(role.value==='contours'&&bounds) {
-      for(let south=Math.floor(bounds[1]);south<Math.ceil(bounds[3]);south++)
-        for(let west=Math.floor(bounds[0]);west<Math.ceil(bounds[2]);west++) {
-          const box=[west,south,west+1,south+1];
-          tile.add(new Option(
-            Math.abs(south)+'°–'+Math.abs(south+1)+'°'+(south>=0?'N':'S')+
-            ', '+Math.abs(west)+'°–'+Math.abs(west+1)+'°'+(west<0?'W':'E'),box.join(',')));
-        }
-    }
-  }
-  function changeRegion(){products=[];choices.clear();updateTileChoices();render()}
+  function changeRegion(){products=[];choices.clear();render()}
   role.addEventListener('change',changeRegion);
   region.addEventListener('change',changeRegion);
-  tile.addEventListener('change',()=>{products=[];choices.clear();render()});
   manager.querySelector('[data-overlay-select-all]').addEventListener('click',()=>{
     for(const input of results.querySelectorAll('input[type=checkbox]'))choices.add(input.value);
     render();
@@ -6110,22 +6118,22 @@
   manager.querySelector('[data-overlay-select-none]').addEventListener('click',()=>{choices.clear();render()});
   manager.querySelector('[data-overlay-find]').addEventListener('click',async()=>{
     if(!region.value){feedback.textContent='Choose a state or territory first.';return}
-    if(role.value==='contours'&&!tile.value){
-      feedback.textContent='Choose a 1° × 1° contour tile within '+region.value+' first.';return;
-    }
     feedback.textContent='Searching official USGS products…';
     try{
       const response=await fetch('/api/map-products?'+new URLSearchParams({
-        role:role.value,bbox:role.value==='contours'?tile.value:regions[region.value].join(',')}));
+        role:role.value,bbox:regions[region.value].join(',')}));
       const data=await response.json();
       if(!response.ok)throw Error(data.error||'Product search failed');
       products=data.products;
       choices.clear();
       const regional=products.filter(product=>role.value!=='trails' ||
         trailRegion(product.title).toLowerCase()===region.value.toLowerCase());
-      feedback.textContent=regional.length+' '+region.value+
-        (role.value==='contours'?' contour tile':'')+' products found'+
-        (products.length>=500?' (catalog result limit reached)':'')+
+      const tileCount=role.value==='contours'?new Set(regional.map(coverageKey)).size:0;
+      feedback.textContent=role.value==='contours'?
+        tileCount+' contour tiles found for '+region.value+'. Select all shown to download the state coverage.'+
+        (products.length>=2000?' Catalog limit reached; coverage may be incomplete.':''):
+        regional.length+' '+region.value+' products found'+
+        (products.length>=2000?' (catalog result limit reached)':'')+
         '. Multiple file formats may represent the same coverage.';
       await refresh();
     }catch(error){feedback.textContent=error.message}
@@ -6140,6 +6148,7 @@
       license:'USGS public domain; retain contributor attribution. Coverage does not establish public access or safety.',
       provenance:('USGS TNM product '+product.id+'; published '+product.published+'; '+product.url).slice(0,512),
       map_overlay:product.role,map_overlay_layer:product.role,
+      map_region:region.value,
       map_input_layer:product.role==='trails'?'Trans_TrailSegment':'Elev_Contour',
       update_method:'gis',update_policy:'notify'};
     await post('/api/sources',{operation:'add',source_id,fields,revision:snapshot.revision});
