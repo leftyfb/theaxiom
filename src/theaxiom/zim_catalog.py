@@ -303,8 +303,8 @@ activation_failure = None
 def status_for_catalog(records, *, enabled=None):
     """Build a status reader whose manifest snapshot lives for one catalog pass.
 
-    Public callers hold publication.LOCK and supply their fresh intent snapshot.
-    Admin callers retain per-source checks, including unpublished sources.
+    Public callers supply a fresh intent snapshot and recheck current publication
+    intent before rendering. Admin callers retain per-source checks, including unpublished sources.
     """
     @cache
     def batched():
