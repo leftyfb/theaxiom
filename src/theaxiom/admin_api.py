@@ -2505,8 +2505,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             except (catalog_store.CatalogError, OSError):
                 return
         if enabled is not None:
-            # Public callers hold publication.LOCK and already loaded intent.
-            # Keep full pin verification, but share mount and directory checks.
+            # Public callers provide an intent snapshot. Keep full pin verification,
+            # but share mount and directory checks without holding the publication lock.
             candidates = []
             batches = {"pdf": [], "epub": []}
             for record in catalog["sources"]:
