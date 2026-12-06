@@ -2488,10 +2488,10 @@ def exercise_contour_state_progress(browser, base, viewport):
 
 
 def exercise_contour_batch_status_recovery(browser, base, viewport):
-    """A transient HTML status error after an accepted tile retries cleanly."""
+    """Unconfirmed requests are never shown as downloading when status refresh fails."""
     page = browser.new_page(viewport=viewport)
     sources = []
-    fail_next_status = [False]
+    status_failures = [0]
     try:
         page.goto(base + "/admin/login")
         page.locator("#username").fill("admin")
@@ -2513,8 +2513,8 @@ def exercise_contour_batch_status_recovery(browser, base, viewport):
                 sources.append(record)
                 route.fulfill(json={"source_id": body["source_id"], "revision": "fixture"})
                 return
-            if fail_next_status[0]:
-                fail_next_status[0] = False
+            if status_failures[0]:
+                status_failures[0] -= 1
                 route.fulfill(status=503, content_type="text/html", body="<html>temporary failure</html>")
                 return
             response = route.fetch()
@@ -2525,7 +2525,7 @@ def exercise_contour_batch_status_recovery(browser, base, viewport):
         def action(route):
             body = route.request.post_data_json
             if body.get("action") == "zim-download":
-                fail_next_status[0] = True
+                status_failures[0] = 3
                 for source in sources:
                     if source["source_id"] == body["source_id"]:
                         source["acquisition"] = {"active": True, "state": "queued"}
@@ -2549,9 +2549,17 @@ def exercise_contour_batch_status_recovery(browser, base, viewport):
         page.on("dialog", lambda dialog: dialog.accept())
         manager.locator('[data-overlay-find]').click()
         expect(manager.locator('[data-overlay-feedback]')).to_contain_text(
-            "1 Massachusetts contour download requests accepted", timeout=10000)
+            "server status check failed", timeout=10000)
         expect(manager.locator('[data-overlay-feedback]')).not_to_contain_text("Unexpected token")
-        expect(manager.locator('[data-overlay-state="Massachusetts"]')).to_contain_text("1 downloading or converting")
+        card = manager.locator('[data-overlay-state="Massachusetts"]')
+        expect(card).to_contain_text("1 awaiting status confirmation")
+        expect(card).to_contain_text("0 server-confirmed active")
+        expect(card.get_by_role("button", name="Retry status check")).to_be_visible()
+        card.get_by_role("button", name="Retry status check").click()
+        expect(card).to_contain_text("1 server-confirmed active", timeout=10000)
+        progress = card.locator('progress[aria-label="Massachusetts contour download progress"]')
+        expect(progress).to_be_visible()
+        assert progress.get_attribute("value") is None  # Queued work is indeterminate, never a made-up percentage.
         assert len(sources) == 1
     finally:
         page.unroute_all(behavior="wait")

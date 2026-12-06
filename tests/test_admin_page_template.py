@@ -81,6 +81,9 @@ def test_contour_selection_queries_whole_region_and_lists_all_tiles():
     assert 'map_region:packageRegion' in page
     assert "'X-Axiom-Overlay-Summary':'1'" in page
     assert "remaining to download" in page
+    assert "status_unconfirmed:true" in page
+    assert "Retry status check" in page
+    assert "server-confirmed active" in page
 
 
 def test_page_specific_scripts_and_navigation():
