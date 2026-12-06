@@ -6,7 +6,6 @@ const legend = document.getElementById('map-layer-legend');
 const osmIds = {paths: ['axiom-paths', 'axiom-path-names'], cycling: ['axiom-cycleways']};
 const paint = {
     trails: {'line-color': '#ad3550', 'line-width': 2.5, 'line-dasharray': [3, 1]},
-    contours: {'line-color': '#946137', 'line-width': 1.2}
 };
 // Ordinary OSM paths and cycleways are not verified marked routes.
 export function trailStyleLayers() {
@@ -124,7 +123,7 @@ try {
         option('paths', 'OSM walking paths', osmIds.paths, 'Ordinary mapped paths and tracks; access is not verified.');
         option('cycling', 'OSM cycling paths', osmIds.cycling, 'Mapped cycleways; marked cycling routes are not identified.');
         for (const group of groups) {
-            const name = ({trails: 'Trails', contours: 'Elevation contours'}[group.role] || group.role) + ' · ' + group.provider;
+            const name = ({trails: 'Trails'}[group.role] || group.role) + ' · ' + group.provider;
             option(group.role, name, group.overlays.map(o => 'overlay-' + o.id + '-line'),
                 group.overlays.length + ' installed region' + (group.overlays.length === 1 ? '' : 's') + ': ' +
                 group.overlays.map(o => o.coverage || o.title).join(', ') +
