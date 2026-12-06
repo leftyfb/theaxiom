@@ -5956,6 +5956,7 @@
 // The parent card is the only visible map administration entry. Overlay
 // records retain their existing source IDs, acquisition jobs and publication.
 (() => {
+  {{ transfer_helpers() }}
   const manager = document.querySelector('[data-map-overlays]');
   if (!manager) return;
   const regions = {
