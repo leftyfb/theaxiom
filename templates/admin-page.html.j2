@@ -6005,8 +6005,10 @@
     if(!response.ok){const error=Error(data.error||context+' failed (HTTP '+response.status+')');error.status=response.status;throw error}
     return data;
   }
-  const get = async () => responseJson(await fetch('/api/sources',
-    {cache:'no-store',headers:{'X-Axiom-Omit-Artwork':'1'}}),'Source status refresh');
+  // Poll only map overlay records: the general source catalog computes costly verification
+  // profiles for every acquisition and should not be refreshed every five seconds here.
+  const get = async () => responseJson(await fetch('/api/map-overlay-status',
+    {cache:'no-store'}),'Map overlay status refresh');
   async function post(url, body, context='Map overlay operation', extraHeaders={}) {
     const response = await fetch(url,{method:'POST',headers:{...window.axiomCsrfHeaders(), 'Content-Type':'application/json',...extraHeaders},body:JSON.stringify(body)});
     return responseJson(response,context);
