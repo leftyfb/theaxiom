@@ -1389,8 +1389,8 @@
           <div class="editor-wide"><label for="catalog-url">Download URL</label><input id="catalog-url" name="source_url" type="url" maxlength="512">
             <small>Direct HTTP(S) download URL, if available.</small></div>
           <div><label for="catalog-format">Content format</label><select id="catalog-format" name="format"><option value="unspecified">Auto / not yet specified</option><option value="zim">Kiwix / ZIM</option><option value="pmtiles">PMTiles map</option><option value="pdf">PDF</option><option value="epub">EPUB</option><option value="json">JSON data</option><option value="csv">CSV data</option><option value="kolibri">Kolibri education</option><option value="catalog">Managed catalog</option></select></div>
-          <div class="editor-wide" id="gis-picker" hidden><details><summary>Find USGS regional trail or contour maps</summary>
-            <label for="gis-role">Dataset</label><select id="gis-role"><option value="trails">Trails</option><option value="contours">Contours</option></select>
+          <div class="editor-wide" id="gis-picker" hidden><details><summary>Find USGS regional trail maps</summary>
+            <label for="gis-role">Dataset</label><select id="gis-role"><option value="trails">Trails</option></select>
             <label for="gis-bounds">Region (west, south, east, north in decimal degrees)</label><input id="gis-bounds" placeholder="-73.5,41.2,-69.9,42.9">
             <button type="button" class="button" id="gis-search">Find regional products</button><p class="source-note" id="gis-feedback" role="status"></p>
             <label for="gis-results">Regional product</label><select id="gis-results" disabled><option value="">Select a product</option></select>
@@ -1465,7 +1465,7 @@
             <div><label for="catalog-search-enabled">Include in global search</label><select id="catalog-search-enabled" name="search_enabled"><option value="">Default (enabled)</option><option value="yes">Enabled</option><option value="no">Disabled</option></select></div>
             <div class="editor-wide"><label for="catalog-publisher-md5">Publisher MD5 (optional map checksum)</label><input id="catalog-publisher-md5" name="publisher_md5" pattern="[a-fA-F0-9]{32}" maxlength="32"></div>
             <div class="editor-wide"><label for="catalog-publisher-sha1">Publisher SHA-1 (optional ZIM checksum)</label><input id="catalog-publisher-sha1" name="publisher_sha1" pattern="[a-fA-F0-9]{40}" maxlength="40"></div>
-            <div class="editor-wide" data-map-field hidden><label for="catalog-map-overlay">Map overlay role</label><select id="catalog-map-overlay" name="map_overlay"><option value="">Basemap</option><option value="trails">Trails</option><option value="contours">Contours</option></select></div>
+            <div class="editor-wide" data-map-field hidden><label for="catalog-map-overlay">Map overlay role</label><select id="catalog-map-overlay" name="map_overlay"><option value="">Basemap</option><option value="trails">Trails</option></select></div>
             <input type="hidden" id="catalog-map-region" name="map_region">
             <div class="editor-wide" data-map-field hidden><label for="catalog-map-overlay-layer">Vector tile layer name</label><input id="catalog-map-overlay-layer" name="map_overlay_layer" maxlength="63" pattern="[A-Za-z][A-Za-z0-9_]{0,62}"></div>
             <div class="editor-wide" data-map-field hidden><label for="catalog-map-etag">Publisher ETag (optional GIS representation pin)</label><input id="catalog-map-etag" name="map_etag" maxlength="202"></div>
@@ -1588,7 +1588,7 @@
     </section>
     <p id="source-filter-empty" class="empty" hidden>No sources match the selected filters.</p>
     <div id="source-cards">
-    {% for source in (catalog|default({})).sources|default([]) if not source.configuration.get('map_overlay') %}
+    {% for source in (catalog|default({})).sources|default([]) if source.configuration.get('map_overlay') != 'trails' %}
       {% set pub = source.publication %}
       {% set publication_label = 'Publication status unavailable' if pub.error else 'Published · available in library' if pub.published else ((pub.publication_reason or 'Reader unavailable') if pub.ready_for_publication else 'Enabled · reader unavailable') if pub.enabled else 'Unpublished · ready to publish' if pub.serving else 'Verified · ready to publish' if pub.ready_for_publication else 'Unpublished · ' + pub.publication_reason if pub.publication_reason else 'Unpublished · reader not ready' %}
       <div class="source-row">
@@ -1808,14 +1808,13 @@
           <summary>Map overlays</summary>
           <p class="source-note">Choose a layer and region to manage its offline map coverage. Downloads continue in the background.</p>
           <div class="map-overlay-filters">
-            <label>Layer <select data-overlay-role><option value="trails">USGS trails</option><option value="contours">Elevation contours</option></select></label>
+            <label>Layer <select data-overlay-role><option value="trails">USGS trails</option></select></label>
             <label>State or territory <select data-overlay-region><option value="">Choose a region</option></select></label>
             <label data-overlay-search-field>Filter products <input data-overlay-search type="search" placeholder="Product or region name"></label>
             <button class="button" type="button" data-overlay-find>Find products</button>
           </div>
           <label class="source-note"><input type="checkbox" data-overlay-alternatives> Show alternate formats for the same coverage</label>
-          <p class="source-note" data-overlay-help>Choose a state or territory. Elevation contours download as one state selection, using the preferred format for each coverage area. The estimated archive size appears before you confirm. GeoPackage is preferred for trails; alternate formats contain the same coverage.</p>
-          <div data-overlay-state-jobs aria-live="polite"></div>
+          <p class="source-note" data-overlay-help>Choose a state or territory to find official USGS trail packages. GeoPackage is preferred; alternate formats contain the same coverage.</p>
           <p class="source-note" data-overlay-feedback role="status" aria-live="polite"></p>
           <p class="source-note" data-overlay-selection-status role="status">0 selected</p>
           <div class="source-actions">
@@ -3765,7 +3764,7 @@
         input('provenance').value = ('USGS TNM product ' + product.id + '; published ' + product.published + '; updated ' + product.updated + '; ' + product.url).slice(0,512);
         input('map_overlay').value = product.role;
         input('map_overlay_layer').value = product.role;
-        input('map_input_layer').value = product.role === 'trails' ? 'Trans_TrailSegment' : 'Elev_Contour';
+        input('map_input_layer').value = 'Trans_TrailSegment';
         for (const name of ['expected_size_bytes', 'sha256', 'publisher_md5', 'publisher_sha1', 'map_etag']) input(name).value = '';
         input('update_method').value = 'gis';
         input('update_endpoint').value = '';
@@ -5986,12 +5985,9 @@
   const role = manager.querySelector('[data-overlay-role]');
   const search = manager.querySelector('[data-overlay-search]');
   const results = manager.querySelector('[data-overlay-results]');
-  const stateJobs = manager.querySelector('[data-overlay-state-jobs]');
   const feedback = manager.querySelector('[data-overlay-feedback]');
   const choices = new Set();
-  let products = [], snapshot = null, busy = false, hasSearched = false, skipNextDownloadConfirm = false;
-  let statusRefreshError = '';
-  let batch = null;
+  let products = [], snapshot = null, busy = false, hasSearched = false;
   const alternatives = manager.querySelector('[data-overlay-alternatives]');
   const selectionStatus = manager.querySelector('[data-overlay-selection-status]');
   async function responseJson(response,context) {
@@ -6025,7 +6021,6 @@
     return values.every(Number.isFinite)?values.join(','):
       product.title.replace(/\s+(GeoPackage|FileGDB|Shapefile)$/i,'').toLowerCase();
   };
-  const preferredFormat = product => product.role==='contours'?'FileGDB':'GeoPackage';
   function preferredProducts() {
     const groups=new Map();
     for(const product of products) {
@@ -6034,116 +6029,10 @@
       groups.get(key).push(product);
     }
     return [...groups.values()].map(options=>
-      options.find(known)||options.find(p=>p.format===preferredFormat(p))||options[0]);
-  }
-  const pendingContourProducts = () => preferredProducts().filter(p=>eligible(identifier(p),'download'));
-  function contourTileLabel(product) {
-    const b=product.bounds||{};
-    const values=[b.minX,b.minY,b.maxX,b.maxY].map(Number);
-    if(!values.every(Number.isFinite))return product.title;
-    const [west,south,east,north]=values;
-    const lat=n=>Math.abs(n)+'°'+(n>=0?'N':'S');
-    const lon=n=>Math.abs(n)+'°'+(n>=0?'E':'W');
-    return lat(south)+'–'+lat(north)+', '+lon(west)+'–'+lon(east)+' · '+product.format;
+      options.find(known)||options.find(p=>p.format==='GeoPackage')||options[0]);
   }
   const active = source => source?.acquisition?.status_unconfirmed === true || source?.acquisition?.active === true ||
     ['queued','downloading','verifying','retrying','publishing'].includes(source?.acquisition?.state);
-  const confirmedActive = source => source?.acquisition?.status_unconfirmed !== true && active(source);
-  const sourceRegion = source => source.configuration.map_region ||
-    Object.keys(regions).find(name=>source.profile.title.toLowerCase().includes(name.toLowerCase())) || '';
-  function renderStateJobs() {
-    stateJobs.replaceChildren();
-    const groups=new Map();
-    for(const source of installed()) {
-      if(source.configuration.map_overlay!=='contours')continue;
-      const name=sourceRegion(source);
-      if(!name)continue;
-      if(!groups.has(name))groups.set(name,[]);
-      groups.get(name).push(source);
-    }
-    if(batch?.role==='contours'&&!groups.has(batch.region))groups.set(batch.region,[]);
-    for(const [name,sources] of [...groups].sort((a,b)=>a[0].localeCompare(b[0]))) {
-      const inProgress=sources.filter(confirmedActive);
-      const unconfirmed=sources.filter(s=>s.acquisition?.status_unconfirmed===true).length;
-      const failed=sources.filter(s=>s.acquisition?.state==='failed').length;
-      const installedCount=sources.filter(s=>s.installed_verified).length;
-      const published=sources.filter(s=>s.publication?.published).length;
-      if(!inProgress.length&&!unconfirmed&&!failed&&name!==region.value&&name!==batch?.region)continue;
-      const card=document.createElement('section');
-      card.className='overlay-state-job';
-      card.style.cssText='border:1px solid var(--line);border-radius:.6rem;padding:.7rem;margin:.6rem 0;max-width:100%;overflow-wrap:anywhere';
-      card.dataset.overlayState=name;
-      const heading=document.createElement('strong');heading.textContent=name+' · Elevation contours';
-      const detail=document.createElement('div');detail.className='source-note';
-      detail.textContent=(batch?.region===name?(batch.cancelled?'Stopping requests · ':batch.done+' of '+batch.total+' download requests sent · '):'')+
-        inProgress.length+' server-confirmed active · '+unconfirmed+' awaiting status confirmation · '+installedCount+' installed · '+published+' published'+
-        (failed?' · '+failed+' failed':'');
-      card.append(heading,detail);
-      const transferJobs=inProgress.filter(s=>['downloading','retrying'].includes(s.acquisition?.state));
-      const transferred=transferJobs.reduce((total,s)=>total+(Number(s.acquisition?.downloaded_bytes)||0),0);
-      const expected=transferJobs.reduce((total,s)=>total+(Number(s.acquisition?.expected_bytes)||0),0);
-      const speed=transferJobs.reduce((total,s)=>total+(Number(s.acquisition?.speed_bytes_per_second)||0),0);
-      const eta=expected>transferred&&speed>0?(expected-transferred)/speed:null;
-      const hasActivity=inProgress.length>0||(batch?.region===name&&!batch.cancelled);
-      if(hasActivity) {
-        const aggregate=transferJobs.length?transferStatus({
-          state:transferJobs.some(s=>s.acquisition.state==='downloading')?'downloading':'retrying',
-          downloaded_bytes:transferred, expected_bytes:expected||undefined,
-          speed_bytes_per_second:speed, eta_seconds:eta
-        }):null;
-        const bytes=document.createElement('div');bytes.className='source-note';
-        bytes.textContent=aggregate?
-          aggregate.text+' across '+transferJobs.length+' package'+(transferJobs.length===1?'':'s'):
-          batch?.region===name&&!batch.cancelled?'Submitting regional download requests; waiting for transfer status…':
-          'Map package activity in progress; transfer size is not currently measurable.';
-        card.append(bytes);
-        const progress=document.createElement('progress');progress.max=100;
-        if(aggregate?.transferPercent!=null)progress.value=aggregate.transferPercent;
-        else progress.removeAttribute('value');
-        progress.style.cssText='display:block;width:100%;max-width:32rem;margin:.3rem 0 .6rem';
-        progress.setAttribute('aria-label',name+' contour download progress');
-        card.append(progress);
-      }
-      const converting=inProgress.filter(s=>s.acquisition?.conversion_stage);
-      if(converting.length){const stages=document.createElement('div');stages.className='source-note';
-        stages.textContent=[...new Set(converting.map(s=>transferStatus(s.acquisition)?.text||'GIS conversion in progress'))].join(' · ');
-        card.append(stages)}
-      if(statusRefreshError&&name===region.value){const warning=document.createElement('div');warning.className='source-note';warning.setAttribute('role','alert');
-        warning.textContent='Could not confirm current server status: '+statusRefreshError;card.append(warning);
-        const retry=document.createElement('button');retry.type='button';retry.className='button';retry.textContent='Retry status check';
-        retry.addEventListener('click',()=>retryStateStatus(retry));card.append(retry)}
-      if(inProgress.length||batch?.region===name&&!batch.cancelled){const cancel=document.createElement('button');cancel.type='button';cancel.className='button';
-        cancel.textContent='Cancel '+name+' download';cancel.dataset.overlayCancel=name;
-        cancel.addEventListener('click',()=>cancelRegion(name,cancel));card.append(cancel)}
-      stateJobs.append(card);
-    }
-  }
-  async function retryStateStatus(button){
-    button.disabled=true;feedback.textContent='Checking current server status…';
-    try{await refresh();feedback.textContent='Server status refreshed.'}
-    catch(error){feedback.textContent='Server status is still unavailable: '+error.message}
-    finally{renderStateJobs()}
-  }
-  async function cancelRegion(name,button) {
-    if(batch?.region===name)batch.cancelled=true;
-    button.disabled=true;
-    feedback.textContent='Stopping '+name+' downloads; retained partial archives can be resumed.';
-    try {
-      // Let an in-flight source creation or start request finish before taking
-      // the server snapshot, otherwise the last accepted job can be missed.
-      while(batch?.region===name&&batch.inFlight)await new Promise(resolve=>setTimeout(resolve,100));
-      await refresh();
-      const sources=installed().filter(s=>s.configuration.map_overlay==='contours'&&sourceRegion(s)===name&&
-        active(s)&&s.acquisition?.state!=='publishing');
-      let stopped=0;
-      for(const source of sources){
-        try {await act('zim-cancel-keep',source.source_id);stopped++;await refresh()}
-        catch(error){feedback.textContent='Stopped '+stopped+' of '+sources.length+' packages: '+error.message;return}
-      }
-      feedback.textContent='Cancellation requested for '+stopped+' '+name+' package'+(stopped===1?'':'s')+'. Partial archives are retained for resume.';
-    }catch(error){feedback.textContent=error.message}
-    finally{await refresh().catch(()=>{})}
-  }
   function eligible(sid,operation) {
     const source=installed().find(s=>s.source_id===sid);
     const product=products.find(p=>identifier(p)===sid);
@@ -6155,62 +6044,26 @@
   }
   function updateButtons() {
     const selected=[...choices];
-    selectionStatus.textContent=role.value==='contours'?
-      (selected.length?selected.length+' state packages selected · '+selected.filter(id=>eligible(id,'download')).length+
-        ' remaining to download'+(selected.filter(id=>confirmedActive(installed().find(s=>s.source_id===id))).length?
-        ' · '+selected.filter(id=>confirmedActive(installed().find(s=>s.source_id===id))).length+' already active':'')+
-        (selected.filter(id=>installed().find(s=>s.source_id===id)?.acquisition?.status_unconfirmed).length?
-        ' · '+selected.filter(id=>installed().find(s=>s.source_id===id)?.acquisition?.status_unconfirmed).length+' awaiting status confirmation':''):
-        'Choose a state to manage contour coverage'):
-      selected.length+' selected'+(selected.length?
+    selectionStatus.textContent=selected.length+' selected'+(selected.length?
       ' · '+selected.filter(id=>eligible(id,'download')).length+' ready to download'+
       ' · '+selected.filter(id=>eligible(id,'publish')).length+' ready to publish':'');
     for(const button of manager.querySelectorAll('[data-overlay-bulk]')) {
       const operation=button.dataset.overlayBulk;
       const count=selected.filter(id=>eligible(id,operation)).length;
       button.disabled=busy||!count;
-      button.textContent=role.value==='contours'&&operation==='download'&&count?
-        'Download whole state ('+count+' tiles)':
-        ({download:'Download',publish:'Publish',update:'Update',remove:'Remove'}[operation])+ ' selected'+(count?' ('+count+')':'');
+      button.textContent=({download:'Download',publish:'Publish',update:'Update',remove:'Remove'}[operation])+
+        ' selected'+(count?' ('+count+')':'');
     }
-    manager.querySelector('[data-overlay-select-all]').hidden=role.value==='contours';
-    manager.querySelector('[data-overlay-select-none]').hidden=role.value==='contours';
     manager.querySelector('[data-overlay-select-all]').disabled=busy||!results.querySelector('input[type=checkbox]');
     manager.querySelector('[data-overlay-select-none]').disabled=busy||!choices.size;
-    manager.querySelector('[data-overlay-alternatives]').parentElement.hidden=role.value==='contours';
-    manager.querySelector('[data-overlay-search-field]').hidden=role.value==='contours';
-    manager.querySelector('[data-overlay-find]').textContent=role.value==='contours'?'Download whole state':'Find products';
     manager.querySelector('[data-overlay-find]').disabled=busy;
     region.disabled=busy;role.disabled=busy;
   }
   function render() {
     const filter=search.value.trim().toLowerCase();
     results.replaceChildren();
-    renderStateJobs();
     results.hidden=false;
-    if(role.value==='contours') {
-      if(hasSearched&&region.value) {
-        const stateSources=installed().filter(s=>s.configuration.map_overlay==='contours'&&
-          (s.configuration.map_region===region.value||s.profile.title.toLowerCase().includes(region.value.toLowerCase())));
-        const stateProducts=preferredProducts();
-        const pendingProducts=pendingContourProducts();
-        const archiveBytes=pendingProducts.reduce((sum,p)=>sum+p.size,0);
-        const installedCount=stateSources.filter(s=>s.installed_verified).length;
-        const publishedCount=stateSources.filter(s=>s.publication?.published).length;
-        const activeCount=stateSources.filter(confirmedActive).length;
-        const failedCount=stateSources.filter(s=>s.acquisition?.state==='failed').length;
-        results.textContent=stateProducts.length+' contour tiles for '+region.value+' · '+
-          (pendingProducts.length?fmt(archiveBytes):'0 MiB')+' remaining download · '+installedCount+' installed · '+publishedCount+' published · '+
-          activeCount+' active · '+failedCount+' failed.'+
-          (products.length>=2000?' Catalog limit reached; state coverage may be incomplete.':'');
-      } else {
-        results.textContent=region.value?'Load the selected state to see its contour coverage.':'Choose a state or territory.';
-      }
-      updateButtons();
-      return;
-    }
-    const matching=products.filter(product=>role.value!=='trails' ||
-      trailRegion(product.title).toLowerCase()===region.value.toLowerCase());
+    const matching=products.filter(product=>trailRegion(product.title).toLowerCase()===region.value.toLowerCase());
     const defaults=[];
     if(!alternatives.checked) {
       const groups=new Map();
@@ -6231,7 +6084,7 @@
       entries.push({source,product:null});
     for(const entry of entries) {
       const {product,source}=entry;
-      const title=product?(role.value==='contours'?contourTileLabel(product):product.title):source.profile.title;
+      const title=product?product.title:source.profile.title;
       if(filter && !title.toLowerCase().includes(filter) &&
          !(source?.profile?.edition||'').toLowerCase().includes(filter))continue;
       const sid=source?.source_id||identifier(product);
@@ -6271,11 +6124,9 @@
   async function refresh(retries=2){
     let error;
     for(let attempt=0;attempt<=retries;attempt++){
-      try{snapshot=await get();statusRefreshError='';render();return}
+      try{snapshot=await get();render();return}
       catch(failure){error=failure;if(attempt<retries)await new Promise(resolve=>setTimeout(resolve,350*(attempt+1)))}
     }
-    statusRefreshError=error?.message||'Server status unavailable';
-    renderStateJobs();
     throw error;
   }
   search.addEventListener('input',render);
@@ -6291,45 +6142,22 @@
   manager.querySelector('[data-overlay-find]').addEventListener('click',async()=>{
     if(busy)return;
     if(!region.value){feedback.textContent='Choose a state or territory first.';return}
-    const requestedRegion=region.value, requestedRole=role.value;
-    feedback.textContent=role.value==='contours'?'Loading all contour tiles for '+region.value+'…':'Searching official USGS products…';
-    try{
+    const requestedRegion=region.value;
+    feedback.textContent='Searching official USGS trail products…';
+    try {
       const response=await fetch('/api/map-products?'+new URLSearchParams({
-        role:requestedRole,bbox:regions[requestedRegion].join(',')}));
+        role:'trails',bbox:regions[requestedRegion].join(',')}));
       const data=await responseJson(response,'USGS product search');
-      if(region.value!==requestedRegion||role.value!==requestedRole)return;
+      if(region.value!==requestedRegion)return;
       products=data.products;
       choices.clear();
       hasSearched=true;
-      if(role.value==='contours') {
-        for(const product of preferredProducts())choices.add(identifier(product));
-        for(const source of installed())if(source.configuration.map_overlay==='contours'&&
-          (source.configuration.map_region===region.value||source.profile.title.toLowerCase().includes(region.value.toLowerCase())))
-          choices.add(source.source_id);
-      }
-      const regional=products.filter(product=>role.value!=='trails' ||
-        trailRegion(product.title).toLowerCase()===region.value.toLowerCase());
-      const tileCount=role.value==='contours'?new Set(regional.map(coverageKey)).size:0;
-      feedback.textContent=role.value==='contours'?
-        tileCount+' contour tiles loaded for '+region.value+'. Preparing the complete state download…'+
-        (products.length>=2000?' Catalog limit reached; coverage may be incomplete.':''):
-        regional.length+' '+region.value+' products found'+
+      const regional=products.filter(product=>trailRegion(product.title).toLowerCase()===region.value.toLowerCase());
+      feedback.textContent=regional.length+' '+region.value+' trail products found'+
         (products.length>=2000?' (catalog result limit reached)':'')+
         '. Multiple file formats may represent the same coverage.';
       await refresh();
-      if(role.value==='contours') {
-        const selected=pendingContourProducts();
-        const estimate=selected.reduce((sum,p)=>sum+p.size,0);
-        if(!selected.length){feedback.textContent='All available '+region.value+' contour tiles are already installed or downloading.';return}
-        if(!confirm('Download all '+selected.length+' remaining contour tiles for '+region.value+'? Estimated USGS archive download: '+
-          fmt(estimate)+'. Converted PMTiles storage varies. Review available storage first.')) {
-          feedback.textContent='State contour download cancelled; '+fmt(estimate)+' estimate remains available above.';
-          return;
-        }
-        skipNextDownloadConfirm=true;
-        manager.querySelector('[data-overlay-bulk="download"]').click();
-      }
-    }catch(error){feedback.textContent=error.message}
+    } catch(error){feedback.textContent=error.message}
   });
   async function act(action,sid,extra={}) {
     return post('/api/action',{action,source_id:sid,revision:snapshot.revision,...extra});
@@ -6342,7 +6170,7 @@
       provenance:('USGS TNM product '+product.id+'; published '+product.published+'; '+product.url).slice(0,512),
       map_overlay:product.role,map_overlay_layer:product.role,
       map_region:packageRegion,
-      map_input_layer:product.role==='trails'?'Trans_TrailSegment':'Elev_Contour',
+      map_input_layer:'Trans_TrailSegment',
       update_method:'gis',update_policy:'notify'};
     let created;
     try{
@@ -6366,33 +6194,22 @@
     const operation=button.dataset.overlayBulk;
     const selected=[...choices].filter(sid=>eligible(sid,operation));
     const selectedProducts=new Map(selected.map(sid=>[sid,products.find(p=>identifier(p)===sid)]));
-    const requestedRegion=region.value, requestedRole=role.value;
+    const requestedRegion=region.value;
     if(operation==='remove'&&!confirm('Remove '+selected.length+' selected regional packages and their downloaded files?'))return;
-    if(operation==='download'&&!skipNextDownloadConfirm&&!confirm(role.value==='contours'?
-      'Download the full '+region.value+' contour coverage ('+selected.length+' tiles)? Estimated USGS archive download: '+
-        fmt(selected.reduce((sum,sid)=>sum+(products.find(p=>identifier(p)===sid)?.size||0),0))+
-        '. Converted PMTiles storage varies. Review available storage first.':
-      'Download '+selected.length+' selected regional packages? Review available storage first.'))return;
-    skipNextDownloadConfirm=false;
+    if(operation==='download'&&!confirm('Download '+selected.length+' selected regional packages? Review available storage first.'))return;
     if(operation==='publish'&&!confirm('Publish selected verified regions? Confirm the recorded USGS rights and contributor attribution.'))return;
     busy=true;
-    batch=operation==='download'&&requestedRole==='contours'?{region:requestedRegion,role:requestedRole,total:selected.length,done:0,cancelled:false,inFlight:false}:null;
-    manager.setAttribute('aria-busy','true');updateButtons();renderStateJobs();
+    manager.setAttribute('aria-busy','true');updateButtons();
     try{
       await refresh();
       let done=0;
       for(const sid of selected){
-        if(batch?.cancelled){feedback.textContent='Stopped queuing '+requestedRegion+' after '+done+' of '+selected.length+' packages. Active downloads are being cancelled.';break}
         let source=installed().find(s=>s.source_id===sid);
         const product=selectedProducts.get(sid);
-        feedback.textContent=requestedRole==='contours'?
-          operation+' '+requestedRegion+' contour packages · '+(done+1)+' of '+selected.length:
-          operation+' '+(done+1)+' of '+selected.length+': '+(source?.profile.title||product?.title||sid);
+        feedback.textContent=operation+' '+(done+1)+' of '+selected.length+': '+(source?.profile.title||product?.title||sid);
         try{
-          if(batch)batch.inFlight=true;
           if(operation==='download'){
             if(!source){if(!product)throw Error('Select an official product first'); source=await create(product,requestedRegion)}
-            if(batch?.cancelled)break;
             if(!source.installed_verified){
               const state=source.acquisition?.state;
               const complete=source.acquisition?.retained===true &&
@@ -6446,25 +6263,16 @@
           }
           // Count accepted work before refreshing; a transient status error
           // must not make an accepted request appear to have failed.
-          done++;if(batch){batch.done=done;renderStateJobs()}choices.delete(sid);
-          if(!batch)await refresh();
-        }catch(error){feedback.textContent='Stopped after '+done+' packages were accepted. Refresh the page or retry the remaining state packages. '+error.message;return}
-        finally{if(batch)batch.inFlight=false}
+          done++;choices.delete(sid);
+          await refresh();
+        }catch(error){feedback.textContent='Stopped after '+done+' packages were accepted. Refresh status before retrying. '+error.message;return}
       }
-      if(!batch?.cancelled)feedback.textContent=requestedRole==='contours'?
-        done+' '+requestedRegion+' contour download requests accepted. Progress appears in the state cards above; publication remains a separate action.':
-        done+' request'+(done===1?'':'s')+' accepted. Follow each row below for download, conversion and publication status.';
+      feedback.textContent=done+' request'+(done===1?'':'s')+' accepted. Follow each row below for download, conversion and publication status.';
     }catch(error){feedback.textContent=error.message}
     finally{
-      const submitted=batch?.done||0;
-      busy=false;batch=null;manager.removeAttribute('aria-busy');
+      busy=false;manager.removeAttribute('aria-busy');
       try{await refresh()}
-      catch(error){
-        feedback.textContent=submitted?
-          submitted+' download requests were accepted, but the server status check failed. Transfer activity is unconfirmed; use Retry status check before assuming they are downloading. '+error.message:
-          'Could not refresh map overlay status: '+error.message;
-        renderStateJobs();
-      }
+      catch(error){feedback.textContent='Could not refresh map overlay status: '+error.message}
       updateButtons();
     }
   }));
