@@ -98,21 +98,19 @@ def main():
                             expect(page.locator("#map")).to_have_attribute("data-ready", "true", timeout=25000)
                             expect(page.locator("#map-error")).to_be_hidden()
                             page.locator("#map-layers > summary").click()
-                            expect(page.locator("#map-layer-options input")).to_have_count(4)
-                            assert not page.get_by_role("button", name="Fixture contours").count()
-                            contours = page.get_by_label("Elevation contours · US Geological Survey")
+                            expect(page.locator("#map-layer-options input")).to_have_count(3)
+                            assert page.get_by_label("Elevation contours · US Geological Survey").count() == 0
                             trails = page.get_by_label("Trails · US Geological Survey")
-                            contours.check()
                             trails.check()
-                            expect(page.locator("#map-layer-legend li")).to_have_count(2)
-                            contours.uncheck()
                             expect(page.locator("#map-layer-legend li")).to_have_count(1)
+                            trails.uncheck()
+                            expect(page.locator("#map-layer-legend")).to_be_hidden()
                             expect(page.locator("canvas.maplibregl-canvas")).to_be_visible()
                             paths = page.get_by_label("OSM walking paths")
                             cycling = page.get_by_label("OSM cycling paths")
                             paths.check()
                             cycling.check()
-                            expect(page.locator("#map-layer-legend li")).to_have_count(3)
+                            expect(page.locator("#map-layer-legend li")).to_have_count(2)
                             # The same locally served module is cached; inspect the
                             # overlay contract without exposing the map instance.
                             layers = page.evaluate("""async () => {
