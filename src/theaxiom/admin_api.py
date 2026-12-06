@@ -2012,6 +2012,33 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 self._send_json(200, storage_settings.load_settings())
             except ValueError:
                 self._send_json(500, {"error": "stored settings are invalid"})
+        elif self.path.rstrip("/") == "/api/map-overlay-status":
+            started = time.perf_counter()
+            timings = {}
+            try:
+                catalog = SOURCE_CATALOG.get()
+                timings["catalog"] = time.perf_counter() - started
+                overlay_catalog = dict(catalog, sources=[
+                    record for record in catalog["sources"]
+                    if record["configuration"].get("map_overlay") in {"contours", "trails"}
+                ])
+                payload = self._source_profiles(overlay_catalog, timings=timings)
+                payload["groups"] = []
+                for source in payload["sources"]:
+                    source["profile"] = {key: value for key, value in source["profile"].items()
+                                         if key != "icon_png"}
+            except (catalog_store.CatalogError, OSError):
+                status = 503
+                payload = {"error": "map overlay status unavailable"}
+            else:
+                status = 200
+            timings["total"] = time.perf_counter() - started
+            try:
+                self._send_json(status, payload, timings=timings)
+            except (BrokenPipeError, ConnectionResetError):
+                return
+            finally:
+                _report_admin_timing("/api/map-overlay-status", timings)
         elif self.path.rstrip("/") == "/api/sources":
             started = time.perf_counter()
             timings = {}
