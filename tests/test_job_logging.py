@@ -122,3 +122,29 @@ def test_publication_failure_is_logged_and_propagated(monkeypatch, caplog):
     assert "operation=publish stage=publication category=permission" in caplog.text
     assert "outcome=failed" in caplog.text
     assert "private-marker" not in caplog.text
+
+
+@pytest.mark.parametrize("error", [BrokenPipeError, ConnectionResetError, ConnectionAbortedError])
+def test_request_boundary_handles_client_disconnect(monkeypatch, caplog, error):
+    from http.server import BaseHTTPRequestHandler
+    def disconnected(self):
+        raise error("private-marker")
+    monkeypatch.setattr(BaseHTTPRequestHandler, "handle_one_request", disconnected)
+    handler = object.__new__(admin_api.AdminAPIHandler)
+    handler.close_connection = False
+    caplog.set_level(logging.DEBUG)
+    handler.handle_one_request()
+    assert handler.close_connection is True
+    assert "Client disconnected during HTTP request" in caplog.text
+    assert "private-marker" not in caplog.text
+    assert all(record.levelno == logging.DEBUG for record in caplog.records)
+
+
+def test_request_boundary_preserves_other_io_errors(monkeypatch):
+    from http.server import BaseHTTPRequestHandler
+    def fail(self):
+        raise OSError(5, "unrelated I/O failure")
+    monkeypatch.setattr(BaseHTTPRequestHandler, "handle_one_request", fail)
+    handler = object.__new__(admin_api.AdminAPIHandler)
+    with pytest.raises(OSError):
+        handler.handle_one_request()
