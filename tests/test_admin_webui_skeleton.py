@@ -10,7 +10,7 @@ class AdminWebUISkeletonTests(unittest.TestCase):
         for marker in ("<!doctype html>", 'lang="en"', 'meta name="viewport"',
                        "Skip to administration", 'id="main-content"', "Manage offline sources",
                        'data-source-id="{{ source.source_id }}"', '<details class="source-card"', '<summary class="source-header">', '<details class="source-technical">', '<summary>Technical details</summary>',
-                       "No managed sources configured.", 'name="format"', "fetch('/api/sources'",
+                       "No managed sources configured.", 'name="format"', "axiomFetch('/api/sources'",
                        'id="status-staging"', 'id="status-library"'):
             self.assertIn(marker, text)
         for marker in ("data-pdf-upload", "data-pdf-download", "data-pdf-file",

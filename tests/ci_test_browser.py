@@ -2080,6 +2080,86 @@ def exercise_source_revision_reconciliation(browser, viewport):
         page.close()
 
 
+def exercise_uncertain_source_save(browser, viewport):
+    """A committed add with a lost response is never submitted twice."""
+    from copy import deepcopy
+    from test_admin_page_template import profile, render
+
+    for scenario in ("committed", "absent", "unavailable"):
+        rows = []
+        revision = 0
+        posts = []
+        reads_after_post = []
+        errors = []
+        page = browser.new_page(viewport=viewport)
+        page.on("pageerror", lambda error: errors.append(str(error)))
+
+        def snapshot():
+            return dict(revision=revision, sources=deepcopy(rows), groups=[])
+
+        def admin(route):
+            route.fulfill(content_type="text/html", body=render(catalog=snapshot()))
+
+        def api(route):
+            nonlocal revision
+            if route.request.method == "GET":
+                if not route.request.url.endswith("/api/sources"):
+                    route.fulfill(json={})
+                    return
+                if posts:
+                    reads_after_post.append(True)
+                    if scenario == "unavailable":
+                        route.fulfill(status=502, content_type="text/html", body="<html>Proxy failure</html>")
+                        return
+                route.fulfill(json=snapshot())
+                return
+            payload = route.request.post_data_json
+            posts.append(payload)
+            if scenario == "committed":
+                fields = payload["fields"]
+                row = profile(payload["source_id"], title=fields["title"], **{
+                    k:v for k,v in fields.items() if k not in {"title", "description"}
+                })
+                row["profile"].update(title=fields["title"], description=fields.get("description", ""))
+                rows.append(row)
+                revision += 1
+                route.abort("connectionreset")
+            else:
+                route.fulfill(status=504, content_type="text/html", body="<html>Private proxy body</html>")
+
+        try:
+            page.route("http://fixture.local/admin/sources", admin)
+            page.route("http://fixture.local/api/*", api)
+            mock_idle_update_notifications(page)
+            page.goto("http://fixture.local/admin/sources")
+            page.locator("#source-add").click()
+            page.locator("#catalog-title").fill("Lost response fixture")
+            page.locator("#catalog-format").select_option("pdf")
+            page.locator("#catalog-url").fill("https://publisher.org/guide.pdf")
+            submit = page.locator('#source-form [type="submit"]')
+            if scenario == "committed":
+                with page.expect_navigation(wait_until="domcontentloaded"):
+                    submit.click()
+                expect(page.locator('[data-source-id="lost-response-fixture"]')).to_be_visible()
+            else:
+                submit.click()
+                feedback = page.locator("#source-form-feedback")
+                expect(feedback).to_contain_text("No new save was sent")
+                expect(feedback).to_contain_text("HTTP 504")
+                assert "Private proxy body" not in feedback.inner_text()
+                expect(page.locator("#catalog-title")).to_have_value("Lost response fixture")
+                # Clicking again checks authoritative state, never replays a POST.
+                submit.click()
+                expect(submit).to_be_enabled()
+                expect(feedback).to_contain_text("No new save was sent")
+                assert len(reads_after_post) >= 2
+            assert len(posts) == 1, posts
+            assert reads_after_post
+            assert not errors, errors
+        finally:
+            page.close()
+
+
 def exercise_source_order(browser, viewport):
     from test_admin_page_template import profile, render
 
@@ -3020,6 +3100,7 @@ def main():
                                         ("automatic-eligibility", exercise_automatic_eligibility),
                                         ("source-order", exercise_source_order),
                                         ("source-reconciliation", exercise_source_revision_reconciliation),
+                                        ("uncertain-source-save", exercise_uncertain_source_save),
                                     ):
                                         if shard == "journeys" and (scenario, run) in polling_scenarios:
                                             continue

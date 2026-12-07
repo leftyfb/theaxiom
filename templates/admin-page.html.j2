@@ -574,7 +574,7 @@
       const write = axiomResponseWrites.get(response) === true;
       const status = response.status || 0;
       const gateway = [502,503,504].includes(status);
-      const uncertain = write && (response.ok || status >= 500);
+      const uncertain = write && (response.ok || status === 408 || status >= 500);
       const suffix = uncertain ? ' Request outcome uncertain; check current status before retrying.' : '';
       let data;
       try { data = await response.json(); }
@@ -3869,7 +3869,7 @@
       input('title').addEventListener('input', () => showIcon(iconValue));
       function openForm(operation, card = null) {
         if (uncertainSave) {
-          dialog.showModal();
+          if (!dialog.open) dialog.showModal();
           return;
         }
         form.reset();
@@ -5306,7 +5306,7 @@
           ...(window.axiomCsrfHeaders?.() || {}), 'Content-Type':'application/json'
         }, body:JSON.stringify(body)});
                 if (response.status === 401) window.location.assign('/admin/login');
-const result = await axiomResponseJson(response);
+        const result = await axiomResponseJson(response);
         if (!response.ok) throw new Error(result.error || 'Update status is unavailable');
         return result;
       }
@@ -5703,7 +5703,7 @@ const result = await axiomResponseJson(response);
           ...(window.axiomCsrfHeaders?.() || {}), 'Content-Type':'application/json'
         }, body:JSON.stringify(settings)} : {cache:'no-store'});
                 if (response.status === 401) window.location.assign('/admin/login');
-const result = await axiomResponseJson(response);
+        const result = await axiomResponseJson(response);
         if (!response.ok) throw new Error(result.error || 'Update schedule unavailable');
         byId('update-interval').value = result.interval_days;
         byId('update-start').value = result.start_time;
@@ -6032,7 +6032,7 @@ const result = await axiomResponseJson(response);
     try{
       const r=await axiomFetch('/api/update-batch',{method:'POST',headers:{...(window.axiomCsrfHeaders?.()||{}),'Content-Type':'application/json'},body:JSON.stringify({operation,revision:snapshot.revision,selection})});
             if(r.status===401){location.assign('/admin/login');return}
-const data=await axiomResponseJson(r);
+      const data=await axiomResponseJson(r);
       if(!r.ok)throw Error(data.error||'Update request failed');
       const errors=Object.entries(data.rejected||{}).map(([id,message])=>(snapshot.rows.find(row=>row.source_id===id)?.title||id)+': '+message);
       feedback.textContent=Object.keys(data.queued||{}).length+' update jobs accepted.'+(errors.length?' '+errors.join(' · '):'');
