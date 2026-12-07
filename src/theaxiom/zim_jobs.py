@@ -441,7 +441,7 @@ def _retry_archive(transfer, staging_id, signal, offset, validator, load, persis
 
 
 def _run_candidate(sid, configuration, guard, signal, offset, validator, *, restart_from=0):
-    diagnostic = job_logging.JobLog(sid, sid + "-candidate", "replacement")
+    diagnostic = job_logging.JobLog(sid, None, "replacement")
     outcome = "failed"
     diagnostic.progress("download", offset)
     last = 0.0
