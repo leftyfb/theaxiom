@@ -19,10 +19,10 @@ const card = {setAttribute(){}, querySelectorAll(){return [];}, dataset:{sourceI
 const requests = [];
 let next;
 global.CustomEvent = class { constructor(type, options){this.type=type; this.detail=options.detail;} };
-global.document = {dispatchEvent(){}, activeElement:{closest(){return null;}},
+global.document = {dispatchEvent(){}, addEventListener(){}, activeElement:{closest(){return null;}},
   querySelectorAll: selector => selector === '.source-row' ? [] : [card], getElementById: id =>
   ['source-update-summary', 'source-refresh-feedback'].includes(id) ? (fields[id] ??= {}) : ({})};
-global.window = {axiomSourceRevision: () => 0, setTimeout(fn, ms) {if(ms===2000) next=fn; return 1;}, clearTimeout(){}};
+global.window = {axiomSourceRevision: () => 0, setTimeout(fn, ms) {if(fn.name==='refresh') next=fn; return 1;}, clearTimeout(){}};
 global.fetch = async (url, options) => {
   requests.push({url, method:options.method || 'GET'});
   const sample = samples.shift();
