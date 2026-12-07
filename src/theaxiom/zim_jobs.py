@@ -441,7 +441,8 @@ def _retry_archive(transfer, staging_id, signal, offset, validator, load, persis
 
 
 def _run_candidate(sid, configuration, guard, signal, offset, validator, *, restart_from=0):
-    diagnostic = job_logging.JobLog(sid, (read_candidate(sid) or {}).get("transfer_activity_id"), "replacement")
+    diagnostic = job_logging.JobLog(sid, sid + "-candidate", "replacement")
+    outcome = "failed"
     diagnostic.progress("download", offset)
     last = 0.0
     begun = time.monotonic()
@@ -509,11 +510,14 @@ def _run_candidate(sid, configuration, guard, signal, offset, validator, *, rest
                 candidate.update(state="verified", artifact=artifact)
                 candidate["error"] = "Cancellation arrived after verification; archive retained, activation requires confirmation"
                 _save_candidate(candidate)
+                outcome = "verified"
                 return
             candidate.update(state="verified", artifact=artifact)
             candidate.pop("error", None)
             _save_candidate(candidate)
+            outcome = "verified"
     except (zim_source.TransferStopped, acquisition_queue.Cancelled):
+        outcome = "cancelled"
         with LOCK:
             candidate = read_candidate(sid)
             if candidate and candidate["configuration"] == configuration:
@@ -537,7 +541,7 @@ def _run_candidate(sid, configuration, guard, signal, offset, validator, *, rest
                 _save_candidate(candidate)
     finally:
         with LOCK:
-            diagnostic.finish((read_candidate(sid) or {}).get('state', 'unknown'))
+            diagnostic.finish(outcome)
             CANDIDATE_CONTROLS.pop(sid, None)
         guard.__exit__(None, None, None)
 
@@ -1608,5 +1612,6 @@ def _run(job, guard, signal, offset, validator, *, local=False, restart_from=0):
                 _record_attempt(job)
                 save(job)
             finally:
+                diagnostic.finish(job["state"])
                 CONTROLS.pop(sid, None)
                 guard.__exit__(None, None, None)
