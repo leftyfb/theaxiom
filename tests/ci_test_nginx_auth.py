@@ -211,8 +211,15 @@ def main():
                         time.sleep(0.1)
                 else:
                     raise RuntimeError("isolated nginx failed to listen")
-                for path in ("/api/sources", "/api/sources/"):
-                    assert request(front_port, path) == (200, b"archive reached")
+                routes = ("/admin/sources", "/api/sources", "/api/map-overlay-status")
+                for route in routes:
+                    for suffix in ("", "/"):
+                        path = route + suffix + "?source=private-query-marker"
+                        assert request(front_port, path, headers={
+                            "Authorization": "Basic private-auth-marker",
+                            "Cookie": "private-cookie-marker",
+                        }) == (200, b"archive reached")
+                assert request(front_port, "/api/unrelated-private-path") == (200, b"archive reached")
                 for page in ("organization", "appearance", "groupings"):
                     for suffix in ("", "/"):
                         path = "/admin/" + page + suffix
@@ -237,9 +244,17 @@ def main():
                 status, script = request(front_port, "/zim/axiom-navigation.js")
                 assert status == 200 and b"followArticle" in script
                 timing = (base / "logs" / "theaxiom-sources-timing.log").read_text().splitlines()
-                assert len(timing) == 2, timing
-                assert all("GET 200 request=" in line and "upstream_header=" in line
-                           and "upstream=" in line for line in timing), timing
+                assert len(timing) == 6, timing
+                for route, lines in zip(routes, (timing[0:2], timing[2:4], timing[4:6])):
+                    for line in lines:
+                        fields = line.split()
+                        assert fields[1:4] == ["GET", "200", "route=" + route], line
+                        assert len(fields) == 8, line
+                        for field, key in zip(fields[4:], ("request", "upstream_connect",
+                                                          "upstream_header", "upstream")):
+                            name, value = field.split("=", 1)
+                            assert name == key and float(value) >= 0, line
+                        assert "private-" not in line and "127.0.0.1" not in line, line
                 print("PASS real Nginx icons, publication gate, reader and source timings")
             finally:
                 process.terminate()
