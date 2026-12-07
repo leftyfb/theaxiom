@@ -318,14 +318,14 @@ def chapter_content(data, index):
         return safe(chapter.find(XHTML + "body")), labels
 
 
-def status(record, artifact):
+def status(record, artifact, *, verified=None):
     from . import publication
     path = ROUTE_PREFIX + record["source_id"]
     result = dict(enabled=False, verified=False, serving=False, published=False,
                   path=path, entry_path=path, publication_reason="")
     try:
         enabled = publication.load().get(record["source_id"], False)
-        available = ready(artifact)
+        available = ready(artifact) if verified is None else bool(artifact and verified)
         rights = bool(record["configuration"].get("license", "").strip())
         return dict(result, enabled=enabled, verified=available, serving=available and rights,
                     published=enabled and available and rights,

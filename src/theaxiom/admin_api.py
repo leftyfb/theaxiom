@@ -2945,6 +2945,18 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         snapshot = self._snapshot()
         lifecycles = self._lifecycles(catalog)
         artifacts = {sid: life["artifact"] for sid, life in lifecycles.items()}
+        document_verified = {}
+        for format_name, adapter in (("pdf", pdf_source), ("epub", epub_source)):
+            candidates = [
+                artifacts[record["source_id"]]
+                for record in catalog["sources"]
+                if record["configuration"].get("format") == format_name
+                and artifacts.get(record["source_id"])
+            ]
+            if candidates:
+                document_verified[format_name] = pdf_source.verified_document_batch(
+                    candidates, format_name=format_name, verify=adapter._verify
+                )
         matched = self._matched_snapshot(snapshot, artifacts)
         jobs = {job["source_id"]: job for job in matched["acquisitions"]}
         zim_status = zim_catalog.status_for_catalog(catalog["sources"])
@@ -2977,11 +2989,17 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             state = None
             if self._pdf_record(record):
                 busy = sid in document_pending
-                pdf_state = pdf_source.status(record, artifacts[sid])
+                pdf_state = pdf_source.status(
+                    record, artifacts[sid],
+                    verified=bool(artifacts[sid] and artifacts[sid]["filename"] in document_verified.get("pdf", set()))
+                )
                 state = pdf_state
             elif self._epub_record(record):
                 busy = sid in document_pending
-                state = epub_source.status(record, artifacts[sid])
+                state = epub_source.status(
+                    record, artifacts[sid],
+                    verified=bool(artifacts[sid] and artifacts[sid]["filename"] in document_verified.get("epub", set()))
+                )
             verified = (bool(state and state["verified"]) if self._pdf_record(record) or self._epub_record(record)
                         else False)
             if (verified and (self._pdf_record(record) or self._epub_record(record))

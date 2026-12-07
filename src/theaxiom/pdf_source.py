@@ -495,14 +495,14 @@ def ready(artifact, *, verify=False):
     return False
 
 
-def status(record, artifact):
+def status(record, artifact, *, verified=None):
     from . import publication
     sid = record["source_id"]
     path = ROUTE_PREFIX + sid
     result = dict(enabled=False, verified=False, serving=False, published=False, path=path, entry_path=path, publication_reason="")
     try:
         enabled = publication.load().get(sid, False)
-        available = ready(artifact, verify=True)
+        available = ready(artifact, verify=True) if verified is None else bool(artifact and verified)
         rights = bool(record["configuration"].get("license", "").strip())
         return dict(result, enabled=enabled, verified=available, serving=available and rights,
                     published=enabled and available and rights,

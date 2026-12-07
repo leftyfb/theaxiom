@@ -2490,3 +2490,31 @@ def test_public_library_verification_releases_lock_and_rechecks_unpublish(app, m
     monkeypatch.setattr(admin_api.AdminAPIHandler, "_pdf_publications", slow_document_verification)
     page = request("/")
     assert "/read/zim/" + SID not in page
+
+
+def test_admin_source_profiles_batch_document_verification(app, monkeypatch):
+    request, _ = app
+    catalog = request("/api/sources")
+    common = {
+        "expected_size_bytes": "1024",
+        "sha256": "a" * 64,
+        "provenance": "Controlled regression fixture",
+        "license": "Fixture terms",
+    }
+    catalog = mutate(request, catalog, "add", dict(common, title="Batch PDF",
+                     format="pdf", source_url="https://example.org/batch.pdf"), sid="batch-pdf")
+    catalog = mutate(request, catalog, "add", dict(common, title="Batch EPUB",
+                     format="epub", source_url="https://example.org/batch.epub"), sid="batch-epub")
+    calls = []
+
+    def batch(artifacts, *, format_name, verify):
+        calls.append((format_name, tuple(item["filename"] for item in artifacts), verify))
+        return set()
+
+    monkeypatch.setattr(admin_api.pdf_source, "verified_document_batch", batch)
+    response = request("/api/sources")
+    assert source(response, "batch-pdf")["installed_verified"] is False
+    assert source(response, "batch-epub")["installed_verified"] is False
+    assert [item[0] for item in calls] == ["pdf", "epub"]
+    assert all(len(item[1]) == 1 for item in calls)
+    assert all(callable(item[2]) for item in calls)
