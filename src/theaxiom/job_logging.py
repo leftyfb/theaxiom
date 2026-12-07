@@ -5,6 +5,8 @@ import re
 import subprocess
 import time
 import traceback
+from uuid import uuid4
+from contextlib import contextmanager
 from urllib.error import HTTPError, URLError
 
 LOG = logging.getLogger("theaxiom.jobs")
@@ -12,6 +14,8 @@ LOG = logging.getLogger("theaxiom.jobs")
 
 def configure():
     level = os.environ.get("AXIOM_LOG_LEVEL", "INFO").upper()
+    if level not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
+        level = "INFO"
     logging.basicConfig(level=getattr(logging, level, logging.INFO),
                         format="%(levelname)s %(name)s %(message)s")
 
@@ -42,7 +46,7 @@ def category(exc, stage):
 class JobLog:
     def __init__(self, source, job, operation, *, clock=time.monotonic):
         self.context = "source=%s job=%s operation=%s" % tuple(
-            token(v) for v in (source, job, operation))
+            token(v) for v in (source, job or uuid4().hex, operation))
         self.clock = clock
         self.stage = None
         self.last = float("-inf")
@@ -79,3 +83,20 @@ def transfer_stage(metadata):
     if "index_rows" in metadata:
         return "indexing"
     return "verification" if metadata.get("verifying") else "download"
+
+
+@contextmanager
+def operation(source, job, name, stage, *, cancelled=()):
+    diagnostic = JobLog(source, job, name)
+    diagnostic.progress(stage)
+    try:
+        yield diagnostic
+    except cancelled:
+        diagnostic.finish("cancelled")
+        raise
+    except Exception as exc:
+        diagnostic.failure(exc)
+        diagnostic.finish("failed")
+        raise
+    else:
+        diagnostic.finish("completed")
