@@ -551,6 +551,50 @@
     }
     #mobile-admin-menu[open] > div { left:auto; right:.5rem; }
   </style>
+<script id="admin-api-response-script">
+    // Preserve HTTP status and structured application errors for existing callers.
+    // Never interpret an unreadable successful response as an accepted write.
+    const axiomResponseWrites = new WeakMap();
+    function axiomApiError(message, uncertain = false, status = 0) {
+      return Object.assign(new Error(message), {uncertain, status});
+    }
+    async function axiomFetch(url, options) {
+      const write = !['GET','HEAD'].includes((options?.method || 'GET').toUpperCase());
+      try {
+        const response = await fetch(url, options);
+        axiomResponseWrites.set(response, write);
+        return response;
+      } catch (error) {
+        if (!write && error.name === 'AbortError') throw error;
+        throw axiomApiError('Connection interrupted or request timed out.' +
+          (write ? ' Request outcome uncertain; check current status before retrying.' : ' Retry the status request.'), write);
+      }
+    }
+    async function axiomResponseJson(response) {
+      const write = axiomResponseWrites.get(response) === true;
+      const status = response.status || 0;
+      const gateway = [502,503,504].includes(status);
+      const uncertain = write && (response.ok || status >= 500);
+      const suffix = uncertain ? ' Request outcome uncertain; check current status before retrying.' : '';
+      let data;
+      try { data = await response.json(); }
+      catch (_) {
+        const message = status === 401 ? 'Administrator session expired. Sign in again.' :
+          gateway ? 'Server or gateway unavailable (HTTP ' + status + ').' :
+          'Server returned an empty, malformed or non-JSON response (HTTP ' + status + ').';
+        throw axiomApiError(message + suffix, uncertain, status);
+      }
+      if (!data || typeof data !== 'object' || Array.isArray(data))
+        throw axiomApiError('Server returned an invalid API response (HTTP ' + status + ').' + suffix, uncertain, status);
+      // A structured publisher failure is not the same as a proxy HTML error.
+      // Keep the application's message, but flag server-side write failures
+      // as ambiguous where the response cannot establish the mutation outcome.
+      if (!response.ok && write && status >= 500)
+        throw axiomApiError((typeof data.error === 'string' && data.error ? data.error :
+          'Server request failed (HTTP ' + status + ').') + suffix, true, status);
+      return data;
+    }
+  </script>
 </head>
 <body>
   <a class="skip" href="#main-content">Skip to administration</a>
@@ -780,8 +824,8 @@
         busy = true;
         panel.querySelectorAll('button,input,select').forEach(e => e.disabled = true);
         try {
-          const response = await fetch('/api/groups',{method:'POST',headers:{...((typeof window !== 'undefined' && window.axiomCsrfHeaders?.()) || {}),'Content-Type':'application/json'},body:JSON.stringify({...payload,revision})});
-          const result = await response.json();
+          const response = await axiomFetch('/api/groups',{method:'POST',headers:{...((typeof window !== 'undefined' && window.axiomCsrfHeaders?.()) || {}),'Content-Type':'application/json'},body:JSON.stringify({...payload,revision})});
+          const result = await axiomResponseJson(response);
           if (!response.ok) throw new Error(result.error || 'Grouping update failed');
           try {
             sessionStorage.setItem('axiom-group-kind',kind.value);
@@ -1225,11 +1269,11 @@
         if (saving) return;
         saving = true;
         try {
-          const response = await fetch('/api/library-layout', {
+          const response = await axiomFetch('/api/library-layout', {
             method:'POST', headers:{...(window.axiomCsrfHeaders?.() || {}),'Content-Type':'application/json'},
             body:JSON.stringify({revision,layout:next})
           });
-          const result = await response.json();
+          const result = await axiomResponseJson(response);
           if (!response.ok) throw new Error(result.error || 'Library layout could not be saved.');
           location.reload();
         } catch (error) { feedback.textContent=error.message; saving=false; }
@@ -1966,7 +2010,7 @@
       return token ? {'X-Axiom-CSRF':token} : {};
     };
     document.getElementById('admin-logout')?.addEventListener('click', async () => {
-      const response = await fetch('/api/admin/logout', {
+      const response = await axiomFetch('/api/admin/logout', {
         method:'POST',headers:{...((typeof window !== 'undefined' && window.axiomCsrfHeaders?.()) || {}),'Content-Type':'application/json',...window.axiomCsrfHeaders()},
         body:'{}',cache:'no-store'
       });
@@ -2064,10 +2108,10 @@
         };
         let filters = {query:'', format:'', selected_only:false};
         const send = async data => {
-          const response = await fetch('/api/item-catalog', {method:'POST',
+          const response = await axiomFetch('/api/item-catalog', {method:'POST',
             headers:{...window.axiomCsrfHeaders(),'Content-Type':'application/json'},
             body:JSON.stringify({source_id:sid,...data})});
-          const result = await response.json();
+          const result = await axiomResponseJson(response);
           if (!response.ok) throw new Error(result.error || 'Catalog unavailable');
           return result;
         };
@@ -2157,7 +2201,7 @@
             });
             if(active) button(item.job.operation==='catalog-check'?'Cancel check':'Cancel download',async()=>{
               try {
-                const res=await fetch('/api/acquisition-batch',{method:'POST',headers:{...window.axiomCsrfHeaders(),'Content-Type':'application/json'},body:JSON.stringify({cancel:item.job.id})});
+                const res=await axiomFetch('/api/acquisition-batch',{method:'POST',headers:{...window.axiomCsrfHeaders(),'Content-Type':'application/json'},body:JSON.stringify({cancel:item.job.id})});
                 if(!res.ok) throw new Error('Cancellation failed');
                 perform();
               } catch(e){el('feedback').textContent=e.message;}
@@ -2338,16 +2382,16 @@
         let root = null, reviewed = null, editingTopics = false, updating = false, working = false, status = null, allowFull = false;
         const selectionActionLabel = () => updating ? 'Apply selection' : 'Download selected content';
         const post = async (action, extra={}) => {
-          const response = await fetch('/api/kolibri', {method:'POST',
+          const response = await axiomFetch('/api/kolibri', {method:'POST',
             headers:{...window.axiomCsrfHeaders(), 'Content-Type':'application/json'},
             body:JSON.stringify({source_id:sid,revision:window.axiomSourceRevision(),action,...extra})});
-          const data = await response.json();
+          const data = await axiomResponseJson(response);
           if (!response.ok) throw new Error(data.error || 'Kolibri operation failed');
           return data;
         };
         const get = async (parent, signal) => {
-          const response = await fetch('/api/kolibri?'+new URLSearchParams({source_id:sid,...(parent?{parent}:{})}), {cache:'no-store', signal});
-          const data = await response.json();
+          const response = await axiomFetch('/api/kolibri?'+new URLSearchParams({source_id:sid,...(parent?{parent}:{})}), {cache:'no-store', signal});
+          const data = await axiomResponseJson(response);
           if (!response.ok) throw new Error(data.error || 'Kolibri unavailable');
           return data;
         };
@@ -2632,9 +2676,9 @@
         const controller = new AbortController();
         const timer = window.setTimeout(() => controller.abort(), 5000);
         try {
-          const response = await fetch('/api/sources', {cache:'no-store', signal:controller.signal});
+          const response = await axiomFetch('/api/sources', {cache:'no-store', signal:controller.signal});
           if (!response.ok) throw new Error('Current source profiles unavailable. No changes submitted.');
-          const data = await response.json();
+          const data = await axiomResponseJson(response);
           if (sid && !sourceAt(data,sid)) throw new Error('Source was removed. No changes submitted; any unsaved edits are retained.');
           if (!acceptSnapshot(data)) throw new Error('Source list or groupings changed. Reload sources and review before retrying.');
           return data;
@@ -2649,7 +2693,7 @@
             const response = await acquisitionFetch(url, {method:'POST',
               headers:{...(window.axiomCsrfHeaders?.() || {}),'Content-Type':'application/json'},
               body:JSON.stringify({...payload, ...extra, revision:data.revision})});
-            const result = await response.json().catch(() => ({}));
+            const result = await axiomResponseJson(response);
             if (revisionConflict(response, result) && attempt < 2) continue;
             if (!response.ok) throw acquisitionError(response, result, fallback);
             mutationEpoch++;
@@ -2865,12 +2909,12 @@
       const selectionCapacity = document.getElementById('selection-storage-capacity');
       let matchedSelection = [];
       async function selectionRequest(payload) {
-        const response = await fetch('/api/library-selection', {
+        const response = await axiomFetch('/api/library-selection', {
           method: 'POST',
           headers: {...(window.axiomCsrfHeaders?.() || {}), 'Content-Type':'application/json'},
           body: JSON.stringify(payload)
         });
-        const data = await response.json();
+        const data = await axiomResponseJson(response);
         if (!response.ok) throw new Error(data.error || 'Selection request failed.');
         return data;
       }
@@ -3086,20 +3130,20 @@
         cancelled: 'Batch download cancelled', interrupted: 'Batch download interrupted'
       };
       async function batchRequest(payload) {
-        const response = await fetch('/api/acquisition-batch', {
+        const response = await axiomFetch('/api/acquisition-batch', {
           method: 'POST',
           headers: {...(window.axiomCsrfHeaders?.() || {}), 'Content-Type':'application/json'},
           body: JSON.stringify(payload)
         });
-        const result = await response.json();
+        const result = await axiomResponseJson(response);
         if (!response.ok) throw new Error(result.error || 'Batch request failed.');
         return result;
       }
       async function loadQueue() {
         try {
-          const response = await fetch('/api/acquisition-batch', {cache: 'no-store'});
+          const response = await axiomFetch('/api/acquisition-batch', {cache: 'no-store'});
           if (!response.ok) return;
-          const {jobs, document_retries: documentRetries} = await response.json();
+          const {jobs, document_retries: documentRetries} = await axiomResponseJson(response);
           if (!Array.isArray(jobs)) return;
           if (batchJobIds.length) {
             const watchedJobs = jobs.filter(job => batchJobIds.includes(job.id));
@@ -3191,12 +3235,12 @@
         previewCapacity.textContent = '';
         previewSources.replaceChildren();
         async function requestPreview() {
-          const response = await fetch('/api/acquisition-preview', {
+          const response = await axiomFetch('/api/acquisition-preview', {
             method: 'POST',
             headers: {...(window.axiomCsrfHeaders?.() || {}), 'Content-Type':'application/json'},
             body: JSON.stringify({revision: requestedRevision, source_ids: ids})
           });
-          const result = await response.json();
+          const result = await axiomResponseJson(response);
           if (!response.ok) throw new Error(result.error || 'Storage preview unavailable.');
           return result;
         }
@@ -3351,9 +3395,9 @@
         return id;
       }
       async function groupPost(payload, currentRevision) {
-        const response = await fetch('/api/groups', {method:'POST', headers:{...((typeof window !== 'undefined' && window.axiomCsrfHeaders?.()) || {}),'Content-Type':'application/json'},
+        const response = await axiomFetch('/api/groups', {method:'POST', headers:{...((typeof window !== 'undefined' && window.axiomCsrfHeaders?.()) || {}),'Content-Type':'application/json'},
           body:JSON.stringify({...payload, revision:currentRevision})});
-        const result = await response.json();
+        const result = await axiomResponseJson(response);
         if (!response.ok) throw new Error(result.error || 'Group change failed');
         return result;
       }
@@ -3531,9 +3575,9 @@
               const payload = removing ? {operation:'remove', source_id, fields:{}, revision:currentRevision}
                 : {source_id, enabled:action === 'publish', revision:currentRevision};
               if (rightsIds.has(source_id)) payload.acknowledge_rights = true;
-              const response = await fetch(removing ? '/api/sources' : '/api/publication', {
+              const response = await axiomFetch(removing ? '/api/sources' : '/api/publication', {
                 method:'POST', headers:{...((typeof window !== 'undefined' && window.axiomCsrfHeaders?.()) || {}),'Content-Type':'application/json'}, body:JSON.stringify(payload)});
-              const result = await response.json();
+              const result = await axiomResponseJson(response);
               if (!response.ok) {
                 results.push(title + ': ' + (result.error || 'HTTP ' + response.status));
                 if (rightsIds.has(source_id) || (response.status === 409 && /revision changed/i.test(result.error || ''))) {
@@ -3581,14 +3625,14 @@
       const formBusyText = document.getElementById('source-form-busy-text');
       const cancelSave = document.getElementById('source-cancel');
       let formPosting = false;
+      let uncertainSave = null;
       function acquisitionError(response, result, fallback) {
         if ([502, 503, 504].includes(response.status))
           return new Error('Acquisition outcome uncertain (HTTP ' + response.status + '). Reload and check the source before retrying.');
         return new Error(result.error || fallback + ' (HTTP ' + response.status + ')');
       }
       async function acquisitionFetch(url, options) {
-        try { return await fetch(url, options); }
-        catch (_) { throw new Error('Connection interrupted. Acquisition outcome uncertain; reload and check the source before retrying.'); }
+        return axiomFetch(url, options);
       }
       const fieldsToEdit = Array.from(form.querySelectorAll('[name]:not([name="source_id"])'));
       const advanced = document.getElementById('source-advanced');
@@ -3698,12 +3742,12 @@
         try {
           const fields = Object.fromEntries(['format','source_url','update_method','update_endpoint']
             .map(name => [name, input(name).value]));
-          const response = await fetch('/api/update-endpoint-test', {
+          const response = await axiomFetch('/api/update-endpoint-test', {
             method: 'POST',
             headers: {...(window.axiomCsrfHeaders?.() || {}), 'Content-Type': 'application/json'},
             body: JSON.stringify(fields)
           });
-          const result = await response.json();
+          const result = await axiomResponseJson(response);
           if (!response.ok) throw new Error(result.error || 'Endpoint test failed');
           if (generation === editorGeneration) endpointFeedback.textContent = result.evidence;
         } catch (error) {
@@ -3735,8 +3779,8 @@
         const role = document.getElementById('gis-role').value;
         const bbox = document.getElementById('gis-bounds').value.trim();
         try {
-          const response = await fetch('/api/map-products?' + new URLSearchParams({role, bbox}));
-          const result = await response.json();
+          const response = await axiomFetch('/api/map-products?' + new URLSearchParams({role, bbox}));
+          const result = await axiomResponseJson(response);
           if (!response.ok) throw new Error(result.error || 'Product search failed');
           if (generation !== gisGeneration) return;
           gisProducts = result.products;
@@ -3824,6 +3868,10 @@
       });
       input('title').addEventListener('input', () => showIcon(iconValue));
       function openForm(operation, card = null) {
+        if (uncertainSave) {
+          dialog.showModal();
+          return;
+        }
         form.reset();
         resetGISPicker();
         document.getElementById("gis-picker").hidden = !!card;
@@ -3959,9 +4007,10 @@
               const response = await acquisitionFetch('/api/sources', {method:'POST',
                 headers:{...(window.axiomCsrfHeaders?.() || {}),'Content-Type':'application/json'},
                 body:JSON.stringify({operation, source_id, fields:changed, revision:data.revision})});
-              result = await response.json().catch(() => ({}));
+              result = await axiomResponseJson(response);
               if (revisionConflict(response,result) && attempt < 2) continue;
               if (!response.ok) throw acquisitionError(response,result,'Catalog update failed');
+              if (!Number.isInteger(result.revision)) throw axiomApiError('Source save was not confirmed.', true, response.status);
               mutationEpoch++;
               window.axiomSetSourceRevision(result.revision);
               break;
@@ -3978,10 +4027,11 @@
           });
           return;
         }
-        const response = await fetch('/api/sources', {method:'POST', headers:{...((typeof window !== 'undefined' && window.axiomCsrfHeaders?.()) || {}),'Content-Type':'application/json'},
+        const response = await axiomFetch('/api/sources', {method:'POST', headers:{...((typeof window !== 'undefined' && window.axiomCsrfHeaders?.()) || {}),'Content-Type':'application/json'},
           body:JSON.stringify({operation, source_id, fields, revision})});
-        const result = await response.json();
+        const result = await axiomResponseJson(response);
         if (!response.ok) throw new Error(result.error || 'Catalog update failed');
+        if (!Number.isInteger(result.revision)) throw axiomApiError('Source save was not confirmed.', true, response.status);
         if (editGroups) {
           try {
             if (!Number.isInteger(result.revision)) throw new Error('Missing updated revision');
@@ -3992,6 +4042,31 @@
         }
         reloadSources();
       }
+      async function reconcileSourceSave(pending) {
+        const controller = new AbortController();
+        const timer = window.setTimeout(() => controller.abort(), 5000);
+        try {
+          const response = await axiomFetch('/api/sources', {cache:'no-store', signal:controller.signal});
+          const data = await axiomResponseJson(response);
+          if (!response.ok || !Number.isInteger(data.revision) || !Array.isArray(data.sources))
+            throw new Error('Catalog unavailable');
+          const current = sourceAt(data, pending.source_id);
+          if (current && Object.entries(pending.fields).every(([key,value]) =>
+              same(value, current.profile?.[key] ?? current.configuration?.[key] ?? '')) &&
+              (!pending.install || current.installed_verified === true)) {
+            if (pending.operation === 'edit')
+              window.alert('Source profile saved. Reloading to review any grouping changes separately.');
+            reloadSources();
+            return;
+          }
+          formFeedback.textContent = pending.message + (current
+            ? ' The source exists but its saved fields or installation could not be confirmed.'
+            : ' The source is not yet present in the current catalog.') +
+            ' No new save was sent. Reload and review the catalog before attempting another save.';
+        } catch (_) {
+          formFeedback.textContent = pending.message + ' Unable to check the current catalog. No new save was sent; try checking again or reload and review.';
+        }
+      }
       document.getElementById('source-add').addEventListener('click', () => openForm('add'));
       cancelSave.addEventListener('click', () => { if (!formPosting) dialog.close(); });
       dialog.addEventListener('cancel', event => { if (formPosting) event.preventDefault(); });
@@ -4001,6 +4076,14 @@
       form.addEventListener('submit', async event => {
         event.preventDefault();
         if (formPosting) return;
+        if (uncertainSave) {
+          formPosting = true;
+          const button = form.querySelector('[type="submit"]');
+          button.disabled = true;
+          try { await reconcileSourceSave(uncertainSave); }
+          finally { formPosting = false; button.disabled = false; }
+          return;
+        }
         if (iconDecode) { formFeedback.textContent = 'Wait for the icon preview before saving.'; return; }
         const source_id = form.dataset.operation === 'add' ? generateId() : input('source_id').value;
         const fields = Object.fromEntries(fieldsToEdit.filter(field =>
@@ -4027,19 +4110,27 @@
               'X-PDF-Metadata':encodeURIComponent(JSON.stringify(metadata))};
             if (automaticTitle) headers['X-PDF-Auto-Title'] = '1';
             const response = await acquisitionFetch('/api/pdf-upload', {method:'POST', headers, body:file});
-            const result = await response.json().catch(() => ({}));
-            if (!response.ok || !result.installed_verified) throw acquisitionError(response, result, 'Document upload was not confirmed');
+            const result = await axiomResponseJson(response);
+            if (!response.ok) throw acquisitionError(response, result, 'Document upload was not confirmed');
+            if (!result.installed_verified) throw axiomApiError('Document upload was not confirmed.', true, response.status);
             reloadSources();
           } else if (form.dataset.operation === 'add' && format.value === 'epub' && fields.source_url) {
             const metadata = Object.fromEntries(Object.entries(fields).filter(([k]) => ['title','description','author','publisher','edition','language','source_url','license','update_method','update_endpoint','update_policy','icon_png'].includes(k)));
             const response = await acquisitionFetch('/api/action', {method:'POST', headers:{...((typeof window !== 'undefined' && window.axiomCsrfHeaders?.()) || {}),'Content-Type':'application/json'},
               body:JSON.stringify({source_id, action:'epub-add-download', revision, fields:metadata, auto_title:automaticTitle})});
-            const result = await response.json().catch(() => ({}));
-            if (!response.ok || !result.installed_verified) throw acquisitionError(response, result, 'EPUB download was not confirmed');
+            const result = await axiomResponseJson(response);
+            if (!response.ok) throw acquisitionError(response, result, 'EPUB download was not confirmed');
+            if (!result.installed_verified) throw axiomApiError('EPUB download was not confirmed.', true, response.status);
             reloadSources();
           } else { await change(form.dataset.operation, source_id, fields, form.dataset.operation === 'edit'); }
         }
-        catch (error) { formFeedback.textContent = error.message; formFeedback.focus(); }
+        catch (error) {
+          if (error.uncertain) {
+            uncertainSave = {source_id, fields, operation:form.dataset.operation, install:!!file || !!isDownload, message:error.message};
+            await reconcileSourceSave(uncertainSave);
+          } else formFeedback.textContent = error.message;
+          formFeedback.focus();
+        }
         finally {
           formPosting = false;
           save.disabled = false;
@@ -4082,7 +4173,7 @@
                 'X-Document-Format':card.dataset.filterFormat, 'X-Source-ID':card.dataset.sourceId, 'X-Catalog-Revision':String(revision)}, body:file})
             : await acquisitionFetch('/api/action', {method:'POST', headers:{...((typeof window !== 'undefined' && window.axiomCsrfHeaders?.()) || {}),'Content-Type':'application/json'},
                 body:JSON.stringify({source_id:card.dataset.sourceId, action:card.dataset.filterFormat === 'epub' ? 'epub-download' : 'pdf-download', revision})});
-          const result = await response.json().catch(() => ({}));
+          const result = await axiomResponseJson(response);
           if (!response.ok) throw acquisitionError(response, result, 'Document acquisition failed');
           if (!result.installed_verified) throw new Error('Document installation was not confirmed');
           if (file) {
@@ -4128,7 +4219,7 @@
         try {
           const response = await acquisitionFetch('/api/action', {method:'POST', headers:{...((typeof window !== 'undefined' && window.axiomCsrfHeaders?.()) || {}),'Content-Type':'application/json'},
             body:JSON.stringify({source_id:card.dataset.sourceId, action:'zim-download', revision})});
-          const result = await response.json().catch(() => ({}));
+          const result = await axiomResponseJson(response);
           if (!response.ok || !result.accepted) {
             throw new Error(result.error || acquisitionError(response, result, 'ZIM acquisition failed').message);
           }
@@ -4167,12 +4258,12 @@
         card.dataset.updateCheckPosting = 'true';
         feedback.textContent = 'Checking…';
         try {
-          const response = await fetch('/api/update-check', {
+          const response = await axiomFetch('/api/update-check', {
             method: 'POST',
             headers: {...((typeof window !== 'undefined' && window.axiomCsrfHeaders?.()) || {}), 'Content-Type': 'application/json'},
             body: JSON.stringify({source_id: card.dataset.sourceId, revision})
           });
-          const result = await response.json().catch(() => ({}));
+          const result = await axiomResponseJson(response);
           if (!response.ok) throw new Error(result.error || 'Update check failed');
           window.axiomRefreshUpdateStatus?.();
           feedback.textContent = {
@@ -4202,7 +4293,7 @@
           const response = await acquisitionFetch('/api/action', {method: 'POST',
             headers: {...window.axiomCsrfHeaders(), 'Content-Type':'application/json'},
             body: JSON.stringify(data)});
-          const result = await response.json().catch(() => ({}));
+          const result = await axiomResponseJson(response);
           if (!response.ok) throw acquisitionError(response, result, 'File deletion failed');
           return result;
         }
@@ -4285,7 +4376,7 @@
           const response = await acquisitionFetch('/api/action', {method:'POST', headers:{...((typeof window !== 'undefined' && window.axiomCsrfHeaders?.()) || {}),'Content-Type':'application/json'},
             body:JSON.stringify({source_id:card.dataset.sourceId, action:'zim-' + operation, revision,
               ...(operation === 'restart' ? {confirm_restart:true} : {})})});
-          const result = await response.json().catch(() => ({}));
+          const result = await axiomResponseJson(response);
           if (!response.ok || !result.accepted) throw acquisitionError(response, result, 'ZIM control failed');
           feedback.textContent = operation === 'pause' ? 'Pausing download…' :
             operation === 'cancel' ? 'Cancelling and discarding partial…' :
@@ -4483,13 +4574,13 @@
         saving = true;
         apply();
         try {
-          const response = await fetch('/api/library-layout', {
+          const response = await axiomFetch('/api/library-layout', {
             method: 'POST',
             headers: {...window.axiomCsrfHeaders(), 'Content-Type': 'application/json'},
             body: JSON.stringify({revision: window.axiomSourceRevision(),
               layout: {...layout, group_by: layout.group_by || 'none', source_order: next, preserve_source_order: true}})
           });
-          const result = await response.json();
+          const result = await axiomResponseJson(response);
           if (!response.ok) throw new Error(result.error || 'Could not save source order.');
           window.axiomSetSourceRevision(result.revision);
           layout = result.layout;
@@ -4886,13 +4977,13 @@
         const timer = window.setTimeout(() => controller.abort(), 5000);
         try {
           const epoch = window.axiomSourceEpoch?.();
-          const response = await fetch('/api/sources', {cache: 'no-store', signal: controller.signal, headers: {'X-Axiom-Omit-Artwork':'1'}});
+          const response = await axiomFetch('/api/sources', {cache: 'no-store', signal: controller.signal, headers: {'X-Axiom-Omit-Artwork':'1'}});
           if (response.status === 401) {
             redirectExpiredSession();
             return;
           }
           if (!response.ok) throw new Error('Status unavailable');
-          const data = await response.json();
+          const data = await axiomResponseJson(response);
           pollFailures = 0;
           if (epoch !== window.axiomSourceEpoch?.()) { pollAgain = true; return; }
           if (Number.isInteger(window.axiomSourceRevision()) && data.revision < window.axiomSourceRevision()) { pollAgain = true; return; }
@@ -5141,9 +5232,9 @@
       if (action.value) params.set('action', action.value);
       if (before) params.set('before', before);
       try {
-        const response = await fetch('/api/source-activity?' + params);
+        const response = await axiomFetch('/api/source-activity?' + params);
         if (!response.ok) throw Error();
-        const data = await response.json();
+        const data = await axiomResponseJson(response);
         if (id !== request) return;
         options(source, data.sources.map(item => [item.source_id, item.name]));
         options(action, data.actions.map(item => [item, labels[item] || item]));
@@ -5211,11 +5302,11 @@
       const policyLabel = policy => ({notify:'Notify only', automatic:'Automatic', scheduled:'Scheduled', disabled:'Disabled'}[policy] || 'Unknown');
 
       async function request(path, body) {
-        const response = await fetch(path, body === undefined ? {cache:'no-store'} : {method:'POST', headers:{
+        const response = await axiomFetch(path, body === undefined ? {cache:'no-store'} : {method:'POST', headers:{
           ...(window.axiomCsrfHeaders?.() || {}), 'Content-Type':'application/json'
         }, body:JSON.stringify(body)});
-        const result = await response.json().catch(() => ({}));
-        if (response.status === 401) window.location.assign('/admin/login');
+                if (response.status === 401) window.location.assign('/admin/login');
+const result = await axiomResponseJson(response);
         if (!response.ok) throw new Error(result.error || 'Update status is unavailable');
         return result;
       }
@@ -5608,11 +5699,11 @@
       const fields = form.querySelector('fieldset');
       const feedback = byId('update-schedule-feedback');
       async function schedule(settings) {
-        const response = await fetch('/api/update-schedule', settings ? {method:'POST', headers:{
+        const response = await axiomFetch('/api/update-schedule', settings ? {method:'POST', headers:{
           ...(window.axiomCsrfHeaders?.() || {}), 'Content-Type':'application/json'
         }, body:JSON.stringify(settings)} : {cache:'no-store'});
-        const result = await response.json();
-        if (response.status === 401) window.location.assign('/admin/login');
+                if (response.status === 401) window.location.assign('/admin/login');
+const result = await axiomResponseJson(response);
         if (!response.ok) throw new Error(result.error || 'Update schedule unavailable');
         byId('update-interval').value = result.interval_days;
         byId('update-start').value = result.start_time;
@@ -5638,11 +5729,11 @@
       async function refreshPause(value) {
         pause.disabled = true;
         try {
-          const response = await fetch('/api/automatic-update-pause', value === undefined ? {cache:'no-store'} : {
+          const response = await axiomFetch('/api/automatic-update-pause', value === undefined ? {cache:'no-store'} : {
             method:'POST', headers:{...(window.axiomCsrfHeaders?.() || {}), 'Content-Type':'application/json'},
             body:JSON.stringify({paused:value})
           });
-          const result = await response.json();
+          const result = await axiomResponseJson(response);
           if (!response.ok) throw new Error(result.error || 'Automatic update pause unavailable');
           paused = result.paused;
           pause.textContent = paused ? 'Resume automatic updates' : 'Pause automatic updates';
@@ -5715,12 +5806,12 @@
         put('status-library', status.paths?.library);
       }
       async function json(url, options) {
-        const response = await fetch(url, {...options, cache: 'no-store'});
+        const response = await axiomFetch(url, {...options, cache: 'no-store'});
         if (response.status === 401) {
           window.location.assign('/admin/login');
           throw new Error('Administrator session expired. Sign in again.');
         }
-        const body = await response.json();
+        const body = await axiomResponseJson(response);
         if (!response.ok) throw new Error(body.error || 'Request failed (' + response.status + ')');
         return body;
       }
@@ -5825,12 +5916,12 @@
         fields.disabled = true;
         feedback.textContent = 'Changing password…';
         try {
-          const response = await fetch('/api/admin/password', {
+          const response = await axiomFetch('/api/admin/password', {
             method: 'POST', headers: {...((typeof window !== 'undefined' && window.axiomCsrfHeaders?.()) || {}),'Content-Type': 'application/json'},
             cache: 'no-store', body: JSON.stringify({current_password: current.value,
               new_password: next.value, confirm_password: confirm.value})
           });
-          const result = await response.json();
+          const result = await axiomResponseJson(response);
           if (!response.ok || result.changed !== true) throw new Error(result.error || 'Password change failed');
           feedback.textContent = 'Password changed. Reload the admin page and sign in with the new password. If your browser keeps the old credentials, close its session or use a private window.';
         } catch (error) {
@@ -5926,10 +6017,10 @@
     if(loading)return;
     loading=true;clearTimeout(timer);
     try{
-      const r=await fetch('/api/update-status',{cache:'no-store'});
+      const r=await axiomFetch('/api/update-status',{cache:'no-store'});
       if(r.status===401){location.assign('/admin/login');return}
       if(!r.ok)throw Error('Update status unavailable');
-      render(await r.json());
+      render(await axiomResponseJson(r));
     }catch(e){status.textContent=e.message}
     finally{loading=false;if(!document.hidden)timer=setTimeout(refresh,5000)}
   }
@@ -5939,9 +6030,9 @@
     if(!Object.keys(selection).length)return;
     busy=true;actions();
     try{
-      const r=await fetch('/api/update-batch',{method:'POST',headers:{...(window.axiomCsrfHeaders?.()||{}),'Content-Type':'application/json'},body:JSON.stringify({operation,revision:snapshot.revision,selection})});
-      const data=await r.json().catch(()=>({}));
-      if(r.status===401){location.assign('/admin/login');return}
+      const r=await axiomFetch('/api/update-batch',{method:'POST',headers:{...(window.axiomCsrfHeaders?.()||{}),'Content-Type':'application/json'},body:JSON.stringify({operation,revision:snapshot.revision,selection})});
+            if(r.status===401){location.assign('/admin/login');return}
+const data=await axiomResponseJson(r);
       if(!r.ok)throw Error(data.error||'Update request failed');
       const errors=Object.entries(data.rejected||{}).map(([id,message])=>(snapshot.rows.find(row=>row.source_id===id)?.title||id)+': '+message);
       feedback.textContent=Object.keys(data.queued||{}).length+' update jobs accepted.'+(errors.length?' '+errors.join(' · '):'');
@@ -6002,22 +6093,16 @@
   const alternatives = manager.querySelector('[data-overlay-alternatives]');
   const selectionStatus = manager.querySelector('[data-overlay-selection-status]');
   async function responseJson(response,context) {
-    const body=await response.text();
-    let data;
-    try{data=JSON.parse(body)}catch(_){
-      const error=Error(context+' returned '+(response.headers.get('content-type')||'a non-JSON response')+
-        ' (HTTP '+response.status+'). The request may have reached the server; refresh status before retrying.');
-      error.status=response.status;throw error;
-    }
+    const data=await axiomResponseJson(response);
     if(!response.ok){const error=Error(data.error||context+' failed (HTTP '+response.status+')');error.status=response.status;throw error}
     return data;
   }
   // Poll only map overlay records: the general source catalog computes costly verification
   // profiles for every acquisition and should not be refreshed every five seconds here.
-  const get = async () => responseJson(await fetch('/api/map-overlay-status',
+  const get = async () => responseJson(await axiomFetch('/api/map-overlay-status',
     {cache:'no-store'}),'Map overlay status refresh');
   async function post(url, body, context='Map overlay operation', extraHeaders={}) {
-    const response = await fetch(url,{method:'POST',headers:{...window.axiomCsrfHeaders(), 'Content-Type':'application/json',...extraHeaders},body:JSON.stringify(body)});
+    const response = await axiomFetch(url,{method:'POST',headers:{...window.axiomCsrfHeaders(), 'Content-Type':'application/json',...extraHeaders},body:JSON.stringify(body)});
     return responseJson(response,context);
   }
   const installed = () => (snapshot?.sources||[]).filter(s=>s.configuration?.map_overlay);
@@ -6166,7 +6251,7 @@
     const requestedRegion=region.value;
     feedback.textContent='Searching official USGS trail products…';
     try {
-      const response=await fetch('/api/map-products?'+new URLSearchParams({
+      const response=await axiomFetch('/api/map-products?'+new URLSearchParams({
         role:'trails',bbox:regions[requestedRegion].join(',')}));
       const data=await responseJson(response,'USGS product search');
       if(region.value!==requestedRegion)return;

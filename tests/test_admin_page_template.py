@@ -401,7 +401,7 @@ def test_compact_card_and_acquisition_feedback():
     assert 'id="source-form-busy"' in page
     assert 'data-pdf-busy hidden' in card
     assert "if (formPosting) return;" in page
-    assert "Acquisition outcome uncertain" in page
+    assert "Request outcome uncertain" in page
     assert "cancelSave.disabled = false;" in page
 
 

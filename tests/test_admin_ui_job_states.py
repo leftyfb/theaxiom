@@ -29,7 +29,7 @@ global.fetch = async (url, options) => {
   return {ok:sample!==null,json:async()=>sample};
 };
 """.replace("SAMPLES", json.dumps(samples))
-    harness += script + r"""
+    harness += re.search(r'<script id="admin-api-response-script">(.*?)</script>', render(), re.S).group(1) + script + r"""
 (async()=>{
   const tick = () => new Promise(resolve => setImmediate(resolve));
   await tick();

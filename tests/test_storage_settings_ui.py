@@ -53,7 +53,7 @@ global.fetch = async (url, options) => {
 const tick = () => new Promise(resolve => setImmediate(resolve));
 """
     harness = harness.replace("SCENARIO", json.dumps(scenario))
-    harness += script + r"""
+    harness += re.search(r'<script id="admin-api-response-script">(.*?)</script>', TEMPLATE.read_text(), re.S).group(1) + script + r"""
 (async () => {
   await tick();
   elements['storage-root'].value = '/media/test';
