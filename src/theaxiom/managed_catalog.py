@@ -7,7 +7,7 @@ import re
 import threading
 import time
 
-from . import acquisition_queue, catalog_asset, catalog_content_check, catalog_store, item_catalog, nps_catalog, pdf_source, pdf_transport, publication, storage, storage_settings
+from . import acquisition_queue, catalog_asset, catalog_content_check, catalog_store, item_catalog, nps_catalog, pdf_source, pdf_transport, publication, storage, storage_settings, job_logging
 
 LOG = logging.getLogger(__name__)
 PROVIDERS = {nps_catalog.PROVIDER: nps_catalog}
@@ -27,12 +27,15 @@ def provider_for(config):
 
 
 def _refresh(provider):
+    diagnostic = job_logging.JobLog(provider, None, "catalog-refresh")
+    diagnostic.progress("discovery")
     try:
         PROVIDERS[provider].refresh()
         result = "complete"
-    except Exception:
-        LOG.exception("Managed catalog refresh failed")
+    except Exception as exc:
+        diagnostic.failure(exc)
         result = "failed"
+    diagnostic.finish(result)
     with _LOCK:
         _REFRESH[provider] = result
 
@@ -247,7 +250,9 @@ def queue(provider, parent_id, revision, ids=None, *, replacing=False, checking=
 
 def execute_job(job, payload, stopping, shutdown, *, catalog, acquire):
     job_id = job["id"]
+    diagnostic = job_logging.JobLog(job["source_id"], job_id, job["operation"])
     def progress(phase, received, total, **extra):
+        diagnostic.progress(phase, received, total)
         with _LOCK:
             _TRANSFERS[job_id] = dict(phase=phase, received=received, total=total, **extra)
     try:
