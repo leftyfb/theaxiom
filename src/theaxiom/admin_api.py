@@ -2979,6 +2979,10 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             return zim_snapshots[sid]
 
         zim_status = zim_catalog.status_for_catalog(catalog["sources"], job_snapshot=zim_snapshot)
+        zip_started = time.perf_counter()
+        zip_snapshots = zim_catalog.admin_installed_snapshots(catalog["sources"], format_name="zip")
+        if timings is not None:
+            timings["profile_zip_snapshot"] = time.perf_counter() - zip_started
         paused = update_schedule.automatic_paused()
         local_now = datetime.now(update_schedule.timezone())
         attempts = {}
@@ -3034,6 +3038,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 try:
                     if self._zim_record(record):
                         local_job, zim_artifact = zim_snapshot(sid)
+                    elif sid in zip_snapshots:
+                        local_job, zim_artifact = zip_snapshots[sid]
                     else:
                         local_job = zim_jobs.status(sid)
                     matches_profile = zim_jobs.matches(local_job, record["configuration"])
@@ -3045,7 +3051,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                             job = local_job
                         # The profile can describe a staged update. The serving
                         # ledger still owns the installed archive and its size.
-                        artifact = (zim_artifact if self._zim_record(record) else
+                        artifact = (zim_artifact if self._zim_record(record) or sid in zip_snapshots else
                                     zim_jobs.installed(local_job, local_job["configuration"])
                                     if local_job.get("verified") is True
                                     and local_job.get("active") is False else None)

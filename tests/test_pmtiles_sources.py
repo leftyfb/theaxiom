@@ -227,3 +227,60 @@ def test_oversized_pmtiles_stage_is_preserved(disk, monkeypatch):
         zim_source.download_resumable("map", config(data), offset=len(data)+5,
                                      validator='"stable"', staging_id="map-candidate")
     assert partial.read_bytes() == data + b"extra"
+
+
+def test_zip_admin_batch_revalidates_both_directories_and_each_overlay(disk, monkeypatch):
+    from contextlib import contextmanager
+    from theaxiom import map_conversion, pdf_source, zim_catalog
+    from pathlib import Path
+
+    data = fixture()
+    def convert(source, target, **options):
+        Path(target).write_bytes(data)
+        return {"sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)}
+    monkeypatch.setattr(map_conversion, "build", convert)
+    with BytesIO() as output:
+        with zipfile.ZipFile(output, "w") as archive:
+            archive.writestr("Shape/Trans_TrailSegment.shp", b"fixture")
+        package = output.getvalue()
+    fields = dict(format="zip", source_url="https://example.org/product.zip",
+                  map_overlay="trails", map_overlay_layer="trails",
+                  map_input_layer="Trans_TrailSegment", license="USGS public domain")
+    records, artifacts = [], {}
+    for sid in ("map-a", "map-b", "map-c"):
+        artifact = zim_source.install_stream(sid, fields, BytesIO(package))
+        zim_jobs.save(dict(source_id=sid, state="completed", active=False, verified=True,
+                           configuration=zim_jobs.identity(fields), artifact=artifact))
+        records.append(dict(source_id=sid, configuration=fields))
+        artifacts[sid] = artifact
+    original = pdf_source._directory
+    calls = []
+    @contextmanager
+    def counted(branch, **options):
+        calls.append(options.get("format_name"))
+        with original(branch, **options) as value:
+            yield value
+    monkeypatch.setattr(pdf_source, "_directory", counted)
+    first = zim_catalog.admin_installed_snapshots(records, format_name="zip")
+    assert {sid: artifact for sid, (_, artifact) in first.items()} == artifacts
+    assert calls.count("zip") == calls.count("pmtiles") == 2
+    derived = disk / "library/pmtiles" / artifacts["map-b"]["map_overlay_artifact"]["filename"]
+    derived.write_bytes(b"!" + data[1:])
+    calls.clear()
+    second = zim_catalog.admin_installed_snapshots(records, format_name="zip")
+    assert second["map-b"][0]["verified"] is True
+    assert second["map-b"][1] is None
+    assert second["map-a"][1] == artifacts["map-a"]
+    assert second["map-c"][1] == artifacts["map-c"]
+    assert calls.count("zip") == calls.count("pmtiles") == 2
+
+    @contextmanager
+    def changed(branch, **options):
+        kind = options.get("format_name")
+        calls.append(kind)
+        with original(branch, **options) as (fd, mount, free):
+            yield fd, mount + int(kind == "pmtiles" and calls.count(kind) == 2), free
+    calls.clear()
+    monkeypatch.setattr(pdf_source, "_directory", changed)
+    unavailable = zim_catalog.admin_installed_snapshots(records, format_name="zip")
+    assert all(job and artifact is None for job, artifact in unavailable.values())

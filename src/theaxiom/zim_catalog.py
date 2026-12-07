@@ -5,6 +5,7 @@ generated library into a dedicated, publication-gated reader later. Only
 explicitly published, locally verified completed ZIMs may enter the manifest.
 """
 import argparse
+from contextlib import ExitStack
 from functools import cache
 import hashlib
 import os
@@ -46,11 +47,13 @@ def _installed_snapshot(sid, *, checked_directory=None):
     return job, zim_jobs.installed(job, job["configuration"], checked_directory=checked_directory)
 
 
-def admin_installed_snapshots(records):
-    """Check all admin ZIMs once, preserving jobs even on a missing mount."""
+def admin_installed_snapshots(records, *, format_name="zim"):
+    """Check admin archives against pinned directories, preserving acquisition state."""
+    if format_name not in {"zim", "zip"}:
+        raise ValueError("Unsupported archive batch format")
     jobs = {}
     for record in records:
-        if record["configuration"].get("format") != "zim":
+        if record["configuration"].get("format") != format_name:
             continue
         sid = record["source_id"]
         try:
@@ -65,18 +68,29 @@ def admin_installed_snapshots(records):
     if not ready:
         return snapshots
     try:
-        with pdf_source._directory("library", format_name="zim") as (directory, mount, _):
+        with ExitStack() as stack:
+            formats = (format_name, "pmtiles") if format_name == "zip" else (format_name,)
+            directories = {
+                kind: stack.enter_context(pdf_source._directory("library", format_name=kind))[:2]
+                for kind in formats
+            }
+            options = {"checked_directory": directories[format_name]}
+            if format_name == "zip":
+                options["checked_overlay_directory"] = directories["pmtiles"]
             checked = {}
             for sid, job in ready.items():
                 try:
-                    checked[sid] = (job, zim_jobs.installed(
-                        job, job["configuration"], checked_directory=(directory, mount)))
+                    if job["configuration"]["format"] != format_name:
+                        continue
+                    checked[sid] = (job, zim_jobs.installed(job, job["configuration"], **options))
                 except (OSError, ValueError, KeyError, TypeError):
                     continue
-            with pdf_source._directory("library", format_name="zim") as (current, current_mount, _):
-                before, after = os.fstat(directory), os.fstat(current)
-                if mount == current_mount and (before.st_dev, before.st_ino) == (after.st_dev, after.st_ino):
-                    snapshots.update(checked)
+            for kind, (directory, mount) in directories.items():
+                with pdf_source._directory("library", format_name=kind) as (current, current_mount, _):
+                    before, after = os.fstat(directory), os.fstat(current)
+                    if mount != current_mount or (before.st_dev, before.st_ino) != (after.st_dev, after.st_ino):
+                        return snapshots
+            snapshots.update(checked)
     except (OSError, ValueError):
         pass
     return snapshots

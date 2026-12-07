@@ -79,7 +79,7 @@ def prepare_overlay(fd, source_id, digest, config, *, available, check_mount, st
                 pass
 
 
-def installed_overlay(job):
+def installed_overlay(job, *, checked_directory=None):
     """Pin the derived map belonging to the verified source edition."""
     if not job or job.get("configuration", {}).get("format") != "zip":
         return None
@@ -90,11 +90,16 @@ def installed_overlay(job):
             or not re.fullmatch(r"[a-f0-9]{64}", artifact.get("sha256", ""))
             or type(artifact.get("bytes")) is not int):
         return None
-    try:
-        with pdf_source._directory("library", format_name="pmtiles") as (root, mount, _):
-            with pdf_source._file(root, mount, artifact["filename"], artifact["bytes"]) as stream:
-                check_header(stream.read(127), artifact["bytes"])
+    def verify(root, mount):
+        with pdf_source._file(root, mount, artifact["filename"], artifact["bytes"]) as stream:
+            check_header(stream.read(127), artifact["bytes"])
         return artifact
+
+    try:
+        if checked_directory is not None:
+            return verify(*checked_directory)
+        with pdf_source._directory("library", format_name="pmtiles") as (root, mount, _):
+            return verify(root, mount)
     except (OSError, ValueError):
         return None
 

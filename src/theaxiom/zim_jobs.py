@@ -1236,16 +1236,21 @@ def open_installed_archive(directory, mount, job, artifact):
         yield stream
 
 
-def installed(job, config, *, checked_directory=None):
+def installed(job, config, *, checked_directory=None, checked_overlay_directory=None):
     if not matches(job, config) or job["state"] != "completed":
         return None
     try:
         artifact = job["artifact"]
         if checked_directory is not None:
-            if job["configuration"]["format"] != "zim":
+            kind = job["configuration"]["format"]
+            if kind not in {"zim", "zip"} or (kind == "zip" and checked_overlay_directory is None):
                 return None
             fd, mount = checked_directory
             with open_installed_archive(fd, mount, job, artifact):
+                if kind == "zip":
+                    from . import pmtiles_source
+                    if not pmtiles_source.installed_overlay(job, checked_directory=checked_overlay_directory):
+                        return None
                 return artifact
         with pdf_source._directory("library", format_name=job["configuration"]["format"]) as (fd, mount, _):
             with open_installed_archive(fd, mount, job, artifact):
