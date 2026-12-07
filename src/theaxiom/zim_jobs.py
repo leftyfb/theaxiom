@@ -577,6 +577,11 @@ def candidate_review_token(candidate):
 
 
 def activate_candidate(sid, config, *, rollback_retry=None, activity_trigger=None, expected_replacement=None):
+    with job_logging.operation(sid, None, "publication", "publication"):
+        return _activate_candidate(sid, config, rollback_retry=rollback_retry, activity_trigger=activity_trigger, expected_replacement=expected_replacement)
+
+
+def _activate_candidate(sid, config, *, rollback_retry=None, activity_trigger=None, expected_replacement=None):
     """Switch the serving record only after the replacement artifact is installed.
 
     The old content-addressed archive remains on disk. Candidate metadata is
@@ -629,6 +634,11 @@ def activate_candidate(sid, config, *, rollback_retry=None, activity_trigger=Non
 
 
 def rollback_candidate(sid, config, *, reason=None, expected_replacement=None):
+    with job_logging.operation(sid, None, "rollback", "rollback"):
+        return _rollback_candidate(sid, config, reason=reason, expected_replacement=expected_replacement)
+
+
+def _rollback_candidate(sid, config, *, reason=None, expected_replacement=None):
     """Restore the previous verified serving record without removing either archive."""
     if reason is not None and (not isinstance(reason, str) or not reason
                                or len(reason) > 240 or any(ord(ch) < 32 for ch in reason)):
