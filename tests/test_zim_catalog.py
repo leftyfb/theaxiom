@@ -389,3 +389,47 @@ def test_public_catalog_batches_zim_directories_and_rechecks_next_request(disk, 
         read = zim_catalog.status_for_catalog(records, enabled=publication.load())
         assert not read(records[1])["enabled"]
         assert not read(records[1])["published"]
+
+
+
+def test_admin_zim_batch_checks_one_directory_and_preserves_jobs(disk, monkeypatch):
+    from contextlib import contextmanager
+
+    records = [record(sid) for sid in ("admin-first", "admin-second", "admin-third")]
+    artifacts = {}
+    for rec in records:
+        sid = rec["source_id"]
+        artifact = zim_source.install_stream(sid, CONFIG, BytesIO(fixture_bytes()))
+        artifacts[sid] = artifact
+        zim_jobs.save(dict(source_id=sid, state="completed", active=False,
+                           verified=True, configuration=zim_jobs.identity(CONFIG),
+                           artifact=artifact))
+    original = zim_catalog.pdf_source._directory
+    opened = []
+
+    @contextmanager
+    def track(*args, **kwargs):
+        opened.append(kwargs.get("format_name"))
+        with original(*args, **kwargs) as result:
+            yield result
+
+    monkeypatch.setattr(zim_catalog.pdf_source, "_directory", track)
+    first = zim_catalog.admin_installed_snapshots(records)
+    assert {sid: pair[1] for sid, pair in first.items()} == artifacts
+    assert opened == ["zim", "zim"]
+    (disk / "library/zim" / artifacts["admin-first"]["filename"]).unlink()
+    second = zim_catalog.admin_installed_snapshots(records)
+    assert second["admin-first"][0]["state"] == "completed"
+    assert second["admin-first"][1] is None
+    assert second["admin-second"][1] == artifacts["admin-second"]
+
+    @contextmanager
+    def missing(*args, **kwargs):
+        raise ValueError("mount unavailable")
+        yield
+
+    monkeypatch.setattr(zim_catalog.pdf_source, "_directory", missing)
+    unavailable = zim_catalog.admin_installed_snapshots(records)
+    assert all(job["state"] == "completed" and artifact is None
+               for job, artifact in unavailable.values())
+    assert len(unavailable) == 3

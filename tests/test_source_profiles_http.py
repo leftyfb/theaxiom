@@ -41,8 +41,27 @@ def app(tmp_path, monkeypatch):
     monkeypatch.setattr(admin_api.zim_jobs, "status",
                         lambda sid: job if sid == SID else original_status(sid))
     monkeypatch.setattr(admin_api.zim_jobs, "installed",
-                        lambda current, config: artifact if current is job and
-                        admin_api.zim_jobs.matches(job, config) else original_installed(current, config))
+                        lambda current, config, **kwargs: artifact if current is job and
+                        admin_api.zim_jobs.matches(job, config) else original_installed(current, config, **kwargs))
+    original_admin_batch = admin_api.zim_catalog.admin_installed_snapshots
+
+    def fixture_admin_batch(records):
+        # Synthetic jobs have no real artifact directory. Keep those fixture
+        # checks separate, while actual installed jobs exercise the real batch.
+        actual = []
+        snapshots = {}
+        for r in records:
+            if r["configuration"].get("format") != "zim":
+                continue
+            sid = r["source_id"]
+            if sid == SID:
+                snapshots[sid] = admin_api.zim_catalog._installed_snapshot(sid)
+            else:
+                actual.append(r)
+        snapshots.update(original_admin_batch(actual))
+        return snapshots
+
+    monkeypatch.setattr(admin_api.zim_catalog, "admin_installed_snapshots", fixture_admin_batch)
     def fixture_reader_names(route):
         names = set()
         for record in store.get()["sources"]:
@@ -431,8 +450,11 @@ def test_generic_zim_publication_intent_waits_for_verified_reader(app, monkeypat
            "configuration": {"format": "zim"}}
     monkeypatch.setattr(admin_api.zim_jobs, "status", lambda identifier: job if identifier == sid else None)
     monkeypatch.setattr(admin_api.zim_jobs, "installed",
-                        lambda current, config: {"filename": "fema-ready." + "a"*64 + ".zim",
+                        lambda current, config, **kwargs: {"filename": "fema-ready." + "a"*64 + ".zim",
                                                  "bytes": 123, "sha256": "a"*64} if current else None)
+    monkeypatch.setattr(admin_api.zim_catalog, "admin_installed_snapshots", lambda records: {
+        r["source_id"]: admin_api.zim_catalog._installed_snapshot(r["source_id"])
+        for r in records if r["configuration"].get("format") == "zim"})
     result = request("/api/publication",
                      dict(source_id=sid, enabled=True, revision=catalog["revision"]), status=409)
     assert "permission" in result["error"].lower()

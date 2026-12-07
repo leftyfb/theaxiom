@@ -2968,7 +2968,10 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         jobs = {job["source_id"]: job for job in matched["acquisitions"]}
         # Share job recovery and installed-file checks between admin details
         # and the Kiwix manifest/status calculation for this request only.
-        zim_snapshots = {}
+        zim_started = time.perf_counter()
+        zim_snapshots = zim_catalog.admin_installed_snapshots(catalog["sources"])
+        if timings is not None:
+            timings["profile_zim_snapshot"] = time.perf_counter() - zim_started
 
         def zim_snapshot(sid):
             if sid not in zim_snapshots:

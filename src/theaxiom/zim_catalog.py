@@ -46,6 +46,42 @@ def _installed_snapshot(sid, *, checked_directory=None):
     return job, zim_jobs.installed(job, job["configuration"], checked_directory=checked_directory)
 
 
+def admin_installed_snapshots(records):
+    """Check all admin ZIMs once, preserving jobs even on a missing mount."""
+    jobs = {}
+    for record in records:
+        if record["configuration"].get("format") != "zim":
+            continue
+        sid = record["source_id"]
+        try:
+            jobs[sid] = zim_jobs.status(sid)
+        except (OSError, ValueError, KeyError, TypeError):
+            # Let the individual error path handle this source.
+            continue
+    snapshots = {sid: (job, None) for sid, job in jobs.items()}
+    ready = {sid: job for sid, job in jobs.items()
+             if job and job.get("verified") is True and job.get("active") is False
+             and job.get("state") == "completed"}
+    if not ready:
+        return snapshots
+    try:
+        with pdf_source._directory("library", format_name="zim") as (directory, mount, _):
+            checked = {}
+            for sid, job in ready.items():
+                try:
+                    checked[sid] = (job, zim_jobs.installed(
+                        job, job["configuration"], checked_directory=(directory, mount)))
+                except (OSError, ValueError, KeyError, TypeError):
+                    continue
+            with pdf_source._directory("library", format_name="zim") as (current, current_mount, _):
+                before, after = os.fstat(directory), os.fstat(current)
+                if mount == current_mount and (before.st_dev, before.st_ino) == (after.st_dev, after.st_ino):
+                    snapshots.update(checked)
+    except (OSError, ValueError):
+        pass
+    return snapshots
+
+
 def _batch_installed(records, enabled):
     """Check public ZIMs against one pinned directory; never cache across requests."""
     candidates = [record["source_id"] for record in records
