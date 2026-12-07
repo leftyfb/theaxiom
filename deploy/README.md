@@ -313,3 +313,25 @@ events are excluded from journal retention pruning.
 The script-free EPUB chapter view retains its restrictive content security
 policy; pending notices are delivered on the next eligible library/admin
 navigation instead of enabling script execution in that reader.
+
+
+## Acquisition and update troubleshooting
+
+The application service emits structured job diagnostics at INFO by default. Use the source ID from the admin card to correlate transfers, verification, publication and failures. Job IDs distinguish individual operations. The batch queue uses its existing job ID; standalone operations generate a diagnostic ID.
+
+```sh
+sudo journalctl -u theaxiom.service --since '30 minutes ago' --no-pager -o short-iso
+sudo journalctl -u theaxiom.service --since '2 hours ago' --no-pager -o short-iso | grep -F 'source=YOUR-SOURCE-ID '
+sudo journalctl -u theaxiom.service --since '2 hours ago' --no-pager -o short-iso | grep -F 'job=YOUR-JOB-ID '
+```
+
+The stage and category identify the failing operation (network, HTTP, permission, storage, missing dependency, integrity, conversion or unexpected failure). The exception class, numeric HTTP/OS error code when available, and stack frame locations provide context. Raw exception messages, URLs, request headers, subprocess output and local variables are deliberately omitted from these diagnostic events. Progress is recorded on stage changes and at most once per minute within an unchanged stage. Existing source activity and durable job records remain authoritative.
+
+Routine request timing logs are DEBUG; requests taking at least ten seconds still emit warnings. Server-Timing response headers remain available. To temporarily enable debug logging, create a systemd drop-in with `sudo systemctl edit theaxiom.service`:
+
+```ini
+[Service]
+Environment=AXIOM_LOG_LEVEL=DEBUG
+```
+
+Restart the service during an approved maintenance window after changing the drop-in. Restore INFO afterward (supported values: DEBUG, INFO, WARNING, ERROR, CRITICAL). The journal supplies timestamps. Do not paste unreviewed journal output into public issues.
