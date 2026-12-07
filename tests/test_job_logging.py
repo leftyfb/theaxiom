@@ -1,0 +1,72 @@
+import logging
+from urllib.error import HTTPError, URLError
+
+import pytest
+
+from theaxiom import admin_api, job_logging
+
+
+@pytest.mark.parametrize("exc,stage,expected", [
+    (HTTPError("https://example.org/?token=secret", 503, "secret", {}, None), "download", "http"),
+    (URLError("secret"), "download", "network"),
+    (PermissionError(13, "secret"), "download", "permission"),
+    (OSError(28, "secret"), "download", "storage"),
+    (FileNotFoundError(2, "secret"), "conversion", "missing-dependency"),
+    (ValueError("secret"), "checksum", "integrity"),
+    (RuntimeError("secret"), "conversion", "conversion"),
+    (RuntimeError("secret"), "download", "unexpected"),
+])
+def test_failure_context_without_exception_payload(caplog, exc, stage, expected):
+    diagnostic = job_logging.JobLog("test-source", "test-job", "acquire")
+    diagnostic.progress(stage)
+    try:
+        raise exc
+    except Exception as error:
+        diagnostic.failure(error)
+    assert "source=test-source job=test-job operation=acquire" in caplog.text
+    assert f"stage={stage} category={expected}" in caplog.text
+    assert f"error_type={type(exc).__name__}" in caplog.text
+    assert "test_job_logging.py:" in caplog.text
+    assert "secret" not in caplog.text
+    assert caplog.records[-1].levelno == logging.ERROR
+
+
+def test_progress_rate_and_stage_change(caplog):
+    now = [0]
+    caplog.set_level(logging.INFO)
+    diagnostic = job_logging.JobLog("source", "job", "acquire", clock=lambda: now[0])
+    diagnostic.progress("download", 0, 100)
+    for n in range(1, 60):
+        now[0] = n
+        diagnostic.progress("download", n, 100)
+    now[0] = 60
+    diagnostic.progress("download", 60, 100)
+    diagnostic.progress("checksum", 0, 100)
+    diagnostic.finish("completed")
+    assert len(caplog.records) == 4
+    assert "current=60" in caplog.text
+    assert "stage=checksum outcome=completed" in caplog.text
+
+
+def test_request_timings_debug_and_slow_warning(caplog):
+    caplog.set_level(logging.DEBUG)
+    admin_api._report_admin_timing("/api/sources", {"total": 2})
+    admin_api._report_admin_timing("/api/sources", {"total": 12})
+    assert [r.levelno for r in caplog.records] == [logging.DEBUG, logging.WARNING]
+
+
+def test_operation_keeps_exception_and_logs_outcome(caplog):
+    caplog.set_level(logging.INFO)
+    with pytest.raises(ValueError, match="original"):
+        with job_logging.operation("source", "job", "rollback", "rollback"):
+            raise ValueError("original")
+    assert "outcome=failed" in caplog.text
+    assert "original" not in caplog.text
+
+
+def test_transfer_stage():
+    assert job_logging.transfer_stage({}) == "download"
+    assert job_logging.transfer_stage({"verifying": True}) == "verification"
+    assert job_logging.transfer_stage({"checksum_bytes": 1}) == "checksum"
+    assert job_logging.transfer_stage({"conversion_stage": "convert"}) == "conversion"
+    assert job_logging.transfer_stage({"index_rows": 5}) == "indexing"

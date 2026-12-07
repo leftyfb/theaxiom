@@ -17,7 +17,7 @@ from hashlib import sha256
 
 from . import (catalog_store, document_replacement, document_update_discovery, kiwix_update_discovery, kolibri_admin,
                storage_settings, structured_update_discovery, update_check_store, update_diagnostics,
-               update_discovery_config as discovery, update_schedule, zim_jobs)
+               update_discovery_config as discovery, update_schedule, zim_jobs, job_logging)
 
 LOGGER = logging.getLogger(__name__)
 WORKERS = 8
@@ -98,12 +98,17 @@ def check_records(records, *, manual=False):
                 state = outcome["state"]
                 if state == "unable_to_determine":
                     evidence = outcome.get("evidence")
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired as exc:
+            diagnostic = job_logging.JobLog(sid, None, "update-discovery")
+            diagnostic.stage = "publisher-deadline"
+            diagnostic.failure(exc)
             evidence = "Publisher metadata check exceeded the per-source deadline."
             LOGGER.warning("Scheduled metadata check timed out for %r", sid)
         except Exception as exc:
             evidence = "Metadata check failed; see the server update-check log."
-            LOGGER.warning("Scheduled metadata check failed for %r (%s)", sid, type(exc).__name__)
+            diagnostic = job_logging.JobLog(sid, None, "update-discovery")
+            diagnostic.stage = "publisher-check"
+            diagnostic.failure(exc)
         result = {"source_id": sid, "state": state}
         if evidence:
             result["evidence"] = evidence
@@ -217,7 +222,9 @@ def poll_unattended(path):
                                     "failed" if outcome["state"] == "unable_to_determine" else "checked")
             except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
                 state["outcome"] = "failed"
-                LOGGER.warning("Unattended metadata check failed source_id=%r exception_type=%s", sid, type(exc).__name__)
+                diagnostic = job_logging.JobLog(sid, None, "update-discovery")
+                diagnostic.stage = "publisher-check"
+                diagnostic.failure(exc)
             LOGGER.info("Unattended metadata check source_id=%r window=%s attempt=%d outcome=%s state=%s",
                         sid, context["window"], state["count"], state["outcome"], (outcome or {}).get("state"))
             update_schedule._write(state, target)
@@ -274,8 +281,8 @@ def start_manual():
                 outcome["state"] = "busy"
             else:
                 outcome = {"state": "completed", "checks": results}
-        except (ValueError, KeyError, TypeError, OSError):
-            LOGGER.exception("Manual update sweep unavailable")
+        except (ValueError, KeyError, TypeError, OSError) as exc:
+            job_logging.JobLog(None, None, "manual-update-sweep").failure(exc)
         finally:
             with MANUAL_LOCK:
                 MANUAL_STATUS.update(outcome)
@@ -311,6 +318,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    job_logging.configure()
     if args.worker:
         payload = json.load(sys.stdin)
         print(json.dumps(_check_source(payload["record"], manual=payload["manual"],

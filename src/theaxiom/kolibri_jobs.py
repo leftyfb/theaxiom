@@ -18,7 +18,7 @@ import tempfile
 import threading
 import time
 
-from . import acquisition_queue, catalog_store, kolibri_native as native, kolibri_scope as scope, kolibri_publication
+from . import acquisition_queue, catalog_store, kolibri_native as native, kolibri_scope as scope, kolibri_publication, job_logging
 
 
 class Jobs:
@@ -39,6 +39,7 @@ class Jobs:
         self.publication_phase = {}
         self._publication_progress = {}
         self._publication_process = {}
+        self._diagnostics = {}
 
     def _path(self, sid):
         catalog_store.CatalogStore._validate_id(sid)
@@ -134,6 +135,8 @@ class Jobs:
             if previous:
                 prior = previous["phase"]
                 timings[prior] = timings.get(prior, 0) + max(0, now-previous["phase_started"])
+            if sid in self._diagnostics:
+                self._diagnostics[sid].progress(label.replace(' ', '-').lower())
             self.publication_phase[sid] = label
             self._publication_progress[sid] = dict(state="active", phase=label, phase_timings=timings,
                 started=previous.get("started", now), phase_started=now,
@@ -155,6 +158,8 @@ class Jobs:
                 return
             if previous is not None and done != total and now-progress["sampled"] < .25:
                 return
+            if sid in self._diagnostics:
+                self._diagnostics[sid].progress(progress["phase"].replace(" ", "-").lower(), done, total)
             progress.update({done_key: done, total_key: total, "sampled": now})
             if done > (previous or 0):
                 progress["last_progress"] = now
@@ -272,14 +277,20 @@ class Jobs:
             elif sid not in self.active:
                 raise ValueError("Educational reservation missing")
             self._publication_progress.pop(sid, None)
+            diagnostic = self._diagnostics[sid] = job_logging.JobLog(sid, secrets.token_hex(16), "kolibri")
+            diagnostic.progress("preparation")
         failure = None
         try:
             yield
         except BaseException as exc:
             failure = str(exc)[:300] or type(exc).__name__
+            if not isinstance(exc, acquisition_queue.Cancelled):
+                diagnostic.failure(exc)
             raise
         finally:
             with self.lock:
+                diagnostic.finish("failed" if failure is not None else "completed")
+                self._diagnostics.pop(sid, None)
                 self.publication_phase.pop(sid, None)
                 progress = self._publication_progress.get(sid)
                 if progress is not None:
@@ -346,6 +357,7 @@ class Jobs:
             def progress(done, total):
                 nonlocal last, checkpoint, baseline, started
                 now = time.monotonic()
+                self._diagnostics[sid].progress("download", done, total)
                 if baseline is None:
                     baseline = done
                     started = now
