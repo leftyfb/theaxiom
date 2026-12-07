@@ -459,16 +459,45 @@ def source_status(provider):
     selected_ids = {child_id(provider, item_id) for item_id, item in (retained | selected).items()
                     if item["rights_confirmed"]}
     result = dict(downloaded=0, published=0, bytes=0, unavailable=0)
+    candidates = {}
     for sid, record in records(provider).items():
         artifact = pin(record)
-        if _ready(artifact):
-            result["downloaded"] += 1
-            result["bytes"] += artifact["bytes"]
-            if sid in selected_ids and enabled.get(sid):
-                result["published"] += 1
+        if artifact:
+            candidates.setdefault(record["configuration"]["format"], []).append(
+                (sid, artifact))
         else:
             result["unavailable"] += 1
+    for kind, entries in candidates.items():
+        available = _available_catalog_files(kind, entries)
+        for sid, artifact in entries:
+            if sid in available:
+                result["downloaded"] += 1
+                result["bytes"] += artifact["bytes"]
+                if sid in selected_ids and enabled.get(sid):
+                    result["published"] += 1
+            else:
+                result["unavailable"] += 1
     return result
+
+
+def _available_catalog_files(kind, entries):
+    """Check each pinned file, sharing only the checked directory within this pass."""
+    available = set()
+    try:
+        with pdf_source._directory("library", format_name=kind) as (directory, mount, _):
+            for sid, artifact in entries:
+                try:
+                    with pdf_source._file(directory, mount, artifact["filename"], artifact["bytes"]):
+                        available.add(sid)
+                except (OSError, ValueError):
+                    continue
+            with pdf_source._directory("library", format_name=kind) as (current, current_mount, _):
+                before, after = os.fstat(directory), os.fstat(current)
+                if mount != current_mount or (before.st_dev, before.st_ino) != (after.st_dev, after.st_ino):
+                    return set()
+    except (OSError, ValueError):
+        return set()
+    return available
 
 
 def public_entries(parent):

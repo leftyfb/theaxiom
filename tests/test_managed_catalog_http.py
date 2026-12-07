@@ -361,6 +361,11 @@ def test_public_catalog_batch_checks_files_without_reopening_directory_per_item(
     parent = {"configuration": {"format": "catalog", "catalog_provider": provider}}
     assert len(managed_catalog.public_entries(parent)) == len(items)
     assert opened == ["pdf", "pdf"]
+    opened.clear()
+    status = managed_catalog.source_status(provider)
+    assert status["downloaded"] == status["published"] == len(items)
+    assert status["unavailable"] == 0
+    assert opened == ["pdf", "pdf"]
     sid = managed_catalog.child_id(provider, items[0]["id"])
     artifact = managed_catalog.pin(records[sid])
     with real_directory("library") as (directory, _, __):
@@ -369,3 +374,7 @@ def test_public_catalog_batch_checks_files_without_reopening_directory_per_item(
     assert len(managed_catalog.public_entries(parent)) == len(items) - 1
     publication.save(managed_catalog.child_id(provider, items[1]["id"]), False)
     assert len(managed_catalog.public_entries(parent)) == len(items) - 2
+    status = managed_catalog.source_status(provider)
+    assert status["downloaded"] == len(items) - 1
+    assert status["published"] == len(items) - 2
+    assert status["unavailable"] == 1

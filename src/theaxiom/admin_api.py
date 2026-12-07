@@ -3144,7 +3144,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                                 publication_filter=publication_filter, download_filter=download_filter))
             if timings is not None:
                 kind = record["configuration"].get("format")
-                if kind not in {"pdf", "epub", "zim", "pmtiles", "zip", "json", "csv", "kolibri"}:
+                if kind not in {"pdf", "epub", "zim", "pmtiles", "zip", "json", "csv", "kolibri", "catalog"}:
                     kind = "other"
                 key = "source_" + kind
                 timings[key] = timings.get(key, 0) + time.perf_counter() - row_started
