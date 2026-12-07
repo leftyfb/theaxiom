@@ -1,11 +1,12 @@
 """PDF lifecycle adapter for local and explicitly configured NFS storage. Catalog URLs are provenance, never fetched."""
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager, ExitStack
 import hashlib
 import os
 from pathlib import Path
 import re
 import stat
+from threading import Lock
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -438,11 +439,53 @@ def installed(artifact, *, verify=False):
             yield stream
 
 
+# Only share an active verification, never retain a completed integrity result.
+_document_checks_lock = Lock()
+_document_checks = {}
+
+
+def _document_identity(info):
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mode, info.st_uid,
+            info.st_gid, info.st_nlink, info.st_mtime_ns, info.st_ctime_ns)
+
+
+def _verify_overlapping_document(directory, mount, stream, artifact, verify):
+    """Coalesce simultaneous checks of the same safely opened file and pin."""
+    filename = artifact["filename"]
+    identity = _document_identity(os.fstat(stream.fileno()))
+    parent = os.fstat(directory)
+    key = (mount, parent.st_dev, parent.st_ino, filename, identity,
+           artifact["bytes"], artifact["sha256"], verify)
+    with _document_checks_lock:
+        future = _document_checks.get(key)
+        leader = future is None
+        if leader:
+            future = _document_checks[key] = Future()
+    if leader:
+        try:
+            verify(stream, artifact)
+            if _document_identity(os.fstat(stream.fileno())) != identity:
+                raise ValueError("Document changed during verification")
+            future.set_result(None)
+        except BaseException as exc:
+            future.set_exception(exc)
+        finally:
+            with _document_checks_lock:
+                del _document_checks[key]
+    future.result()
+    # Each caller independently opened a checked file and must still see the
+    # same inode and metadata at the named path after the shared verification.
+    if (_document_identity(os.fstat(stream.fileno())) != identity
+            or _document_identity(os.stat(filename, dir_fd=directory,
+                                           follow_symlinks=False)) != identity):
+        raise ValueError("Document changed during verification")
+
+
 def verified_document_batch(artifacts, *, format_name, verify):
     """Fully verify each pinned file using one checked storage directory per pass.
 
-    No cross-request integrity cache: even same-size in-place changes are checked.
-    Direct readers and administrative verification retain their existing paths.
+    Only overlapping checks share in-flight work; later requests rehash even
+    same-size files. Direct readers and administrative verification are unchanged.
     """
     if format_name not in {"pdf", "epub"}:
         raise ValueError("Unsupported document format")
@@ -457,7 +500,7 @@ def verified_document_batch(artifacts, *, format_name, verify):
                     return None
                 try:
                     with _file(directory, mount, filename, artifact["bytes"]) as stream:
-                        verify(stream, artifact)
+                        _verify_overlapping_document(directory, mount, stream, artifact, verify)
                     return filename
                 except (OSError, ValueError):
                     return None

@@ -804,3 +804,71 @@ def test_document_batch_overlaps_bounded_independent_verification(disk):
         artifacts, format_name="pdf", verify=verify
     ) == {artifact["filename"] for artifact in artifacts}
     assert started == 5 and peak == 4 and active == 0
+
+
+
+def test_document_batch_coalesces_only_overlapping_checks(disk, monkeypatch):
+    from concurrent.futures import Future, ThreadPoolExecutor
+    from io import BytesIO
+    from threading import Event
+
+    artifact = pdf_source.install_stream("overlap", BytesIO(document()))
+    entered, joined, release = Event(), Event(), Event()
+    calls = []
+
+    class ObservedFuture(Future):
+        def result(self, *args, **kwargs):
+            if not self.done():
+                joined.set()
+            return super().result(*args, **kwargs)
+
+    monkeypatch.setattr(pdf_source, "Future", ObservedFuture)
+
+    def verify(stream, pin):
+        calls.append(pin["filename"])
+        entered.set()
+        assert release.wait(5)
+        pdf_source._verify(stream, pin)
+
+    def check():
+        return pdf_source.verified_document_batch([artifact], format_name="pdf", verify=verify)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(check)
+        try:
+            assert entered.wait(5)
+            second = pool.submit(check)
+            assert joined.wait(5)
+        finally:
+            release.set()
+        assert first.result(timeout=5) == second.result(timeout=5) == {artifact["filename"]}
+    assert calls == [artifact["filename"]]
+    assert not pdf_source._document_checks
+    assert check() == {artifact["filename"]}
+    assert len(calls) == 2
+    with pdf_source._directory("library") as (directory, _, __):
+        fd = os.open(artifact["filename"], os.O_WRONLY, dir_fd=directory)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(document(b"Changed"))
+    assert check() == set()
+    assert not pdf_source._document_checks
+
+
+def test_document_batch_rejects_file_replaced_during_verification(disk):
+    from io import BytesIO
+
+    artifact = pdf_source.install_stream("replace-check", BytesIO(document()))
+
+    def verify(stream, pin):
+        pdf_source._verify(stream, pin)
+        with pdf_source._directory("library") as (directory, _, __):
+            os.unlink(pin["filename"], dir_fd=directory)
+            fd = os.open(pin["filename"], os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                         0o600, dir_fd=directory)
+            with os.fdopen(fd, "wb") as replacement:
+                replacement.write(document())
+
+    assert pdf_source.verified_document_batch(
+        [artifact], format_name="pdf", verify=verify
+    ) == set()
+    assert not pdf_source._document_checks
