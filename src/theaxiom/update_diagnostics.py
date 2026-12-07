@@ -8,7 +8,7 @@ import time
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from . import update_check_store
+from . import update_check_store, job_logging
 
 LOGGER = logging.getLogger("theaxiom.update_diagnostics")
 if not LOGGER.handlers:
@@ -58,6 +58,11 @@ def attempt(source_id, discovery, *, trigger):
     outcome = {}
     try:
         yield outcome
+    except Exception as exc:
+        diagnostic = job_logging.JobLog(source_id, event['request_id'], 'update-discovery')
+        diagnostic.stage = event['phase']
+        diagnostic.failure(exc)
+        raise
     finally:
         _CURRENT.reset(token)
         state = outcome.get("state")
