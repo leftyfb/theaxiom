@@ -544,6 +544,27 @@ _DOCUMENT_RETRIES_LOCK = threading.Lock()
 def _acquire_document(sid, record, config, revision, is_epub, fields, *, adding=False,
                       auto_title=False, stop=None, activity_trigger="manual", store=None, stream_limit=None, before_commit=None,
                       progress=None):
+    diagnostic = job_logging.JobLog(sid, None, "document-acquisition")
+    diagnostic.progress("preparation")
+    try:
+        result = _acquire_document_impl(sid, record, config, revision, is_epub, fields,
+            adding=adding, auto_title=auto_title, stop=stop, activity_trigger=activity_trigger,
+            store=store, stream_limit=stream_limit, before_commit=before_commit, progress=progress,
+            diagnostic=diagnostic)
+    except acquisition_queue.Cancelled:
+        diagnostic.finish("cancelled")
+        raise
+    except Exception as exc:
+        diagnostic.failure(exc)
+        diagnostic.finish("failed")
+        raise
+    diagnostic.finish("completed")
+    return result
+
+
+def _acquire_document_impl(sid, record, config, revision, is_epub, fields, *, adding=False,
+                      auto_title=False, stop=None, activity_trigger="manual", store=None, stream_limit=None, before_commit=None,
+                      progress=None, diagnostic=None):
     """Acquire and commit a document using the caller's publication lock."""
     store = SOURCE_CATALOG if store is None else store
     stopping = stop or (lambda: False)
@@ -558,6 +579,7 @@ def _acquire_document(sid, record, config, revision, is_epub, fields, *, adding=
     settings = storage_settings.load_settings()
 
     def transfer():
+        diagnostic.progress("download")
         if progress:
             progress("connecting", 0, None)
         with _DOCUMENT_RETRIES_LOCK:
@@ -582,6 +604,7 @@ def _acquire_document(sid, record, config, revision, is_epub, fields, *, adding=
         return observed, {}, etag
 
     def on_retry(count, delay, _error):
+        diagnostic.progress("retrying")
         if progress:
             progress("retrying", 0, None, retry=count, delay=delay)
         with _DOCUMENT_RETRIES_LOCK:
@@ -594,6 +617,7 @@ def _acquire_document(sid, record, config, revision, is_epub, fields, *, adding=
     finally:
         with _DOCUMENT_RETRIES_LOCK:
             _DOCUMENT_RETRIES.pop(sid, None)
+    diagnostic.progress("verification", observed["bytes"], observed["bytes"])
     if not is_epub and observed["bytes"] <= pdf_source.MAX_BYTES:
         if not record["profile"].get("language"):
             language = pdf_language.installed_language(observed)
@@ -627,6 +651,7 @@ def _acquire_document(sid, record, config, revision, is_epub, fields, *, adding=
         if stopping():
             raise acquisition_queue.Cancelled()
         before_commit()
+    diagnostic.progress("publication")
     updated = store.mutate("add" if adding else "edit", sid, fields, revision,
                            activity_action="updated" if before_commit else "downloaded",
                            activity_trigger=activity_trigger)
