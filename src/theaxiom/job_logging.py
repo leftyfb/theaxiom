@@ -1,5 +1,4 @@
 """Structured job diagnostics; never emit arbitrary exception payloads."""
-import errno
 import logging
 import os
 import re
@@ -25,7 +24,7 @@ def token(value):
 def category(exc, stage):
     if isinstance(exc, HTTPError):
         return "http"
-    if isinstance(exc, (URLError, ConnectionError, TimeoutError)):
+    if isinstance(exc, (URLError, ConnectionError, TimeoutError, subprocess.TimeoutExpired)) or type(exc).__name__ == "RetryableDownloadError":
         return "network"
     if isinstance(exc, PermissionError):
         return "permission"
@@ -70,3 +69,13 @@ class JobLog:
         LOG.error("%s stage=%s category=%s error_type=%s code=%s stack=%s",
                   self.context, token(self.stage), category(exc, self.stage),
                   token(type(exc).__name__), code if isinstance(code, int) else "-", stack)
+
+
+def transfer_stage(metadata):
+    if metadata.get("conversion_stage"):
+        return "conversion"
+    if "checksum_bytes" in metadata:
+        return "checksum"
+    if "index_rows" in metadata:
+        return "indexing"
+    return "verification" if metadata.get("verifying") else "download"
