@@ -2651,3 +2651,42 @@ def test_admin_header_reuses_same_request_archive_check(app, disk, monkeypatch):
     admin_api._header_update_status(admin_api.SOURCE_CATALOG.get(),
                                    archive_checks={sid: (previous, artifact)})
     assert calls == [sid, sid, sid]
+
+
+def test_admin_header_reuses_only_matching_verified_document_pin(app, monkeypatch):
+    request, _ = app
+    sid = "header-pdf"
+    catalog = mutate(request, request("/api/sources"), "add", {
+        "title": "Header PDF", "format": "pdf",
+        "source_url": "https://example.org/header.pdf", "license": "Fixture terms",
+        "provenance": "Controlled fixture", "expected_size_bytes": "1024",
+        "sha256": "a" * 64,
+    }, sid=sid)
+    record = next(row for row in admin_api.SOURCE_CATALOG.get()["sources"] if row["source_id"] == sid)
+    pin = admin_api.pdf_source.pin(sid, record["configuration"])
+    original_ready = admin_api.pdf_source.ready
+    calls = []
+
+    def ready(artifact, **kwargs):
+        if artifact and artifact["filename"] == pin["filename"]:
+            calls.append(artifact)
+            return True
+        return original_ready(artifact, **kwargs)
+
+    original_batch = admin_api.pdf_source.verified_document_batch
+    def batch(artifacts, **kwargs):
+        return original_batch(artifacts, **kwargs) | {
+            item["filename"] for item in artifacts if item == pin
+        }
+
+    monkeypatch.setattr(admin_api.pdf_source, "ready", ready)
+    monkeypatch.setattr(admin_api.pdf_source, "verified_document_batch", batch)
+    request("/admin/sources")
+    assert calls == []
+    request("/api/update-status")
+    assert calls == [pin]
+    assert admin_api.document_replacement.installed(record, verified_pin=dict(pin, bytes=1)) == pin
+    assert calls == [pin, pin]
+    no_rights = dict(record, configuration=dict(record["configuration"], license=""))
+    assert admin_api.document_replacement.installed(no_rights, verified_pin=pin) is None
+    assert calls == [pin, pin]

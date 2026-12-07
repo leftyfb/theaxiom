@@ -367,7 +367,7 @@ def _update_header_summary(rows):
             "active": len(active), "ready": ready, "attention": attention}
 
 
-def _header_update_status(catalog, *, archive_checks=None):
+def _header_update_status(catalog, *, archive_checks=None, document_checks=None):
     """Read bounded persisted update ledgers, without catalog presentation or discovery."""
     active = UPDATE_ACTIVE_LABELS.keys()
     failed = {"failed", "interrupted", "cancelled", "paused", "rolled_back", "unavailable"}
@@ -380,7 +380,9 @@ def _header_update_status(catalog, *, archive_checks=None):
         job = latest.get(sid, {})
         try:
             if fmt in document_replacement.FORMATS:
-                pin = document_replacement.installed(record)
+                verified_pin = (document_checks or {}).get(sid)
+                pin = (document_replacement.installed(record, verified_pin=verified_pin)
+                       if verified_pin is not None else document_replacement.installed(record))
                 installed = bool(pin)
                 replacement = document_replacement.status(record) or {}
                 if pin and update_discovery_config.settings(config)["method"] == "head":
@@ -2942,7 +2944,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         except (catalog_store.CatalogError, OSError):
             return {"acquisitions": [], "stale": True}
 
-    def _source_profiles(self, catalog, *, timings=None, archive_checks=None):
+    def _source_profiles(self, catalog, *, timings=None, archive_checks=None, document_checks=None):
         profile_started = time.perf_counter()
         snapshot = self._snapshot()
         lifecycles = self._lifecycles(catalog)
@@ -2962,6 +2964,13 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 document_verified[format_name] = pdf_source.verified_document_batch(
                     candidates, format_name=format_name, verify=adapter._verify
                 )
+        if document_checks is not None:
+            for record in catalog["sources"]:
+                sid = record["source_id"]
+                kind = record["configuration"].get("format")
+                pin = artifacts[sid]
+                if pin and pin["filename"] in document_verified.get(kind, set()):
+                    document_checks[sid] = pin
         if timings is not None:
             timings["profile_documents"] = time.perf_counter() - document_started
         matched = self._matched_snapshot(snapshot, artifacts)
@@ -3202,7 +3211,9 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             return
         timings["catalog"] = time.perf_counter() - started - timings["template_load"]
         archive_checks = {}
-        rendered_catalog = (self._source_profiles(catalog_snapshot, timings=timings, archive_checks=archive_checks) if page in {"sources", "updates", "appearance"}
+        document_checks = {}
+        rendered_catalog = (self._source_profiles(catalog_snapshot, timings=timings, archive_checks=archive_checks,
+                                                  document_checks=document_checks) if page in {"sources", "updates", "appearance"}
                             else catalog_snapshot if page == "organization" else None)
         # Initial header state is server-rendered on every admin route. An
         # unavailable update ledger must not prevent access to other settings.
@@ -3210,7 +3221,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         try:
             header_updates = _header_update_status(
                 catalog_snapshot if catalog_snapshot["revision"] is not None else SOURCE_CATALOG.get(),
-                archive_checks=archive_checks)
+                archive_checks=archive_checks, document_checks=document_checks)
         except (OSError, sqlite3.Error, catalog_store.CatalogError, ValueError):
             header_updates = {"revision": None, "available_updates": 0, "rows": [], "header": _update_header_summary([])}
         rendering = time.perf_counter()

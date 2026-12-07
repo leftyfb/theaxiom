@@ -25,11 +25,13 @@ def _adapter(config):
     return FORMATS[config["format"]]
 
 
-def installed(record, *, verify=False):
+def installed(record, *, verify=False, verified_pin=None):
     try:
         adapter = _adapter(record["configuration"])
         pin = adapter.pin(record["source_id"], record["configuration"])
-        return pin if adapter.ready(pin, verify=verify) else None
+        # Only the initial admin render supplies a fully verified request-local
+        # pin. Re-derive the rights-bearing pin before accepting that evidence.
+        return pin if pin == verified_pin or adapter.ready(pin, verify=verify) else None
     except (ValueError, OSError, KeyError, TypeError):
         return None
 
