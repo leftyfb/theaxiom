@@ -14,7 +14,7 @@ from uuid import uuid4
 
 from . import (acquisition_queue, catalog_store, document_origin_evidence,
                epub_source, pdf_source, pdf_transport, source_activity, update_check_store,
-               update_discovery_config)
+               update_discovery_config, job_logging)
 
 FORMATS = {"pdf": pdf_source, "epub": epub_source}
 
@@ -217,6 +217,11 @@ def reviewed(record, review_token, result):
 
 
 def download(record, review_token, result, *, job="", stopped=None, on_retry=None, trigger="manual"):
+    with job_logging.operation(record["source_id"], job, "document-replacement", "download", cancelled=(acquisition_queue.Cancelled,)):
+        return _download(record, review_token, result, job=job, stopped=stopped, on_retry=on_retry, trigger=trigger)
+
+
+def _download(record, review_token, result, *, job="", stopped=None, on_retry=None, trigger="manual"):
     """Verify incoming bytes without mutating the serving catalog."""
     pin, tag, size = reviewed(record, review_token, result)
     sid, config = record["source_id"], record["configuration"]
@@ -264,6 +269,11 @@ def review_token(data, state):
 
 
 def switch(catalog, record, revision, *, rollback=False, trigger="manual", job=None, expected_replacement=None):
+    with job_logging.operation(record["source_id"], job, "document-rollback" if rollback else "document-publication", "publication", cancelled=(acquisition_queue.Cancelled,)):
+        return _switch(catalog, record, revision, rollback=rollback, trigger=trigger, job=job, expected_replacement=expected_replacement)
+
+
+def _switch(catalog, record, revision, *, rollback=False, trigger="manual", job=None, expected_replacement=None):
     """Atomically change only the serving pin, preserving publication settings."""
     data = read(record)
     current = status(record, data)
