@@ -96,3 +96,29 @@ def test_json_response_does_not_hide_unrelated_io_error():
     handler.wfile.write.side_effect = OSError(5, "unrelated I/O failure")
     with pytest.raises(OSError):
         admin_api.AdminAPIHandler._send_json(handler, 200, {"jobs": []})
+
+
+@pytest.mark.parametrize("enabled,action", [(True, "publish"), (False, "unpublish")])
+def test_explicit_publication_diagnostics(monkeypatch, caplog, enabled, action):
+    from theaxiom import publication
+    calls = []
+    monkeypatch.setattr(publication, "_save", lambda sid, value: calls.append((sid, value)))
+    caplog.set_level(logging.INFO)
+    publication.save("map-trails-test", enabled)
+    assert calls == [("map-trails-test", enabled)]
+    assert f"operation={action} stage=publication" in caplog.text
+    assert "outcome=completed" in caplog.text
+    assert "source=map-trails-test" in caplog.text
+
+
+def test_publication_failure_is_logged_and_propagated(monkeypatch, caplog):
+    from theaxiom import publication
+    def fail(*args):
+        raise PermissionError(13, "private-marker")
+    monkeypatch.setattr(publication, "_save", fail)
+    caplog.set_level(logging.INFO)
+    with pytest.raises(PermissionError):
+        publication.save("map-trails-test", True)
+    assert "operation=publish stage=publication category=permission" in caplog.text
+    assert "outcome=failed" in caplog.text
+    assert "private-marker" not in caplog.text
