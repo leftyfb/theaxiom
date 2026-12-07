@@ -14,7 +14,7 @@ import threading
 import time
 from uuid import uuid4
 
-from . import acquisition_queue, catalog_store, storage_settings, zim_source, pdf_source, pdf_transport, source_activity
+from . import acquisition_queue, catalog_store, storage_settings, zim_source, pdf_source, pdf_transport, source_activity, job_logging
 
 HISTORY_LIMIT = 12
 MAX_RETRIES = 3
@@ -441,6 +441,8 @@ def _retry_archive(transfer, staging_id, signal, offset, validator, load, persis
 
 
 def _run_candidate(sid, configuration, guard, signal, offset, validator, *, restart_from=0):
+    diagnostic = job_logging.JobLog(sid, (read_candidate(sid) or {}).get("transfer_activity_id"), "replacement")
+    diagnostic.progress("download", offset)
     last = 0.0
     begun = time.monotonic()
 
@@ -452,6 +454,7 @@ def _run_candidate(sid, configuration, guard, signal, offset, validator, *, rest
 
     def progress(current, total, metadata):
         nonlocal last
+        diagnostic.progress(job_logging.transfer_stage(metadata), current, total)
         now = time.monotonic()
         with LOCK:
             candidate = read_candidate(sid)
@@ -519,6 +522,7 @@ def _run_candidate(sid, configuration, guard, signal, offset, validator, *, rest
                 candidate["error"] = "Replacement download cancelled; staged bytes retained"
                 _save_candidate(candidate)
     except Exception as exc:
+        diagnostic.failure(exc)
         with LOCK:
             candidate = read_candidate(sid)
             if candidate and candidate["configuration"] == configuration:
@@ -533,6 +537,7 @@ def _run_candidate(sid, configuration, guard, signal, offset, validator, *, rest
                 _save_candidate(candidate)
     finally:
         with LOCK:
+            diagnostic.finish((read_candidate(sid) or {}).get('state', 'unknown'))
             CANDIDATE_CONTROLS.pop(sid, None)
         guard.__exit__(None, None, None)
 
@@ -1482,11 +1487,14 @@ def _update_validators(job, metadata):
 
 def _run(job, guard, signal, offset, validator, *, local=False, restart_from=0):
     sid = job["source_id"]
+    diagnostic = job_logging.JobLog(sid, (job.get("attempt_history") or [{}])[-1].get("activity_id"), "revalidate" if local else "acquisition")
+    diagnostic.progress("verification" if local else "download", offset)
     last = 0.0
     begun = time.monotonic()
 
     def progress(current, total, metadata):
         nonlocal last
+        diagnostic.progress(job_logging.transfer_stage(metadata), current, total)
         now = time.monotonic()
         # The worker can report progress after an operator has requested a
         # stop. Serialize both writes so a late verification notification
@@ -1523,6 +1531,7 @@ def _run(job, guard, signal, offset, validator, *, local=False, restart_from=0):
                 job.update(state="verifying" if local else "downloading", sampled_at=time.time())
                 save(job)
         def promoting(artifact, identity):
+            diagnostic.progress("publication")
             job.update(state="publishing", sampled_at=time.time(),
                        promotion_intent={"artifact": artifact, "identity": identity})
             save(job)
@@ -1550,8 +1559,8 @@ def _run(job, guard, signal, offset, validator, *, local=False, restart_from=0):
         job.update(state="paused", active=False, verified=False,
                    detail="Download paused; partial retained.", sampled_at=time.time())
     except Exception as exc:
+        diagnostic.failure(exc)
         if job.get("configuration", {}).get("format") == "zip":
-            logging.getLogger(__name__).exception("GIS overlay acquisition failed for %s", sid)
             if isinstance(exc, FileNotFoundError) and exc.filename in {"ogr2ogr", "tippecanoe", "pmtiles"}:
                 detail = f"GIS conversion requires {exc.filename} on the application server."
             elif isinstance(exc, (ValueError, RuntimeError)):
