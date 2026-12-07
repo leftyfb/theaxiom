@@ -211,7 +211,7 @@ def main():
                         time.sleep(0.1)
                 else:
                     raise RuntimeError("isolated nginx failed to listen")
-                routes = ("/admin/sources", "/api/sources", "/api/map-overlay-status")
+                routes = ("/admin", "/admin/sources", "/api/sources", "/api/map-overlay-status")
                 for route in routes:
                     for suffix in ("", "/"):
                         path = route + suffix + "?source=private-query-marker"
@@ -244,8 +244,9 @@ def main():
                 status, script = request(front_port, "/zim/axiom-navigation.js")
                 assert status == 200 and b"followArticle" in script
                 timing = (base / "logs" / "theaxiom-sources-timing.log").read_text().splitlines()
-                assert len(timing) == 6, timing
-                for route, lines in zip(routes, (timing[0:2], timing[2:4], timing[4:6])):
+                assert len(timing) == 8, timing
+                for route, lines in zip(("/admin/sources", "/admin/sources", "/api/sources", "/api/map-overlay-status"),
+                                        (timing[0:2], timing[2:4], timing[4:6], timing[6:8])):
                     for line in lines:
                         fields = line.split()
                         assert fields[1:4] == ["GET", "200", "route=" + route], line

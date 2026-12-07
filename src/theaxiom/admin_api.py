@@ -2945,6 +2945,9 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         snapshot = self._snapshot()
         lifecycles = self._lifecycles(catalog)
         artifacts = {sid: life["artifact"] for sid, life in lifecycles.items()}
+        if timings is not None:
+            timings["profile_lifecycles"] = time.perf_counter() - profile_started
+        document_started = time.perf_counter()
         document_verified = {}
         for format_name, adapter in (("pdf", pdf_source), ("epub", epub_source)):
             candidates = [
@@ -2957,6 +2960,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 document_verified[format_name] = pdf_source.verified_document_batch(
                     candidates, format_name=format_name, verify=adapter._verify
                 )
+        if timings is not None:
+            timings["profile_documents"] = time.perf_counter() - document_started
         matched = self._matched_snapshot(snapshot, artifacts)
         jobs = {job["source_id"]: job for job in matched["acquisitions"]}
         # Share job recovery and installed-file checks between admin details
