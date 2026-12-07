@@ -1458,6 +1458,17 @@ def _execute_batch_job(job, stopping, shutdown):
 class AdminAPIHandler(BaseHTTPRequestHandler):
     """Minimal HTTP handler for the admin API."""
 
+    def handle_one_request(self) -> None:
+        # HTML, static assets, redirects and streamed readers also write to
+        # the client socket. End the request cleanly when the peer leaves.
+        # JSON retains its narrower guard to prevent callers treating a
+        # disconnected response as an application/storage failure.
+        try:
+            super().handle_one_request()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            self.close_connection = True
+            logging.getLogger(__name__).debug("Client disconnected during HTTP request")
+
     def end_headers(self) -> None:
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
