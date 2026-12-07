@@ -2516,5 +2516,9 @@ def test_admin_source_profiles_batch_document_verification(app, monkeypatch):
     assert source(response, "batch-pdf")["installed_verified"] is False
     assert source(response, "batch-epub")["installed_verified"] is False
     assert [item[0] for item in calls] == ["pdf", "epub"]
-    assert all(len(item[1]) == 1 for item in calls)
+    pdf_names, epub_names = calls[0][1], calls[1][1]
+    assert source(response, "batch-pdf")["artifact"]["filename"] in pdf_names
+    assert source(response, "batch-epub")["artifact"]["filename"] in epub_names
+    assert all(name.endswith(".pdf") for name in pdf_names)
+    assert all(name.endswith(".epub") for name in epub_names)
     assert all(callable(item[2]) for item in calls)
