@@ -2959,7 +2959,16 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 )
         matched = self._matched_snapshot(snapshot, artifacts)
         jobs = {job["source_id"]: job for job in matched["acquisitions"]}
-        zim_status = zim_catalog.status_for_catalog(catalog["sources"])
+        # Share job recovery and installed-file checks between admin details
+        # and the Kiwix manifest/status calculation for this request only.
+        zim_snapshots = {}
+
+        def zim_snapshot(sid):
+            if sid not in zim_snapshots:
+                zim_snapshots[sid] = zim_catalog._installed_snapshot(sid)
+            return zim_snapshots[sid]
+
+        zim_status = zim_catalog.status_for_catalog(catalog["sources"], job_snapshot=zim_snapshot)
         paused = update_schedule.automatic_paused()
         local_now = datetime.now(update_schedule.timezone())
         attempts = {}
@@ -3013,7 +3022,10 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             replacement_available = False
             if lifecycles[sid].get("zim_download"):
                 try:
-                    local_job = zim_jobs.status(sid)
+                    if self._zim_record(record):
+                        local_job, zim_artifact = zim_snapshot(sid)
+                    else:
+                        local_job = zim_jobs.status(sid)
                     matches_profile = zim_jobs.matches(local_job, record["configuration"])
                     if local_job:
                         busy = bool(local_job.get("active")) or (matches_profile
@@ -3023,7 +3035,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                             job = local_job
                         # The profile can describe a staged update. The serving
                         # ledger still owns the installed archive and its size.
-                        artifact = (zim_jobs.installed(local_job, local_job["configuration"])
+                        artifact = (zim_artifact if self._zim_record(record) else
+                                    zim_jobs.installed(local_job, local_job["configuration"])
                                     if local_job.get("verified") is True
                                     and local_job.get("active") is False else None)
                         if artifact:

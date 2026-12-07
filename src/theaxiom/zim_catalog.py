@@ -40,7 +40,7 @@ def _installed_snapshot(sid, *, checked_directory=None):
     """Return the serving job and its checked artifact, not replacement intent."""
     job = zim_jobs.status(sid)
     if not job or job.get("verified") is not True or job.get("active") is not False:
-        return None, None
+        return job, None
     if checked_directory is None:
         return job, zim_jobs.installed(job, job["configuration"])
     return job, zim_jobs.installed(job, job["configuration"], checked_directory=checked_directory)
@@ -300,7 +300,7 @@ GENERIC_READER = generic_reader()
 activation_failure = None
 
 
-def status_for_catalog(records, *, enabled=None):
+def status_for_catalog(records, *, enabled=None, job_snapshot=None):
     """Build a status reader whose manifest snapshot lives for one catalog pass.
 
     Public callers supply a fresh intent snapshot and recheck current publication
@@ -314,7 +314,7 @@ def status_for_catalog(records, *, enabled=None):
     def installed_snapshot(sid):
         if enabled is not None and enabled.get(sid, False):
             return batched().get(sid, (None, None))
-        return _installed_snapshot(sid)
+        return (job_snapshot or _installed_snapshot)(sid)
 
     @cache
     def expected_manifest():

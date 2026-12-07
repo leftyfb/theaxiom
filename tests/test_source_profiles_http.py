@@ -2551,3 +2551,46 @@ def test_admin_source_profile_reuses_zip_status_snapshot(app, monkeypatch):
     response = request("/api/sources")
     assert source(response, "zip-profile")["installed_verified"] is False
     assert calls == ["zip-profile"]
+
+
+
+def test_admin_zim_profile_shares_installed_snapshot_per_request(app, disk, monkeypatch):
+    from io import BytesIO
+    request, _ = app
+    sid = "snapshot-zim"
+    catalog = mutate(request, request("/api/sources"), "add", {
+        "title": "Snapshot fixture", "format": "zim",
+        "source_url": "https://example.org/snapshot.zim",
+        "license": "Fixture terms",
+    }, sid=sid)
+    config = source(catalog, sid)["configuration"]
+    artifact = admin_api.zim_source.install_stream(sid, config, BytesIO(fixture_bytes()))
+    jobs = admin_api.zim_jobs
+    jobs.save(dict(source_id=sid, state="completed", active=False, verified=True,
+                   configuration=jobs.identity(config), artifact=artifact))
+    original_status, original_installed = jobs.status, jobs.installed
+    status_calls, installed_calls = [], []
+
+    def track_status(identifier):
+        if identifier == sid:
+            status_calls.append(identifier)
+        return original_status(identifier)
+
+    def track_installed(job, configuration, **kwargs):
+        if job and job["source_id"] == sid:
+            installed_calls.append(sid)
+        return original_installed(job, configuration, **kwargs)
+
+    monkeypatch.setattr(jobs, "status", track_status)
+    monkeypatch.setattr(jobs, "installed", track_installed)
+    first = source(request("/api/sources"), sid)
+    assert first["installed_verified"] and first["artifact"] == artifact
+    assert not first["publication"]["published"]
+    assert status_calls == installed_calls == [sid]
+    with admin_api.pdf_source._directory("library", format_name="zim") as (directory, _, __):
+        import os
+        os.unlink(artifact["filename"], dir_fd=directory)
+    second = source(request("/api/sources"), sid)
+    assert not second["installed_verified"]
+    assert second["artifact"] is None
+    assert status_calls == installed_calls == [sid, sid]
