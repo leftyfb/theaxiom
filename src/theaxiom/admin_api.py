@@ -74,6 +74,7 @@ local_transfer = importlib.import_module(f"{__package__}.local_transfer" if __pa
 upstream_catalog = importlib.import_module(f"{__package__}.upstream_catalog" if __package__ else "theaxiom.upstream_catalog")
 managed_catalog = importlib.import_module(f"{__package__ or 'theaxiom'}.managed_catalog")
 catalog_asset = importlib.import_module(f"{__package__ or 'theaxiom'}.catalog_asset")
+job_logging = importlib.import_module(f"{__package__ or 'theaxiom'}.job_logging")
 BIND_HOST = "127.0.0.1"
 BIND_PORT = 8080
 ADMIN_TEMPLATE_DIR = Path(__file__).resolve().parents[2] / "templates"
@@ -93,8 +94,8 @@ def _timing_header(timings):
 def _report_admin_timing(route, timings):
     # Only fixed stage names and durations; never log credentials, URLs,
     # filenames, source identifiers or request bodies.
-    if timings.get("total", 0) >= 1:
-        logging.getLogger(__name__).warning("admin_request_timing route=%s %s", route, _timing_header(timings))
+    level = logging.WARNING if timings.get("total", 0) >= 10 else logging.DEBUG
+    logging.getLogger(__name__).log(level, "admin_request_timing route=%s %s", route, _timing_header(timings))
 
 
 PUBLIC_ICON_PATHS = {
@@ -1884,9 +1885,9 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             timings["total"] = time.perf_counter() - started
             self._public_timings = None
             self._public_catalog_snapshot = None
-            if timings["total"] >= 1:
-                logging.getLogger(__name__).warning("public_request_timing route=%s %s",
-                    "/search" if search_page else "/", _timing_header(timings))
+            level = logging.WARNING if timings["total"] >= 10 else logging.DEBUG
+            logging.getLogger(__name__).log(level, "public_request_timing route=%s %s",
+                "/search" if search_page else "/", _timing_header(timings))
             self.send_response(code)
             self.send_header("Server-Timing", _timing_header(timings))
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -4509,6 +4510,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
 
 def main() -> None:
     """Start the admin API server."""
+    job_logging.configure()
     config = security.load_config()
     server = ThreadingHTTPServer((config.host, config.port), AdminAPIHandler)
     server.axiom_config = config
