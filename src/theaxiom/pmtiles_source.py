@@ -111,19 +111,22 @@ def remove_overlay_for(job):
     return True
 
 
-def status(record):
+def status(record, *, verified=None):
     sid = record["source_id"]
     path = "/api/library/pmtiles/" + sid
     result = dict(enabled=False, verified=False, serving=False, published=False,
                   path=path, entry_path=path, publication_reason="")
     try:
         enabled = publication.load().get(sid, False)
-        job = zim_jobs.status(sid)
-        kind = record["configuration"].get("format")
-        verified = bool(job and job.get("verified") is True and job.get("active") is False
-                        and kind in {"pmtiles", "zip"}
-                        and zim_jobs.installed(job, job["configuration"])
-                        and (kind != "zip" or installed_overlay(job)))
+        if verified is None:
+            job = zim_jobs.status(sid)
+            kind = record["configuration"].get("format")
+            verified = bool(job and job.get("verified") is True and job.get("active") is False
+                            and kind in {"pmtiles", "zip"}
+                            and zim_jobs.installed(job, job["configuration"])
+                            and (kind != "zip" or installed_overlay(job)))
+        else:
+            verified = bool(verified)
         rights = bool(record["configuration"].get("license", "").strip())
         ready = enabled and verified and rights
         return dict(result, enabled=enabled, verified=verified, serving=ready, published=ready,

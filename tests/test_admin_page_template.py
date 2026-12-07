@@ -64,6 +64,9 @@ def test_map_overlays_follow_source_actions_and_precede_organization():
     assert page.index('data-map-overlays') < page.index('data-source-organization')
     assert 'data-overlay-alternatives' in page
     assert 'data-overlay-bulk="download" disabled' in page
+    assert "if(statusRequest)return statusRequest;" in page
+    assert "statusFailureCount=Math.min(statusFailureCount+1,5);" in page
+    assert "Date.now()<nextStatusRefresh" in page
 
 
 def test_contours_are_retired_and_existing_records_remain_manageable():
@@ -574,3 +577,10 @@ def test_zim_update_status_precedes_the_source_buttons():
     actions = page.index('aria-label="Source actions"')
     publish = page.index('data-zim-replacement="activate" hidden>Publish update')
     assert status < actions < publish
+
+
+def test_source_status_polling_backs_off_and_pauses_while_hidden():
+    page = render(admin_page="sources")
+    assert "pollFailures = Math.min(pollFailures + 1, 5);" in page
+    assert "Math.min(60000, 5000 * (2 ** (pollFailures - 1)))" in page
+    assert "document.addEventListener('visibilitychange'" in page

@@ -4876,9 +4876,9 @@
         // sole place where credentials are collected.
         window.location.assign('/admin/login');
       }
-      let polling = false, pollAgain = false, pollTimer = null;
+      let polling = false, pollAgain = false, pollTimer = null, pollFailures = 0;
       async function refresh() {
-        if (sessionExpired) return;
+        if (sessionExpired || document.hidden) return;
         if (polling) { pollAgain = true; return; }
         if (pollTimer !== null) window.clearTimeout(pollTimer);
         polling = true;
@@ -4893,6 +4893,7 @@
           }
           if (!response.ok) throw new Error('Status unavailable');
           const data = await response.json();
+          pollFailures = 0;
           if (epoch !== window.axiomSourceEpoch?.()) { pollAgain = true; return; }
           if (Number.isInteger(window.axiomSourceRevision()) && data.revision < window.axiomSourceRevision()) { pollAgain = true; return; }
           if (window.axiomAcceptSourceSnapshot && !window.axiomAcceptSourceSnapshot(data)) return;
@@ -5077,18 +5078,28 @@
           }
           refreshFeedback.hidden = true;
         } catch (_) {
+          pollFailures = Math.min(pollFailures + 1, 5);
           refreshFeedback.hidden = false;
         } finally {
           window.clearTimeout(timer);
           polling = false;
-          if (!sessionExpired) {
-            const delay = pollAgain ? 0 : 2000;
+          if (!sessionExpired && !document.hidden) {
+            const delay = pollAgain ? 0 :
+              pollFailures ? Math.min(60000, 5000 * (2 ** (pollFailures - 1))) : 2000;
             pollAgain = false;
             pollTimer = window.setTimeout(refresh, delay);
           }
         }
       }
       window.axiomRefreshSources = refresh;
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+          if (pollTimer !== null) window.clearTimeout(pollTimer);
+          pollTimer = null;
+        } else if (!sessionExpired) {
+          refresh();
+        }
+      });
       refresh();
     })();
   </script>
@@ -6121,13 +6132,23 @@
     if(!entries.length)results.textContent='No matching packages. Choose a region and find products.';
     updateButtons();
   }
-  async function refresh(retries=2){
-    let error;
-    for(let attempt=0;attempt<=retries;attempt++){
-      try{snapshot=await get();render();return}
-      catch(failure){error=failure;if(attempt<retries)await new Promise(resolve=>setTimeout(resolve,350*(attempt+1)))}
-    }
-    throw error;
+  let statusRequest=null, statusFailureCount=0, nextStatusRefresh=0;
+  function refresh(){
+    if(statusRequest)return statusRequest;
+    statusRequest=(async()=>{
+      try{
+        snapshot=await get();
+        statusFailureCount=0;
+        nextStatusRefresh=0;
+        render();
+        return snapshot;
+      }catch(error){
+        statusFailureCount=Math.min(statusFailureCount+1,5);
+        nextStatusRefresh=Date.now()+Math.min(60000,5000*(2**(statusFailureCount-1)));
+        throw error;
+      }finally{statusRequest=null}
+    })();
+    return statusRequest;
   }
   search.addEventListener('input',render);
   alternatives.addEventListener('change',render);
@@ -6277,7 +6298,14 @@
     }
   }));
   refresh().catch(error=>{feedback.textContent=error.message});
-  setInterval(()=>{if(manager.open&&!busy)refresh().catch(()=>{})},5000);
+  const pollOverlayStatus=()=>{
+    if(document.hidden||!manager.open||busy||Date.now()<nextStatusRefresh)return;
+    refresh().catch(()=>{});
+  };
+  setInterval(pollOverlayStatus,5000);
+  document.addEventListener('visibilitychange',()=>{
+    if(!document.hidden)pollOverlayStatus();
+  });
 })();
 </script>
 <script src="/api/update-notifications.js" data-scope="admin"></script></body>

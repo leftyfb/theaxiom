@@ -2522,3 +2522,32 @@ def test_admin_source_profiles_batch_document_verification(app, monkeypatch):
     assert all(name.endswith(".pdf") for name in pdf_names)
     assert all(name.endswith(".epub") for name in epub_names)
     assert all(callable(item[2]) for item in calls)
+
+
+def test_admin_source_profile_reuses_zip_status_snapshot(app, monkeypatch):
+    request, _ = app
+    catalog = request("/api/sources")
+    fields = {
+        "title": "ZIP status fixture",
+        "format": "zip",
+        "publisher": "Test publisher",
+        "edition": "fixture",
+        "license": "Fixture terms",
+        "source_url": "https://example.org/trails.zip",
+        "map_overlay": "trails",
+        "map_overlay_layer": "trails",
+        "map_input_layer": "Trans_TrailSegment",
+    }
+    mutate(request, catalog, "add", fields, sid="zip-profile")
+    original_status = admin_api.zim_jobs.status
+    calls = []
+
+    def count_status(source_id):
+        if source_id == "zip-profile":
+            calls.append(source_id)
+        return original_status(source_id)
+
+    monkeypatch.setattr(admin_api.zim_jobs, "status", count_status)
+    response = request("/api/sources")
+    assert source(response, "zip-profile")["installed_verified"] is False
+    assert calls == ["zip-profile"]

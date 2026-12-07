@@ -3045,7 +3045,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             if self._archive_record(record):
                 state = (zim_status(record) if self._zim_record(record) else
                          structured_source.status(record) if record["configuration"]["format"] in structured_source.FORMATS
-                         else pmtiles_source.status(record))
+                         else pmtiles_source.status(record, verified=verified))
                 verified = bool(state["verified"])
             native_status = None
             if record["configuration"].get("format") == "kolibri":
