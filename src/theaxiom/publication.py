@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 from urllib.parse import urlsplit, quote
 from pathlib import Path
 
-from . import catalog_store, storage_settings, source_activity
+from . import catalog_store, storage_settings, source_activity, job_logging
 
 LOCK = threading.RLock()
 def state_path():
@@ -40,6 +40,12 @@ def load():
 def save(source_id, enabled):
     if not catalog_store.ID_RE.fullmatch(source_id) or type(enabled) is not bool:
         raise ValueError("invalid publication request")
+    operation = "publish" if enabled else "unpublish"
+    with job_logging.operation(source_id, None, operation, "publication"):
+        _save(source_id, enabled)
+
+
+def _save(source_id, enabled):
     with LOCK:
         data = load()
         changed = bool(data.get(source_id)) != enabled
