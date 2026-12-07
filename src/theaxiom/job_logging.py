@@ -25,10 +25,16 @@ def token(value):
     return value if re.fullmatch(r"[A-Za-z0-9_.:-]{1,160}", value) else "-"
 
 
+def http_status(exc):
+    # Transport errors carry a numeric status, never parse arbitrary messages.
+    value = exc.code if isinstance(exc, HTTPError) else getattr(exc, "http_status", None)
+    return value if type(value) is int and 100 <= value <= 599 else None
+
+
 def category(exc, stage):
-    if isinstance(exc, HTTPError):
+    if http_status(exc) is not None or isinstance(exc, HTTPError):
         return "http"
-    if isinstance(exc, (URLError, ConnectionError, TimeoutError, subprocess.TimeoutExpired)) or type(exc).__name__ == "RetryableDownloadError":
+    if isinstance(exc, (URLError, ConnectionError, TimeoutError, subprocess.TimeoutExpired)) or type(exc).__name__ in {"DownloadError", "RetryableDownloadError", "ResumeRangeRejected"}:
         return "network"
     if isinstance(exc, PermissionError):
         return "permission"
@@ -69,7 +75,9 @@ class JobLog:
         frames = traceback.extract_tb(exc.__traceback__)
         stack = " > ".join("%s:%d:%s" % (token(os.path.basename(f.filename)),
                           f.lineno, token(f.name)) for f in frames)
-        code = exc.code if isinstance(exc, HTTPError) else getattr(exc, "errno", None)
+        code = http_status(exc)
+        if code is None:
+            code = getattr(exc, "errno", None)
         LOG.error("%s stage=%s category=%s error_type=%s code=%s stack=%s",
                   self.context, token(self.stage), category(exc, self.stage),
                   token(type(exc).__name__), code if isinstance(code, int) else "-", stack)

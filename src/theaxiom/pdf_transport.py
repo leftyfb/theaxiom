@@ -30,14 +30,18 @@ T = TypeVar("T")
 class DownloadError(ValueError):
     """Sanitized remote transport failure, distinct from local storage errors."""
 
+    def __init__(self, message, *, http_status=None):
+        super().__init__(message)
+        self.http_status = http_status
+
 
 class ResumeRangeRejected(DownloadError):
     """Publisher cannot serve the requested continuation; no bytes were appended."""
 
 
 class RetryableDownloadError(DownloadError):
-    def __init__(self, message, *, retry_after: float = 0):
-        super().__init__(message)
+    def __init__(self, message, *, retry_after: float = 0, http_status=None):
+        super().__init__(message, http_status=http_status)
         self.retry_after = retry_after
 
 
@@ -299,16 +303,16 @@ def open_pdf(url, *, format_name="pdf", limit=None, total_seconds=None, offset=0
                     continue
                 if response.status in (408, 429) or 500 <= response.status <= 599:
                     raise RetryableDownloadError(f"Publisher returned HTTP {response.status}",
-                                                 retry_after=_retry_after(response.headers))
+                                                 retry_after=_retry_after(response.headers), http_status=response.status)
                 if offset:
                     if response.status == 200:
                         raise ValueError("Publisher ignored HTTP Range; partial archive preserved")
                     if response.status == 416:
-                        raise ResumeRangeRejected("Publisher rejected download resume (HTTP 416)")
+                        raise ResumeRangeRejected("Publisher rejected download resume (HTTP 416)", http_status=416)
                     if response.status != 206:
-                        raise ValueError(f"Download resume rejected by publisher (HTTP {response.status})")
+                        raise DownloadError(f"Download resume rejected by publisher (HTTP {response.status})", http_status=response.status)
                 elif response.status != 200:
-                    raise ValueError(f"PDF server returned HTTP {response.status}")
+                    raise DownloadError(f"PDF server returned HTTP {response.status}", http_status=response.status)
                 encoding = response.getheader("Content-Encoding")
                 if encoding and encoding.strip().lower() != "identity":
                     raise ValueError("Encoded PDF responses are unsupported")

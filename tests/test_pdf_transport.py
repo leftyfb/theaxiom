@@ -139,6 +139,9 @@ def test_retryable_http_statuses(monkeypatch, status, retryable):
     with pytest.raises(ValueError) as raised:
         with pdf_transport.open_pdf("https://publisher.org/guide.pdf"):
             pytest.fail("HTTP errors must not open a stream")
+    from theaxiom import job_logging
+    assert job_logging.category(raised.value, "download") == "http"
+    assert job_logging.http_status(raised.value) == status
     assert isinstance(raised.value, pdf_transport.RetryableDownloadError) == retryable
     if isinstance(raised.value, pdf_transport.RetryableDownloadError):
         assert raised.value.retry_after == 30
@@ -413,3 +416,14 @@ def test_catalog_progress_reports_actual_bytes_and_unknown_total():
     body = pdf_transport.ProgressBody(stream, lambda *args: events.append(args))
     assert body.read(3) == b"abc"
     assert events[-1] == ("downloading", 3, 3)
+
+
+def test_404_job_diagnostic(monkeypatch, caplog):
+    from theaxiom import job_logging
+    mock_response(monkeypatch, 404, [])
+    with pytest.raises(ValueError, match="HTTP 404"):
+        with job_logging.operation("testing", "job", "document-acquisition", "download"):
+            with pdf_transport.open_pdf("https://publisher.org/guide.pdf"):
+                pytest.fail("404 must not open a stream")
+    assert "category=http error_type=DownloadError code=404" in caplog.text
+    assert "publisher.org" not in caplog.text
