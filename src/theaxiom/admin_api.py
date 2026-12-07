@@ -2980,7 +2980,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
 
         zim_status = zim_catalog.status_for_catalog(catalog["sources"], job_snapshot=zim_snapshot)
         zip_started = time.perf_counter()
-        zip_snapshots = zim_catalog.admin_installed_snapshots(catalog["sources"], format_name="zip")
+        zip_snapshots = zim_catalog.admin_zip_snapshots(catalog["sources"])
         if timings is not None:
             timings["profile_zip_snapshot"] = time.perf_counter() - zip_started
         paused = update_schedule.automatic_paused()

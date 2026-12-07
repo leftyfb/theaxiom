@@ -261,13 +261,13 @@ def test_zip_admin_batch_revalidates_both_directories_and_each_overlay(disk, mon
         with original(branch, **options) as value:
             yield value
     monkeypatch.setattr(pdf_source, "_directory", counted)
-    first = zim_catalog.admin_installed_snapshots(records, format_name="zip")
+    first = zim_catalog.admin_zip_snapshots(records)
     assert {sid: artifact for sid, (_, artifact) in first.items()} == artifacts
     assert calls.count("zip") == calls.count("pmtiles") == 2
     derived = disk / "library/pmtiles" / artifacts["map-b"]["map_overlay_artifact"]["filename"]
     derived.write_bytes(b"!" + data[1:])
     calls.clear()
-    second = zim_catalog.admin_installed_snapshots(records, format_name="zip")
+    second = zim_catalog.admin_zip_snapshots(records)
     assert second["map-b"][0]["verified"] is True
     assert second["map-b"][1] is None
     assert second["map-a"][1] == artifacts["map-a"]
@@ -282,5 +282,5 @@ def test_zip_admin_batch_revalidates_both_directories_and_each_overlay(disk, mon
             yield fd, mount + int(kind == "pmtiles" and calls.count(kind) == 2), free
     calls.clear()
     monkeypatch.setattr(pdf_source, "_directory", changed)
-    unavailable = zim_catalog.admin_installed_snapshots(records, format_name="zip")
+    unavailable = zim_catalog.admin_zip_snapshots(records)
     assert all(job and artifact is None for job, artifact in unavailable.values())

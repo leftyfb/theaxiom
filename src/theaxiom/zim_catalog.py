@@ -47,7 +47,15 @@ def _installed_snapshot(sid, *, checked_directory=None):
     return job, zim_jobs.installed(job, job["configuration"], checked_directory=checked_directory)
 
 
-def admin_installed_snapshots(records, *, format_name="zim"):
+def admin_installed_snapshots(records):
+    return _admin_archive_snapshots(records, format_name="zim")
+
+
+def admin_zip_snapshots(records):
+    return _admin_archive_snapshots(records, format_name="zip")
+
+
+def _admin_archive_snapshots(records, *, format_name):
     """Check admin archives against pinned directories, preserving acquisition state."""
     if format_name not in {"zim", "zip"}:
         raise ValueError("Unsupported archive batch format")
