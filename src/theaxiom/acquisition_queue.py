@@ -243,12 +243,12 @@ def start(execute, poll=None):
                     next_poll = time.monotonic() + 60
                     try:
                         poll()
-                    except Exception:
-                        LOG.exception("Automatic update poll failed")
+                    except Exception as exc:
+                        job_logging.JobLog(None, None, "automatic-update-poll").failure(exc)
                 if run_next(execute, shutdown):
                     continue
-            except (OSError, sqlite3.Error):
-                LOG.exception("Batch queue unavailable")
+            except (OSError, sqlite3.Error) as exc:
+                job_logging.JobLog(None, None, "batch-queue").failure(exc)
             shutdown.wait(2)
 
     threading.Thread(target=run, daemon=True, name="batch-acquisition").start()
