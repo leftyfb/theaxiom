@@ -288,7 +288,8 @@ def test_active_and_unresolved_states_block_manual_changes(app, state, active):
     assert "Use the ZIM Download action" in refuse_action(request, catalog, 409)
 
 
-def test_remove_published_zim_automatically(app, tmp_path, monkeypatch):
+def test_remove_published_zim_automatically(app, tmp_path, monkeypatch, caplog):
+    caplog.set_level("INFO", logger="theaxiom.jobs")
     request, snapshot = app
     publication.save(SID, True)
     catalog = request("/api/sources")
@@ -317,6 +318,9 @@ def test_remove_published_zim_automatically(app, tmp_path, monkeypatch):
     assert not any(row["source_id"] == SID for row in removed["sources"])
     assert not publication.load().get(SID, False)
     assert request("/read/zim/wikipedia-en", status=403)
+    assert "operation=remove-source stage=catalog outcome=completed" in caplog.text
+    assert "operation=remove-source stage=catalog outcome=failed" in caplog.text
+    assert "fixture failure" not in caplog.text
 
 
 def test_group_api_bulk_membership_and_revision(app):

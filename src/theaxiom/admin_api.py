@@ -3691,8 +3691,10 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 self._send_json(400, {"error": "invalid source mutation"})
                 return
             sid = data.get("source_id")
+            lifecycle = (job_logging.operation(sid, None, "remove-source", "catalog")
+                         if data["operation"] == "remove" else nullcontext())
             try:
-                with publication.LOCK:
+                with lifecycle, publication.LOCK:
                     operation, fields, revision = data["operation"], data["fields"], data["revision"]
                     if (operation == "add" and isinstance(fields, dict)
                             and fields.get("map_overlay") == "contours"):
@@ -4245,28 +4247,29 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                     else:
                         if data["confirmation"] != token:
                             raise ValueError("Files or publication changed; review the deletion again")
-                        if enabled:
-                            publication.save(sid, False)
-                            unpublished = True
-                        activity_key = source_activity.prepare_delete(directory, [name for name, _, _ in opened],
-                                                                       sid=sid, name=record["profile"]["title"])
-                        try:
-                            for name, stream, _ in opened:
-                                pdf_source.unlink_managed_file(directory, stream, name)
-                                removed += 1
-                            if kind in zim_source.ARCHIVE_FORMATS | structured_source.FORMATS:
-                                zim_jobs.remove_structured_index_for(zim_jobs.read(sid), directory)
-                                if kind == "zip":
-                                    pmtiles_source.remove_overlay_for(zim_jobs.read(sid))
-                                zim_jobs.forget_deleted_installation(sid)
-                            else:
-                                document_replacement.forget(sid)
-                            os.fsync(directory)
-                        finally:
-                            if kind == "zim" and (unpublished or removed):
-                                zim_refresh.schedule(lambda: SOURCE_CATALOG.get()["sources"])
-                        source_activity.finish_delete(activity_key)
-                        result = dict(deleted=removed)
+                        with job_logging.operation(sid, None, "delete-files", "cleanup"):
+                            if enabled:
+                                publication.save(sid, False)
+                                unpublished = True
+                            activity_key = source_activity.prepare_delete(directory, [name for name, _, _ in opened],
+                                                                           sid=sid, name=record["profile"]["title"])
+                            try:
+                                for name, stream, _ in opened:
+                                    pdf_source.unlink_managed_file(directory, stream, name)
+                                    removed += 1
+                                if kind in zim_source.ARCHIVE_FORMATS | structured_source.FORMATS:
+                                    zim_jobs.remove_structured_index_for(zim_jobs.read(sid), directory)
+                                    if kind == "zip":
+                                        pmtiles_source.remove_overlay_for(zim_jobs.read(sid))
+                                    zim_jobs.forget_deleted_installation(sid)
+                                else:
+                                    document_replacement.forget(sid)
+                                os.fsync(directory)
+                            finally:
+                                if kind == "zim" and (unpublished or removed):
+                                    zim_refresh.schedule(lambda: SOURCE_CATALOG.get()["sources"])
+                            source_activity.finish_delete(activity_key)
+                            result = dict(deleted=removed)
         except (BlockingIOError, ValueError, OSError, sqlite3.Error, catalog_store.CatalogError) as exc:
             reason = (str(exc) if isinstance(exc, ValueError) else
                       "Another acquisition is active" if isinstance(exc, BlockingIOError) else
@@ -4298,7 +4301,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 if record and record["configuration"]["format"] in document_replacement.FORMATS:
                     if _document_pending(sid):
                         raise ValueError("Finish or cancel the document update first")
-                    with zim_jobs.worker_lock(source_id=sid):
+                    with job_logging.operation(sid, None, "delete-staged", "cleanup"), zim_jobs.worker_lock(source_id=sid):
                         document_replacement.delete_staged(record, digest)
                     self._send_json(200, {"accepted": True, "source_id": sid, "state": "discarded", "revision": revision})
                     return
@@ -4318,8 +4321,9 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                            for key, value in fields.items()):
                         SOURCE_CATALOG.mutate("edit", sid, fields, revision)
 
-                result = zim_jobs.delete_verified_candidate(
-                    sid, record["configuration"], digest, restore_profile=restore_profile)
+                with job_logging.operation(sid, None, "delete-staged", "cleanup"):
+                    result = zim_jobs.delete_verified_candidate(
+                        sid, record["configuration"], digest, restore_profile=restore_profile)
                 result["revision"] = SOURCE_CATALOG.get()["revision"]
             except (BlockingIOError, ValueError) as exc:
                 self._send_json(409, {"error": str(exc) or "ZIM storage is busy"})
