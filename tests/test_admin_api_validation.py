@@ -227,7 +227,7 @@ class AdminAPIValidationTests(unittest.TestCase):
             self.assertIn("text/html", response.headers["Content-Type"])
         self.assertIn("Manage offline sources", body)
         self.assertIn('data-source-id="wikipedia-en"', body)
-        self.assertIn("fetch('/api/sources'", body)
+        self.assertIn("axiomFetch('/api/sources'", body)
         self.assertIn("action:'epub-add-download'", body)
         for action in ("download", "redownload", "update"):
             self.assertNotIn(f'data-action="{action}" disabled', body)
