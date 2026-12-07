@@ -9,7 +9,7 @@ import threading
 import time
 from uuid import uuid4
 
-from . import storage_settings, source_activity
+from . import storage_settings, source_activity, job_logging
 
 LOG = logging.getLogger(__name__)
 PENDING = ("queued", "running")
@@ -198,15 +198,19 @@ def run_next(execute, shutdown):
             db.execute("UPDATE automatic_attempts SET state = 'running' WHERE job_id = ?", (job["id"],))
             _activity(db, job, "update_started")
         flush_activity()
+        diagnostic = job_logging.JobLog(job['source_id'], job['id'], job['operation'])
+        diagnostic.progress('execution')
         try:
             state, detail = execute(job, lambda: stopping(job["id"]), shutdown)
         except Cancelled:
             state, detail = "cancelled", ""
         except (OSError, ValueError) as exc:
+            diagnostic.failure(exc)
             state, detail = "failed", str(exc)[:300]
-        except Exception:
-            LOG.exception("Batch acquisition failed")
+        except Exception as exc:
+            diagnostic.failure(exc)
             state, detail = "failed", "Acquisition failed; check server logs"
+        diagnostic.finish(state)
         if state != "running":
             deferred = state == "deferred"
             if deferred:
