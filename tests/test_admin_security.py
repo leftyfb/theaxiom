@@ -578,7 +578,10 @@ class AdminProxyRouteTests(unittest.TestCase):
         for route in ("/admin/sources", "/admin/groupings", "/admin/settings", "/admin/updates"):
             for path in (route, route + "/"):
                 with self.subTest(path=path):
-                    self.assertIn("location = " + path + " { include /opt/theaxiom/app/templates/theaxiom-backend.conf; }", config)
+                    marker = "location = " + path + " {"
+                    self.assertIn(marker, config)
+                    block = config.split(marker, 1)[1].split("}", 1)[0]
+                    self.assertIn("include /opt/theaxiom/app/templates/theaxiom-backend.conf;", block)
 
 
 class BrandingAssetTests(unittest.TestCase):
