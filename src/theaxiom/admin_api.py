@@ -94,7 +94,7 @@ def _timing_header(timings):
 def _report_admin_timing(route, timings):
     # Only fixed stage names and durations; never log credentials, URLs,
     # filenames, source identifiers or request bodies.
-    level = logging.WARNING if timings.get("total", 0) >= 10 else logging.DEBUG
+    level = logging.WARNING if timings.get("total", 0) >= 10 else logging.INFO
     logging.getLogger(__name__).log(level, "admin_request_timing route=%s %s", route, _timing_header(timings))
 
 
