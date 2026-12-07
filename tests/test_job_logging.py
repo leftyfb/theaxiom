@@ -70,3 +70,29 @@ def test_transfer_stage():
     assert job_logging.transfer_stage({"checksum_bytes": 1}) == "checksum"
     assert job_logging.transfer_stage({"conversion_stage": "convert"}) == "conversion"
     assert job_logging.transfer_stage({"index_rows": 5}) == "indexing"
+
+
+@pytest.mark.parametrize("error", [BrokenPipeError, ConnectionResetError, ConnectionAbortedError])
+@pytest.mark.parametrize("location", ["end_headers", "write"])
+def test_disconnected_json_response_is_not_application_error(caplog, error, location):
+    from unittest.mock import Mock
+
+    handler = Mock()
+    handler.close_connection = False
+    target = handler.end_headers if location == "end_headers" else handler.wfile.write
+    target.side_effect = error("client disconnected")
+    caplog.set_level(logging.DEBUG)
+    admin_api.AdminAPIHandler._send_json(handler, 200, {"jobs": []})
+    assert handler.close_connection is True
+    handler.send_response.assert_called_once_with(200)
+    assert "Client disconnected during JSON response" in caplog.text
+    assert all(record.levelno == logging.DEBUG for record in caplog.records)
+
+
+def test_json_response_does_not_hide_unrelated_io_error():
+    from unittest.mock import Mock
+
+    handler = Mock()
+    handler.wfile.write.side_effect = OSError(5, "unrelated I/O failure")
+    with pytest.raises(OSError):
+        admin_api.AdminAPIHandler._send_json(handler, 200, {"jobs": []})
