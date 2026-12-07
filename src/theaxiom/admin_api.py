@@ -1625,15 +1625,21 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         started = time.perf_counter()
         body = json.dumps(payload).encode("utf-8")
         self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Cache-Control", "no-store")
-        if timings is not None:
-            timings["serialize"] = time.perf_counter() - started
-            timings["total"] += timings["serialize"]
-            self.send_header("Server-Timing", _timing_header(timings))
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            if timings is not None:
+                timings["serialize"] = time.perf_counter() - started
+                timings["total"] += timings["serialize"]
+                self.send_header("Server-Timing", _timing_header(timings))
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            # Navigation and proxy timeouts can abandon a response. Do not
+            # let callers mistake socket I/O for storage or queue failure.
+            self.close_connection = True
+            logging.getLogger(__name__).debug("Client disconnected during JSON response")
 
     def _read_body(self) -> dict[str, Any]:
         length = int(self.headers.get("Content-Length", "0") or "0")
