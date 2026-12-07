@@ -48,11 +48,11 @@ def test_progress_rate_and_stage_change(caplog):
     assert "stage=checksum outcome=completed" in caplog.text
 
 
-def test_request_timings_debug_and_slow_warning(caplog):
-    caplog.set_level(logging.DEBUG)
+def test_request_timings_info_and_slow_warning(caplog):
+    caplog.set_level(logging.INFO)
     admin_api._report_admin_timing("/api/sources", {"total": 2})
     admin_api._report_admin_timing("/api/sources", {"total": 12})
-    assert [r.levelno for r in caplog.records] == [logging.DEBUG, logging.WARNING]
+    assert [r.levelno for r in caplog.records] == [logging.INFO, logging.WARNING]
 
 
 def test_operation_keeps_exception_and_logs_outcome(caplog):
