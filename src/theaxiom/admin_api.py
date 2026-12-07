@@ -367,7 +367,7 @@ def _update_header_summary(rows):
             "active": len(active), "ready": ready, "attention": attention}
 
 
-def _header_update_status(catalog):
+def _header_update_status(catalog, *, archive_checks=None):
     """Read bounded persisted update ledgers, without catalog presentation or discovery."""
     active = UPDATE_ACTIVE_LABELS.keys()
     failed = {"failed", "interrupted", "cancelled", "paused", "rolled_back", "unavailable"}
@@ -391,7 +391,9 @@ def _header_update_status(catalog):
                 candidate = zim_jobs.read_candidate(sid)
                 replacement = _public_zim_replacement(candidate) or {}
                 if live and live.get("verified") is True and not live.get("active"):
-                    artifact = zim_jobs.installed(live, live["configuration"])
+                    checked = (archive_checks or {}).get(sid)
+                    artifact = (checked[1] if checked is not None and checked[0] == live
+                                else zim_jobs.installed(live, live["configuration"]))
                     installed = bool(artifact)
                     if artifact:
                         identity = kiwix_update_discovery.installed_identity_from_job(live, artifact)
@@ -2940,7 +2942,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         except (catalog_store.CatalogError, OSError):
             return {"acquisitions": [], "stale": True}
 
-    def _source_profiles(self, catalog, *, timings=None):
+    def _source_profiles(self, catalog, *, timings=None, archive_checks=None):
         profile_started = time.perf_counter()
         snapshot = self._snapshot()
         lifecycles = self._lifecycles(catalog)
@@ -3044,6 +3046,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                                     zim_jobs.installed(local_job, local_job["configuration"])
                                     if local_job.get("verified") is True
                                     and local_job.get("active") is False else None)
+                        if archive_checks is not None:
+                            archive_checks[sid] = (local_job, artifact)
                         if artifact:
                             job = local_job
                             lifecycles[sid]["artifact"] = artifact
@@ -3188,16 +3192,20 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             self._send_json(503, {"error": "source catalog unavailable; stored data was not replaced"})
             return
         timings["catalog"] = time.perf_counter() - started - timings["template_load"]
-        rendered_catalog = (self._source_profiles(catalog_snapshot, timings=timings) if page in {"sources", "updates", "appearance"}
+        archive_checks = {}
+        rendered_catalog = (self._source_profiles(catalog_snapshot, timings=timings, archive_checks=archive_checks) if page in {"sources", "updates", "appearance"}
                             else catalog_snapshot if page == "organization" else None)
         # Initial header state is server-rendered on every admin route. An
         # unavailable update ledger must not prevent access to other settings.
+        header_started = time.perf_counter()
         try:
             header_updates = _header_update_status(
-                catalog_snapshot if catalog_snapshot["revision"] is not None else SOURCE_CATALOG.get())
+                catalog_snapshot if catalog_snapshot["revision"] is not None else SOURCE_CATALOG.get(),
+                archive_checks=archive_checks)
         except (OSError, sqlite3.Error, catalog_store.CatalogError, ValueError):
             header_updates = {"revision": None, "available_updates": 0, "rows": [], "header": _update_header_summary([])}
         rendering = time.perf_counter()
+        timings["header_updates"] = rendering - header_started
         body = template.render(
             admin_page=page,
             catalog=rendered_catalog,

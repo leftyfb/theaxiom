@@ -2594,3 +2594,38 @@ def test_admin_zim_profile_shares_installed_snapshot_per_request(app, disk, monk
     assert not second["installed_verified"]
     assert second["artifact"] is None
     assert status_calls == installed_calls == [sid, sid]
+
+
+
+def test_admin_header_reuses_same_request_archive_check(app, disk, monkeypatch):
+    from io import BytesIO
+    request, _ = app
+    sid = "header-snapshot"
+    catalog = mutate(request, request("/api/sources"), "add", {
+        "title": "Header snapshot", "format": "zim",
+        "source_url": "https://example.org/header.zim", "license": "Fixture terms",
+    }, sid=sid)
+    config = source(catalog, sid)["configuration"]
+    artifact = admin_api.zim_source.install_stream(sid, config, BytesIO(fixture_bytes()))
+    jobs = admin_api.zim_jobs
+    jobs.save(dict(source_id=sid, state="completed", active=False, verified=True,
+                   configuration=jobs.identity(config), artifact=artifact))
+    original = jobs.installed
+    calls = []
+
+    def tracked(job, configuration, **kwargs):
+        if job and job["source_id"] == sid:
+            calls.append(sid)
+        return original(job, configuration, **kwargs)
+
+    monkeypatch.setattr(jobs, "installed", tracked)
+    request("/admin/sources")
+    assert calls == [sid]
+    request("/api/update-status")
+    assert calls == [sid, sid]
+    # A different live ledger must not reuse a prior snapshot.
+    previous = jobs.read(sid)
+    jobs.save(dict(previous, detail="Ledger changed"))
+    admin_api._header_update_status(admin_api.SOURCE_CATALOG.get(),
+                                   archive_checks={sid: (previous, artifact)})
+    assert calls == [sid, sid, sid]
