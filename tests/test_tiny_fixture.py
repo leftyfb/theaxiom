@@ -8,7 +8,7 @@ ROOT = Path(__file__).parents[1]
 FIXTURE = ROOT / "fixtures" / "kiwix" / "tiny.txt"
 README = FIXTURE.parent / "README.md"
 MAX_BYTES = 10 * 1024 * 1024
-EXPECTED_SHA256 = "d7f3147ded63e205af5a5aecd1ee99050bfd8c8895492520b2c0a5c656a91056"
+EXPECTED_SHA256 = "dd58d95647b385dec99172697202f13ebbbf46ab878cdd0678a639fdd8f0306d"
 
 
 def main() -> int:

@@ -22,7 +22,7 @@ class ConfigTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "credential"
             PasswordStore.initialize(path, "fixture-password-only")
-            env = {"THEAXIOM_BEHIND_NGINX": "1", "THEAXIOM_PUBLIC_HOSTS": "production,192.168.0.4"}
+            env = {"THEAXIOM_BEHIND_NGINX": "1", "THEAXIOM_PUBLIC_HOSTS": "library.example.test,192.168.0.4"}
             with self.assertRaises(ValueError):
                 load_config(env)
             env.update(THEAXIOM_ADMIN_USER="admin", THEAXIOM_ADMIN_CREDENTIALS_FILE=str(path))
