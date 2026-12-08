@@ -2226,15 +2226,7 @@ def exercise_source_order(browser, viewport):
         page.locator("#source-filter-search").clear()
         expect(cards.first).to_have_attribute("data-source-id", "second")
         grips = page.locator(".source-order-controls:not([hidden]) [data-order-grip]")
-        grips.nth(1).scroll_into_view_if_needed()
-        origin = grips.first.bounding_box()
-        destination = grips.nth(1).bounding_box()
-        assert origin and destination
-        page.mouse.move(origin["x"] + origin["width"] / 2, origin["y"] + origin["height"] / 2)
-        page.mouse.down()
-        page.mouse.move(destination["x"] + destination["width"] / 2,
-                        destination["y"] + destination["height"] / 2, steps=5)
-        page.mouse.up()
+        grips.first.drag_to(grips.nth(1))
         expect(cards.first).to_have_attribute("data-source-id", "first")
         # Unpublished sources are now reorderable and retain their position across reload.
         unpublished = page.get_by_role("button", name="Move Archive up")
