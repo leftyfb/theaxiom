@@ -2300,7 +2300,7 @@ def exercise_compact_sources(browser, viewport):
         expect(toolbar.get_by_role("link", name="Settings")).to_be_visible()
         expect(toolbar.get_by_role("link", name="Back to library")).to_be_visible()
         toolbar.get_by_text("Sources ▾").click()
-        toolbar.get_by_role("button", name="Add Source").click()
+        page.locator("#admin-bottom-add").click()
         expect(page.locator("#source-dialog")).to_be_visible()
         page.keyboard.press("Escape")
         menu.click()
@@ -2864,9 +2864,13 @@ def exercise_batch_update_journey(browser, viewport):
         sources[1]["update_check"] = {"state": "up_to_date"}
         expect(indicator).to_be_hidden(timeout=12000)
         expect(badge).to_be_hidden()
-        toolbar.get_by_text("Sources ▾", exact=False).click()
-        expect(toolbar.get_by_role("link", name="Updates")).to_have_attribute("href", "/admin/updates")
-        toolbar.get_by_role("link", name="Updates").click()
+        if viewport["width"] > 640:
+            updates_link = page.locator(".admin-sidebar").get_by_role("link", name="Updates")
+        else:
+            toolbar.get_by_text("Sources ▾", exact=False).click()
+            updates_link = toolbar.get_by_role("link", name="Updates")
+        expect(updates_link).to_have_attribute("href", "/admin/updates")
+        updates_link.click()
         expect(page).to_have_url("http://fixture.local/admin/updates")
         assert len(calls) == 2
     finally:
