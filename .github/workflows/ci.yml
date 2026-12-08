@@ -131,6 +131,13 @@ jobs:
           name: public-library-layout
           path: ${{ runner.temp }}/axiom-browser/library-layout-*.png
           if-no-files-found: ignore
+      - name: Upload admin layout screenshots
+        if: ${{ always() && matrix.shard == 'journeys' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: admin-layout
+          path: ${{ runner.temp }}/axiom-browser/admin-layout-*.png
+          if-no-files-found: ignore
 
   # WebKit needs newer system libraries than the persistent tux runner may
   # provide. Keep this focused mobile regression on a clean hosted runner.
