@@ -356,6 +356,20 @@ def test_remove_summary_skips_profile_regeneration(app, monkeypatch):
     assert not any(row["source_id"] == SID for row in request("/api/sources")["sources"])
 
 
+def test_async_profile_removal_is_reserved_and_completed(app):
+    request, _ = app
+    catalog = request("/api/sources")
+    payload = dict(operation="remove", source_id=SID, fields={}, revision=catalog["revision"])
+    headers = {"X-Axiom-Async-Deletion": "1"}
+    accepted = request("/api/sources", payload, status=202, extra_headers=headers)
+    assert source(request("/api/sources"))["deletion"]["id"] == accepted["job_id"]
+    assert source(request("/api/sources"))["mutation_blocked"]
+    request("/api/sources", payload, status=400, extra_headers=headers)
+    assert admin_api.acquisition_queue.run_next(admin_api._execute_batch_job, threading.Event())
+    assert not any(row["source_id"] == SID for row in request("/api/sources")["sources"])
+    assert admin_api.acquisition_queue.deletion_jobs()[0]["state"] == "completed"
+
+
 def test_group_api_bulk_membership_and_revision(app):
     request, _ = app
     catalog = request("/api/sources")

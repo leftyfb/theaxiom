@@ -1319,7 +1319,7 @@ def _execute_batch_job(job, stopping, shutdown):
     sid, operation = job["source_id"], job["operation"]
     recovering = job["state"] == "running"
     config = json.loads(job["configuration"])
-    if operation == "delete-files":
+    if operation in {"delete-files", "remove-source"}:
         if recovering:
             return "interrupted", "Deletion interrupted; review remaining files before retrying"
         if stopping() or shutdown.is_set():
@@ -1330,10 +1330,16 @@ def _execute_batch_job(job, stopping, shutdown):
         handler.headers = {"Origin": "internal"}
         outcome = {}
         handler._send_json = lambda status, payload: outcome.update(status=status, payload=payload)
-        handler._delete_downloaded_files(config, deletion_job=job["id"])
+        handler.server = type("DeletionServer", (), {"managed_acquisition_only": True})()
+        if operation == "remove-source":
+            handler._mutate_source(config, deletion_job=job["id"])
+        else:
+            handler._delete_downloaded_files(config, deletion_job=job["id"])
         payload = outcome["payload"]
-        return ("completed", f"Removed {payload['deleted']} file(s)") if outcome["status"] == 200 else (
-            "failed", payload["error"])
+        if outcome["status"] != 200:
+            return "failed", payload["error"]
+        return "completed", ("Source removed" if operation == "remove-source" else
+                             f"Removed {payload['deleted']} file(s)")
     if operation in {"catalog-pdf", "catalog-check", "catalog-asset"}:
         return managed_catalog.execute_job(job, config, stopping, shutdown,
             catalog=SOURCE_CATALOG.get(), acquire=_acquire_document)
@@ -3777,112 +3783,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             if set(data) != {"operation", "source_id", "fields", "revision"}:
                 self._send_json(400, {"error": "invalid source mutation"})
                 return
-            sid = data.get("source_id")
-            lifecycle = (job_logging.operation(sid, None, "remove-source", "catalog")
-                         if data["operation"] == "remove" else nullcontext())
-            try:
-                with lifecycle, publication.LOCK:
-                    operation, fields, revision = data["operation"], data["fields"], data["revision"]
-                    if (operation == "add" and isinstance(fields, dict)
-                            and fields.get("map_overlay") == "contours"):
-                        raise catalog_store.CatalogError("New contour overlays are no longer supported")
-                    catalog = SOURCE_CATALOG.get()
-                    existing = next((item for item in catalog["sources"] if item["source_id"] == sid), None)
-                    is_pdf = (existing and (self._pdf_record(existing) or self._epub_record(existing))) or (
-                        existing is None and isinstance(sid, str)
-                        and isinstance(fields, dict) and fields.get("format") in {"pdf", "epub"})
-                    busy = (_document_pending(sid) if is_pdf and isinstance(sid, str) else source_busy(self._snapshot(), sid))
-                    if isinstance(sid, str):
-                        local_job = zim_jobs.status(sid)
-                        if local_job and local_job.get("active"):
-                            busy = True
-                    if acquisition_queue.deletion_pending(sid):
-                        raise catalog_store.CatalogError("Source deletion is pending")
-                    unpublished = False
-                    if existing and existing["configuration"].get("format") == "kolibri":
-                        manager = kolibri_admin.configured()
-                        if manager:
-                            native_job = manager.read(sid)
-                            if (sid in manager.active or native_job.get("installed") or native_job.get("candidate") or native_job.get("partial")
-                                    or native_job.get("legacy_packages") or native_job.get("native_pending")
-                                    or sid in manager.registry.read_state()[0]):
-                                if operation == "remove" or (isinstance(fields, dict) and
-                                    any(key in fields and fields[key] != existing["configuration"].get(key)
-                                        for key in ("format", "kolibri_channel_id", "source_url"))):
-                                    raise catalog_store.CatalogError("Unpublish and delete educational content before removing or changing its channel")
-                    if operation == "remove":
-                        # Validate all preconditions before changing publication.
-                        SOURCE_CATALOG._validate_id(sid)
-                        if not self._valid_revision(revision) or revision != catalog["revision"]:
-                            raise catalog_store.RevisionConflict("catalog revision changed")
-                        if existing is None or not isinstance(fields, dict) or fields:
-                            raise catalog_store.CatalogError("remove requires an existing source and empty fields")
-                        if busy:
-                            raise catalog_store.CatalogError("source has active or unresolved acquisition")
-                        try:
-                            if publication.load().get(sid, False):
-                                publication.save(sid, False)
-                                unpublished = True
-                                if self._zim_record(existing):
-                                    zim_refresh.schedule(lambda: SOURCE_CATALOG.get()["sources"])
-                        except (OSError, ValueError) as exc:
-                            raise catalog_store.RevisionConflict("could not unpublish source; removal refused") from exc
-                    elif isinstance(sid, str) and (is_pdf or
-                            existing and self._archive_record(existing) and isinstance(fields, dict)
-                            and fields.get("format", existing["configuration"]["format"]) != existing["configuration"]["format"]):
-                        self._guard_published_mutation(operation, sid, fields, revision)
-                    try:
-                        if operation == "add" and isinstance(fields, dict) and fields.get("format") in {"pdf", "epub"} and not fields.get("update_policy"):
-                            fields = dict(fields, update_policy="recommend" if fields.get("source_url") else "disabled")
-                        result = SOURCE_CATALOG.mutate(operation, sid, fields, revision, busy)
-                        # A published ZIM's title and language are part of the
-                        # independently acknowledged Kiwix manifest. Refresh
-                        # after a committed metadata edit, not before it, without
-                        # toggling publication or changing the installed archive.
-                        if operation == "edit" and existing and self._zim_record(existing):
-                            current = next(row for row in result["sources"] if row["source_id"] == sid)
-                            if (self._zim_record(current) and publication.load().get(sid, False)
-                                    and any(existing["profile"].get(key, "") != current["profile"].get(key, "")
-                                            for key in ("title", "language"))):
-                                zim_refresh.schedule(lambda: SOURCE_CATALOG.get()["sources"])
-                        if operation == "add" and isinstance(fields, dict) and fields.get("format") in {"pdf", "epub"}:
-                            added = next(row for row in result["sources"] if row["source_id"] == sid)
-                            try:
-                                capability = document_capability.inspect(added)
-                                document_capability.save(added, capability)
-                            except (OSError, ValueError):
-                                pass
-                        if operation == "remove" and is_pdf:
-                            document_replacement.forget(sid)
-                    except (catalog_store.CatalogError, OSError) as exc:
-                        if unpublished:
-                            # Never restore public access automatically after a failed removal.
-                            raise catalog_store.RevisionConflict("source unpublished but profile removal failed; reload and retry removal") from exc
-                        raise
-            except catalog_store.RevisionConflict as exc:
-                self._send_json(409, {"error": str(exc)})
-                return
-            except catalog_store.CatalogError as exc:
-                self._send_json(400, {"error": str(exc)})
-                return
-            except OSError:
-                self._send_json(503, {"error": "source catalog write failed"})
-                return
-            if operation == "remove" and self.headers.get("X-Axiom-Removal-Summary") == "1":
-                self._send_json(200, {"source_id": sid, "revision": result["revision"]})
-                return
-            if self.headers.get("X-Axiom-Overlay-Summary") == "1":
-                if (operation != "add" or not isinstance(fields, dict)
-                        or fields.get("map_overlay") != "trails"
-                        or fields.get("update_method") != "gis"):
-                    self._send_json(400, {"error": "overlay summary is only available for GIS map packages"})
-                    return
-                # Overlay batches add one package at a time. Rendering every
-                # source profile after each add repeats filesystem and reader
-                # status work and can exceed the reverse-proxy request timeout.
-                self._send_json(200, {"source_id": sid, "revision": result["revision"]})
-                return
-            self._send_json(200, self._source_profiles(result))
+            self._mutate_source(data)
         elif self.path == "/api/publication":
             if not self.headers.get("Origin"):
                 self._send_json(403, {"error": "same-origin request required"})
@@ -4038,6 +3939,122 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         else:
             self._send_json(404, {"error": "not found"})
 
+
+    def _mutate_source(self, data, *, deletion_job=None):
+        sid = data.get("source_id")
+        lifecycle = (job_logging.operation(sid, None, "remove-source", "catalog")
+                     if data["operation"] == "remove" else nullcontext())
+        try:
+            with lifecycle, publication.LOCK:
+                operation, fields, revision = data["operation"], data["fields"], data["revision"]
+                if (operation == "add" and isinstance(fields, dict)
+                        and fields.get("map_overlay") == "contours"):
+                    raise catalog_store.CatalogError("New contour overlays are no longer supported")
+                catalog = SOURCE_CATALOG.get()
+                existing = next((item for item in catalog["sources"] if item["source_id"] == sid), None)
+                is_pdf = (existing and (self._pdf_record(existing) or self._epub_record(existing))) or (
+                    existing is None and isinstance(sid, str)
+                    and isinstance(fields, dict) and fields.get("format") in {"pdf", "epub"})
+                busy = (any(row["source_id"] == sid and row["state"] in acquisition_queue.PENDING
+                            and row["id"] != deletion_job for row in acquisition_queue.status())
+                        if is_pdf and isinstance(sid, str) else source_busy(self._snapshot(), sid))
+                if isinstance(sid, str):
+                    local_job = zim_jobs.status(sid)
+                    if local_job and local_job.get("active"):
+                        busy = True
+                if deletion_job is None and acquisition_queue.deletion_pending(sid):
+                    raise catalog_store.CatalogError("Source deletion is pending")
+                unpublished = False
+                if existing and existing["configuration"].get("format") == "kolibri":
+                    manager = kolibri_admin.configured()
+                    if manager:
+                        native_job = manager.read(sid)
+                        if (sid in manager.active or native_job.get("installed") or native_job.get("candidate") or native_job.get("partial")
+                                or native_job.get("legacy_packages") or native_job.get("native_pending")
+                                or sid in manager.registry.read_state()[0]):
+                            if operation == "remove" or (isinstance(fields, dict) and
+                                any(key in fields and fields[key] != existing["configuration"].get(key)
+                                    for key in ("format", "kolibri_channel_id", "source_url"))):
+                                raise catalog_store.CatalogError("Unpublish and delete educational content before removing or changing its channel")
+                if operation == "remove":
+                    # Validate all preconditions before changing publication.
+                    SOURCE_CATALOG._validate_id(sid)
+                    if not self._valid_revision(revision) or revision != catalog["revision"]:
+                        raise catalog_store.RevisionConflict("catalog revision changed")
+                    if existing is None or not isinstance(fields, dict) or fields:
+                        raise catalog_store.CatalogError("remove requires an existing source and empty fields")
+                    if busy:
+                        raise catalog_store.CatalogError("source has active or unresolved acquisition")
+                    if deletion_job is None and self.headers.get("X-Axiom-Async-Deletion") == "1":
+                        ids = acquisition_queue.enqueue([dict(source_id=sid, title=existing["profile"]["title"],
+                            operation="remove-source", configuration=data, bytes=0)], None,
+                            storage_settings.load_settings())
+                        self._send_json(202, {"job_id": ids[0]})
+                        return
+                    try:
+                        if publication.load().get(sid, False):
+                            publication.save(sid, False)
+                            unpublished = True
+                            if self._zim_record(existing):
+                                zim_refresh.schedule(lambda: SOURCE_CATALOG.get()["sources"])
+                    except (OSError, ValueError) as exc:
+                        raise catalog_store.RevisionConflict("could not unpublish source; removal refused") from exc
+                elif isinstance(sid, str) and (is_pdf or
+                        existing and self._archive_record(existing) and isinstance(fields, dict)
+                        and fields.get("format", existing["configuration"]["format"]) != existing["configuration"]["format"]):
+                    self._guard_published_mutation(operation, sid, fields, revision)
+                try:
+                    if operation == "add" and isinstance(fields, dict) and fields.get("format") in {"pdf", "epub"} and not fields.get("update_policy"):
+                        fields = dict(fields, update_policy="recommend" if fields.get("source_url") else "disabled")
+                    result = SOURCE_CATALOG.mutate(operation, sid, fields, revision, busy)
+                    # A published ZIM's title and language are part of the
+                    # independently acknowledged Kiwix manifest. Refresh
+                    # after a committed metadata edit, not before it, without
+                    # toggling publication or changing the installed archive.
+                    if operation == "edit" and existing and self._zim_record(existing):
+                        current = next(row for row in result["sources"] if row["source_id"] == sid)
+                        if (self._zim_record(current) and publication.load().get(sid, False)
+                                and any(existing["profile"].get(key, "") != current["profile"].get(key, "")
+                                        for key in ("title", "language"))):
+                            zim_refresh.schedule(lambda: SOURCE_CATALOG.get()["sources"])
+                    if operation == "add" and isinstance(fields, dict) and fields.get("format") in {"pdf", "epub"}:
+                        added = next(row for row in result["sources"] if row["source_id"] == sid)
+                        try:
+                            capability = document_capability.inspect(added)
+                            document_capability.save(added, capability)
+                        except (OSError, ValueError):
+                            pass
+                    if operation == "remove" and is_pdf:
+                        document_replacement.forget(sid)
+                except (catalog_store.CatalogError, OSError) as exc:
+                    if unpublished:
+                        # Never restore public access automatically after a failed removal.
+                        raise catalog_store.RevisionConflict("source unpublished but profile removal failed; reload and retry removal") from exc
+                    raise
+        except catalog_store.RevisionConflict as exc:
+            self._send_json(409, {"error": str(exc)})
+            return
+        except catalog_store.CatalogError as exc:
+            self._send_json(400, {"error": str(exc)})
+            return
+        except OSError:
+            self._send_json(503, {"error": "source catalog write failed"})
+            return
+        if operation == "remove" and (deletion_job or self.headers.get("X-Axiom-Removal-Summary") == "1"):
+            self._send_json(200, {"source_id": sid, "revision": result["revision"]})
+            return
+        if self.headers.get("X-Axiom-Overlay-Summary") == "1":
+            if (operation != "add" or not isinstance(fields, dict)
+                    or fields.get("map_overlay") != "trails"
+                    or fields.get("update_method") != "gis"):
+                self._send_json(400, {"error": "overlay summary is only available for GIS map packages"})
+                return
+            # Overlay batches add one package at a time. Rendering every
+            # source profile after each add repeats filesystem and reader
+            # status work and can exceed the reverse-proxy request timeout.
+            self._send_json(200, {"source_id": sid, "revision": result["revision"]})
+            return
+        self._send_json(200, self._source_profiles(result))
 
     def _check_storage_change(self):
         """Check local acquisition records without probing the managed mount."""
