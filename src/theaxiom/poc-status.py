@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Emit concise local-only status for the Vancouver fixture POC."""
+"""Emit concise local-only status for the fixture POC."""
 
 import argparse
 import hashlib

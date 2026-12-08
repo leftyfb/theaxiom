@@ -53,7 +53,7 @@ and restore a selection without moving media.
    uninterrupted learner records, shared files, hidden channels, and cancellation
    with actual native runtime and both browser origins. Verify that no old media
    is copied or rehashed for an unchanged selection.
-4. Validate the combined exact revision and use one guarded Vancouver deployment
+4. Validate the combined exact revision and use one guarded production deployment
    only after active operations have stopped. Do not clean up legacy packages
    during deployment.
 

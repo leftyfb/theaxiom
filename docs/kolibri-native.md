@@ -199,6 +199,6 @@ latency, 1 ms per 16 KiB short read, 2 ms per storage guard):
 The guard regression also demonstrates two guarded writes for 128 individual
 16 KiB reads. These figures isolate simulated latency and are not a publisher
 or NFS benchmark. The development environment could not resolve the upstream
-through direct DNS or access the Vancouver library mount. Measure real
-publisher throughput and NFS latency independently on Vancouver after the
+through direct DNS or access the production host library mount. Measure real
+publisher throughput and NFS latency independently on production host after the
 active transfer completes, before accepting the performance improvement.

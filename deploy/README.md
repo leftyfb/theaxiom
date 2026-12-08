@@ -62,7 +62,7 @@ host inventory, custom firewall rules and secrets outside Git.
 
 HTTPS is recommended for administration and password-manager compatibility.
 This optional setup works without internet access or an external CA. The
-Vancouver pilot was verified on 2026-11-27, including trusted HTTPS and
+production pilot was verified on 2026-11-27, including trusted HTTPS and
 1Password detection in Chrome on iOS over Tailscale. Automated provisioning
 and renewal remain tracked in [#140](https://github.com/leftyfb/theaxiom/issues/140).
 

@@ -22,7 +22,7 @@ def main() -> int:
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     args = parser.parse_args()
     manifest = {
-        "format": "vancouver-offline-library-poc-release-manifest/v1",
+        "format": "offline-library-poc-release-manifest/v1",
         "artifacts": [
             {"path": path, "sha256": hashlib.sha256((ROOT / path).read_bytes()).hexdigest()}
             for path in ARTIFACTS

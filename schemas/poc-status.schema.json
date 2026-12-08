@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://theaxiom.example/schemas/poc-status.schema.json",
-  "title": "Vancouver Offline Library POC status",
+  "title": "Offline Library POC status",
   "type": "object",
   "additionalProperties": false,
   "required": ["service", "fixture", "report"],

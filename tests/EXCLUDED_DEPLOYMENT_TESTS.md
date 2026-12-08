@@ -1,6 +1,6 @@
 # Excluded deployment tests
 
-The source branch contains tests for Ansible roles, nginx, systemd, host inventory, and Vancouver-specific deployment wiring. Those deployment assertions remain excluded from this standalone application repository. Application-level behavior has been migrated into `tests/` with deployment assumptions removed or replaced by local fixtures. The source suite aggregator was replaced by `scripts/test_poc_suite.py`, which runs the destination's local pytest suite and provides a self-check. The Ansible-inventory preflight utility (`live_poc_preflight.py`) is excluded as deployment infrastructure. See `docs/architecture.md` for the boundary.
+The source branch contains tests for Ansible roles, nginx, systemd, host inventory, and host-specific deployment wiring. Those deployment assertions remain excluded from this standalone application repository. Application-level behavior has been migrated into `tests/` with deployment assumptions removed or replaced by local fixtures. The source suite aggregator was replaced by `scripts/test_poc_suite.py`, which runs the destination's local pytest suite and provides a self-check. The Ansible-inventory preflight utility (`live_poc_preflight.py`) is excluded as deployment infrastructure. See `docs/architecture.md` for the boundary.
 
 The following source tests remain excluded because they validate deployment infrastructure or a host lifecycle rather than standalone application behavior:
 
@@ -32,7 +32,7 @@ The following source tests remain excluded because they validate deployment infr
 - `test_poc_web_config.py`
 - `test_poc_web_config_preservation.py`
 - `test_poc_web_config_transaction.py`
-- `test_vancouver_poc_config.py`
+- `test_deployment_poc_config.py`
 - `test_poc_fixture_headers.py`
 - `test_poc_service_version.py`
 

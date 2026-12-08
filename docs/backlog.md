@@ -27,6 +27,6 @@ This backlog records the migrated project's state; it does not start implementat
 
 - No Ansible role or playbook migration.
 - No nginx or systemd deployment implementation.
-- No Vancouver host integration.
+- No production host integration.
 - No Projectwright integration.
 - No backlog implementation beyond the migration and standalone test harness.

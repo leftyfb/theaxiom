@@ -1,6 +1,6 @@
 # Historical Ansible offline-library role reference
 
-> Historical context only. This document describes the source Ansible role and the Vancouver deployment that existed before The Axiom was separated into this repository. It is not a supported standalone installation or operations guide; referenced Ansible variables, paths, services, and commands are not provided here.
+> Historical context only. This document describes the source Ansible role and the production deployment that existed before The Axiom was separated into this repository. It is not a supported standalone installation or operations guide; referenced Ansible variables, paths, services, and commands are not provided here.
 
 The base role installs dependencies and creates the service account and empty
 local directories. Content acquisition is disabled by default.
@@ -69,7 +69,7 @@ The acquisition workflow is deliberately staged and disabled by default:
 2. **Validate** the manifest. The role rejects malformed fields, non-HTTPS or non-approved Kiwix hosts, unsafe destinations, and duplicate IDs or destinations. It renders the validated manifest to `offline_library_content_manifest_path`.
 3. **Approve and plan** only after the operator has reviewed the entries. Set `offline_library_acquisition_enabled: true` and `offline_library_bulk_acquisition_approved: true`. The role then reruns the storage preflight and writes `offline_library_acquisition_plan_path` from enabled entries.
 4. **Acquire separately** in a future, explicitly approved workflow: download into `quarantine`, verify SHA-256, and promote verified content into `releases`. This role does not implement that transfer.
-5. **Disable or roll back** by setting `offline_library_acquisition_enabled: false` and rerunning the Vancouver-only playbook. This skips acquisition planning and storage tasks without unmounting storage, deleting directories, or removing content.
+5. **Disable or roll back** by setting `offline_library_acquisition_enabled: false` and rerunning the production-target-only playbook. This skips acquisition planning and storage tasks without unmounting storage, deleting directories, or removing content.
 
 `offline_library_acquisition_enabled` defaults to `false`. With it disabled, the role does not run storage preflight, create managed storage directories, or render/execute an acquisition plan. Enabling it without `offline_library_bulk_acquisition_approved: true` stops before those acquisition-related tasks. Even with both gates enabled, this role performs no network requests, content downloads, checksum promotion, or content transfer.
 
@@ -77,7 +77,7 @@ The acquisition workflow is deliberately staged and disabled by default:
 
 To disable acquisition without changing the storage server or mounted data, set
 `offline_library_acquisition_enabled: false` in the host variables or an
-approved override, then run the Vancouver-only playbook. Disabling acquisition
+approved override, then run the production-target-only playbook. Disabling acquisition
 skips the storage preflight and managed storage-directory tasks; it does not
 unmount the share, delete directories, or remove existing content.
 
@@ -85,12 +85,12 @@ Review the rollback first:
 
 ```shell
 ansible-playbook -i inventory/servers/hosts playbooks/offline-library.yaml \
-  --limit vancouver --check --diff
+  --limit production --check --diff
 ```
 
 Apply only the same scoped playbook after reviewing its output. If the Ansible
-implementation itself must be reverted, revert only the relevant Vancouver
-offline-library commits on `vancouver/offline-library`. Do not alter the
+implementation itself must be reverted, revert only the relevant production host
+offline-library commits on `production/offline-library`. Do not alter the
 Synology export, NFS mount, or stored content as part of this role rollback.
 Storage removal or content deletion requires separate approval from the storage
 owner.
@@ -102,7 +102,7 @@ those checks when acquisition is enabled.
 
 ## Fixture POC operations
 
-The Vancouver fixture POC is a small, network-free smoke test. Keep the host variables explicit:
+The fixture POC is a small, network-free smoke test. Keep the host variables explicit:
 
 ```yaml
 offline_library_poc_fixture_enabled: true
@@ -111,11 +111,11 @@ offline_library_kiwix_server_enabled: false
 offline_library_acquisition_enabled: false
 ```
 
-Review the Vancouver-only check-mode plan without acquisition:
+Review the production-target-only check-mode plan without acquisition:
 
 ```shell
 ansible-playbook -i inventory/servers/hosts playbooks/offline-library.yaml \\
-  --limit vancouver --check --diff \\
+  --limit production --check --diff \\
   -e offline_library_acquisition_enabled=false
 ```
 
@@ -123,7 +123,7 @@ Apply the same scoped playbook only after reviewing the diff:
 
 ```shell
 ansible-playbook -i inventory/servers/hosts playbooks/offline-library.yaml \\
-  --limit vancouver \\
+  --limit production \\
   -e offline_library_acquisition_enabled=false
 ```
 
@@ -135,10 +135,10 @@ python3 scripts/test_poc_fixture_serving.py
 ```
 
 To stop serving the POC, set `offline_library_web_enabled: false` and rerun the same
-Vancouver-only command. Do not enable bulk acquisition or add bulk-content steps to
+production-target-only command. Do not enable bulk acquisition or add bulk-content steps to
 this POC procedure.
 
-For a read-only live check on Vancouver, run:
+For a read-only live check on production host, run:
 
 ```shell
 sudo /usr/local/sbin/offline-library-poc-verify
@@ -150,7 +150,7 @@ nonzero exit means at least one check failed; the command does not change the ho
 
 ### Operator command sequence
 
-Read the deployed POC status without changing Vancouver:
+Read the deployed POC status without changing production host:
 
 ```shell
 sudo /usr/local/sbin/offline-library-poc-status
@@ -166,7 +166,7 @@ Preview the managed rollback actions without changing services or files:
 
 ```shell
 ansible-playbook -i inventory/servers/hosts playbooks/offline-library.yaml \\
-  --limit vancouver --check --diff \\
+  --limit production --check --diff \\
   -e offline_library_poc_rollback_preview_enabled=true \\
   -e offline_library_acquisition_enabled=false
 ```
@@ -176,7 +176,7 @@ only; this preserves the report and summary artifacts and never deletes content:
 
 ```shell
 ansible-playbook -i inventory/servers/hosts playbooks/offline-library.yaml \\
-  --limit vancouver \\
+  --limit production \\
   -e offline_library_poc_rollback_enabled=true \\
   -e offline_library_acquisition_enabled=false
 ```
@@ -186,7 +186,7 @@ variables, then rerun the read-only status and verification commands:
 
 ```shell
 ansible-playbook -i inventory/servers/hosts playbooks/offline-library.yaml \\
-  --limit vancouver \\
+  --limit production \\
   -e offline_library_poc_fixture_enabled=true \\
   -e offline_library_web_enabled=true \\
   -e offline_library_kiwix_server_enabled=false \\

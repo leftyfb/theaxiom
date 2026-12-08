@@ -2,7 +2,7 @@
 
 Never reload, start, or change the system nginx service. Substitute the
 deployment-only include and bind address in-memory to validate syntax without
-requiring Vancouver paths or live upstreams.
+requiring deployed paths or live upstreams.
 """
 from pathlib import Path
 import shutil

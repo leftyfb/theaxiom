@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the machine-readable Vancouver POC report schema and fixture."""
+"""Validate the machine-readable POC report schema and fixture."""
 
 import json
 import re

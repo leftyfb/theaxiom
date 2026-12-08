@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the deployed Vancouver fixture POC without changing the host."""
+"""Verify the deployed fixture POC without changing the host."""
 
 import argparse
 import hashlib

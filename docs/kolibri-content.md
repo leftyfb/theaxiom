@@ -69,5 +69,5 @@ local search, navigation, update/rollback, and locally licensed artwork.
 Keep the operator's selected scope across updates. Exclude unpublished and
 unavailable lessons from all reader and search routes. Verify representative
 videos and captions offline and do not claim unsupported exercise/transcript
-capabilities. Do not install a service or download a full channel on Vancouver
+capabilities. Do not install a service or download a full channel on production host
 until the integration has passed CI and the guarded deployment process.
