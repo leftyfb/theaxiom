@@ -2219,7 +2219,8 @@ def exercise_source_order(browser, viewport):
         page.reload()
         expect(cards.first).to_have_attribute("data-source-id", "second")
         open_reorder_tools()
-        page.locator("#mobile-search-toggle").click()
+        if viewport["width"] <= 640:
+            page.locator("#mobile-search-toggle").click()
         page.locator("#source-filter-search").fill("Zulu")
         expect(page.get_by_role("button", name="Move Zulu up")).to_be_disabled()
         page.locator("#source-filter-search").clear()
