@@ -2,7 +2,7 @@
 
 ## Scope
 
-The Axiom is a standalone Python application and content-preparation toolkit for serving a curated offline reference library. This repository contains the application code, HTML/YAML templates, release and verification scripts, schemas, fixtures, and tests migrated from earlier offline-library development.
+The Axiom is a standalone Python application and content-preparation toolkit for serving a curated offline reference library. This repository contains the application code, HTML/YAML templates, release and verification scripts, schemas, fixtures, and tests.
 
 The repository contains standard Nginx, systemd and public web-root examples under `deploy/`. Host inventory, Ansible roles, secrets and Projectwright integration remain external. Nginx is the standard frontend; the Python backend owns administrative authentication and dynamic API functionality.
 
