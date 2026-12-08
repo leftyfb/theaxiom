@@ -225,7 +225,7 @@ class AdminAPIValidationTests(unittest.TestCase):
             body = response.read().decode("utf-8")
             self.assertEqual(response.status, 200)
             self.assertIn("text/html", response.headers["Content-Type"])
-        self.assertIn("Manage offline sources", body)
+        self.assertIn('<h1 class="sources-heading">Sources</h1>', body)
         self.assertIn('data-source-id="wikipedia-en"', body)
         self.assertIn("axiomFetch('/api/sources'", body)
         self.assertIn("action:'epub-add-download'", body)

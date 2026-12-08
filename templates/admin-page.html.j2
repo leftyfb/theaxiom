@@ -550,6 +550,110 @@
       min-height:44px; min-width:0; white-space:normal; overflow-wrap:anywhere;
     }
     #mobile-admin-menu[open] > div { left:auto; right:.5rem; }
+
+    /* Administration layout and task grouping for #265. */
+    .admin-shell { display:grid; grid-template-columns:14.5rem minmax(0,1fr); min-height:100vh; }
+    .admin-sidebar { position:sticky; top:0; align-self:start; height:100vh; overflow:auto;
+      background:#f8fbf9; border-right:1px solid var(--line); padding:1.5rem .9rem; }
+    .admin-sidebar .sidebar-brand { display:block; padding:.35rem .75rem 1rem; color:var(--dark); font-weight:800;
+      font-size:1.15rem; text-decoration:none; }
+    .admin-sidebar .sidebar-group { margin:1rem .7rem .35rem; color:var(--muted); font-size:.7rem;
+      font-weight:800; letter-spacing:.08em; text-transform:uppercase; }
+    .admin-sidebar a:not(.sidebar-brand) { display:flex; align-items:center; gap:.65rem; min-height:44px;
+      padding:.55rem .75rem; border-radius:.6rem; color:var(--dark); font-weight:650; text-decoration:none; }
+    .admin-sidebar a:not(.sidebar-brand):hover,
+    .admin-sidebar a[aria-current="page"] { background:var(--accent); color:var(--green); }
+    .admin-sidebar a span[aria-hidden] { width:1.2rem; text-align:center; font-size:1.1rem; }
+    .admin-shell > main { width:min(calc(100% - 2rem),82rem); padding:0 0 4rem; min-width:0; }
+    .admin-shell .mobile-admin-toolbar { margin:0 0 1.4rem; border:1px solid var(--line); border-top:0;
+      border-radius:0 0 .65rem .65rem; }
+    .admin-page-description { margin:-.45rem 0 1.25rem; color:var(--muted); }
+    .admin-stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.75rem; margin:1rem 0; }
+    .admin-stat { background:var(--paper); border:1px solid var(--line); border-radius:.75rem; padding:.8rem 1rem; }
+    .admin-stat .stat-label { display:block; color:var(--muted); font-size:.76rem; font-weight:700; }
+    .admin-stat strong { display:block; color:var(--dark); font-size:1.55rem; line-height:1.35; }
+    .admin-stat small { color:var(--muted); font-size:.75rem; }
+    .admin-attention { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem 1rem; margin:1rem 0;
+      background:#fff9ec; border:1px solid #e8d6a6; border-radius:.75rem; padding:.75rem 1rem; }
+    .admin-attention strong { color:#7b5310; }
+    .admin-attention .button { margin-left:auto; }
+    .admin-shell .settings-layout { display:grid; grid-template-columns:minmax(11rem,14rem) minmax(0,1fr);
+      align-items:start; gap:1rem; }
+    .settings-jump { position:sticky; top:4.5rem; display:grid; gap:.2rem; padding:.6rem;
+      border:1px solid var(--line); border-radius:.75rem; background:var(--paper); }
+    .settings-jump a { display:block; padding:.65rem .75rem; border-radius:.5rem; text-decoration:none;
+      color:var(--dark); font-weight:650; }
+    .settings-jump a:hover, .settings-jump a:focus-visible { background:var(--accent); }
+    .settings-content { min-width:0; }
+    .settings-layout .settings-panel { margin:0 0 1rem; scroll-margin-top:5rem; }
+    .settings-layout .settings-panel > h2 { margin:.1rem 0 .4rem; font-size:1.2rem; }
+    .settings-layout .settings-panel > p { color:var(--muted); }
+    .settings-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.65rem 1rem; margin:1rem 0; }
+    .settings-metrics > div { min-width:0; }
+    .settings-metrics dt { color:var(--muted); font-size:.78rem; }
+    .settings-metrics dd { margin:.15rem 0 0; font-weight:700; overflow-wrap:anywhere; }
+    .settings-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.75rem 1rem; }
+    .settings-fields > div { min-width:0; }
+    .settings-fields label { margin:.3rem 0; }
+    .settings-fields input { width:100%; }
+    .settings-layout #update-schedule-form fieldset { min-width:0; }
+    .settings-layout #update-schedule-title { scroll-margin-top:5rem; }
+    .settings-layout #automatic-update-pause { margin-top:.3rem; }
+    .settings-layout #storage-status { background:#f8fbf9; padding:1rem; border-radius:.6rem; }
+    .settings-layout #admin-password { border-color:#e6d4d1; }
+    .settings-layout #admin-password .settings-actions .button { color:#9b342a; border-color:#d7aaa5; }
+    .admin-bottom-nav { display:none; }
+    @media(min-width:641px) {
+      .admin-shell .mobile-admin-toolbar #mobile-admin-navigation,
+      .admin-shell .mobile-admin-toolbar #mobile-search-toggle,
+      .admin-shell .mobile-admin-toolbar #mobile-filter-control,
+      .admin-shell .mobile-admin-toolbar #mobile-add-control { display:none; }
+      .admin-shell .sources-admin .sources-heading { display:block; position:static; width:auto; height:auto;
+        clip-path:none; overflow:visible; white-space:normal; margin:.7rem 0 .75rem; }
+      .admin-shell .sources-admin .source-search-row { display:flex; padding:.75rem; border:1px solid var(--line);
+        border-radius:.75rem; background:var(--paper); }
+      .admin-shell .sources-admin .source-browse-tools { order:-1; margin-left:0; flex:1 1 27rem; }
+      .admin-shell .sources-admin #source-add { background:var(--green); border-color:var(--green); color:white; }
+      .admin-shell .source-card > summary { padding:.8rem .9rem; }
+      .admin-shell .source-card > summary h3 { color:var(--dark); }
+      .admin-shell .source-card > summary .compact-publication { color:var(--green); font-weight:700; }
+      .admin-shell .source-row { margin:.45rem 0; }
+    }
+    @media(max-width:900px) and (min-width:641px) {
+      .admin-shell { grid-template-columns:11.5rem minmax(0,1fr); }
+      .admin-shell .settings-layout { grid-template-columns:1fr; }
+      .settings-jump { position:static; display:flex; flex-wrap:wrap; }
+      .settings-metrics, .admin-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    }
+    @media(max-width:640px) {
+      .admin-shell { display:block; }
+      .admin-sidebar { display:none; }
+      .compact-admin .admin-shell > main { width:calc(100% - 1rem); padding:0 0 calc(5rem + env(safe-area-inset-bottom)); }
+      .compact-admin .admin-shell .mobile-admin-toolbar { margin:0 -.5rem 1rem; border:0;
+        border-bottom:1px solid var(--line); border-radius:0; }
+      .compact-admin .admin-shell .sources-heading { display:block; position:static; width:auto; height:auto;
+        clip-path:none; overflow:visible; white-space:normal; margin:1rem 0 .7rem; }
+      .admin-page-description { margin:-.4rem 0 1rem; font-size:.88rem; }
+      .admin-stats { grid-template-columns:repeat(2,minmax(0,1fr)); gap:.5rem; }
+      .admin-stat { padding:.7rem; }
+      .admin-stat strong { font-size:1.25rem; }
+      .admin-attention .button { margin-left:0; }
+      .admin-shell .settings-layout { display:block; }
+      .settings-jump { position:static; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.25rem; margin-bottom:.8rem; }
+      .settings-jump a { min-width:0; padding:.5rem .65rem; font-size:.82rem; }
+      .settings-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .settings-fields { grid-template-columns:1fr; }
+      #filtered-action-feedback { bottom:4.5rem; }
+      .settings-fields input { width:100%; }
+      .admin-bottom-nav { position:fixed; z-index:9; inset:auto 0 0; display:grid; grid-template-columns:repeat(4,1fr);
+        background:var(--paper); border-top:1px solid var(--line); padding:.25rem .3rem calc(.25rem + env(safe-area-inset-bottom)); }
+      .admin-bottom-nav a { display:grid; justify-items:center; gap:.05rem; min-height:48px; padding:.1rem;
+        color:var(--muted); text-decoration:none; font-size:.7rem; font-weight:700; }
+      .admin-bottom-nav a span { font-size:1.2rem; }
+      .admin-bottom-nav a[aria-current="page"] { color:var(--green); }
+      body:has(dialog[open]) .admin-bottom-nav,
+      body:has(.mobile-selection:not([hidden])) .admin-bottom-nav { display:none; }
+    }
   </style>
 <script id="admin-api-response-script">
     // Preserve HTTP status and structured application errors for existing callers.
@@ -614,6 +718,20 @@
     <ul id="update-dialog-list"></ul>
     <div class="dialog-actions"><button class="button" type="button" data-update-download disabled>Download selected</button><button class="button" type="button" data-update-publish disabled>Publish selected</button><a class="button" href="/admin/updates">Full update review</a></div>
   </div></dialog>
+  <div class="admin-shell">
+    <aside class="admin-sidebar" aria-label="Administration sections">
+      <a class="sidebar-brand" href="/">{{ product_name }}</a>
+      <p class="sidebar-group">Library</p><a href="/"><span aria-hidden="true">⌂</span>Open library</a>
+      <p class="sidebar-group">Manage</p>
+      <a href="/admin/sources"{% if page == "sources" %} aria-current="page"{% endif %}><span aria-hidden="true">▤</span>Sources</a>
+      <a href="/admin/sources#add-content"><span aria-hidden="true">＋</span>Add content</a>
+      <a href="/admin/organization"{% if page in ("organization", "groupings") %} aria-current="page"{% endif %}><span aria-hidden="true">▦</span>Organization</a>
+      <a href="/admin/appearance"{% if page == "appearance" %} aria-current="page"{% endif %}><span aria-hidden="true">◫</span>Appearance</a>
+      <p class="sidebar-group">System</p>
+      <a href="/admin/updates"{% if page == "updates" %} aria-current="page"{% endif %}><span aria-hidden="true">↻</span>Updates</a>
+      <a href="/admin/activity"{% if page == "activity" %} aria-current="page"{% endif %}><span aria-hidden="true">◷</span>Activity</a>
+      <a href="/admin/settings"{% if page == "settings" %} aria-current="page"{% endif %}><span aria-hidden="true">⚙</span>Settings</a>
+    </aside>
   <main id="main-content"{% if page == "sources" %} class="sources-admin"{% endif %}>
     {% set available_updates = (catalog|default({})).available_updates|default(0) %}
     <nav class="admin-nav" aria-label="Administration"><a class="button" href="/admin/sources"{% if page == "sources" %} aria-current="page"{% endif %}>Sources</a><a class="button" href="/admin/updates"{% if page == "updates" %} aria-current="page"{% endif %}>Updates</a><a class="button" href="/admin/appearance"{% if page == "appearance" %} aria-current="page"{% endif %}>Appearance</a><a class="button" href="/admin/activity"{% if page == "activity" %} aria-current="page"{% endif %}>Activity</a><a class="button" href="/admin/settings"{% if page == "settings" %} aria-current="page"{% endif %}>Settings</a></nav>
@@ -643,15 +761,20 @@
     </nav>
     {% if page == "settings" %}
     <h1>Settings</h1>
+    <p class="admin-page-description">Storage, updates and administrator access for this library.</p>
+    <div class="settings-layout"><nav class="settings-jump" aria-label="Settings sections">
+      <a href="#library-overview-title">Overview</a><a href="#update-schedule-title">Update schedule</a>
+      <a href="#storage-settings">Storage</a>{% if password_change_enabled %}<a href="#admin-password">Administrator access</a>{% endif %}
+    </nav><div class="settings-content">
     <section class="settings-panel" aria-labelledby="library-overview-title">
       <h2 id="library-overview-title">Library overview</h2>
-      <dl class="storage-status">
-        <dt>Installed library size</dt><dd id="overview-size">—</dd>
-        <dt>Total sources</dt><dd id="overview-total">—</dd>
-        <dt>Installed sources</dt><dd id="overview-installed">—</dd>
-        <dt>Publication enabled</dt><dd id="overview-enabled">—</dd>
-        <dt>Publication disabled</dt><dd id="overview-disabled">—</dd>
-        <dt>Running revision</dt><dd><code id="overview-revision">—</code></dd>
+      <dl class="settings-metrics">
+        <div><dt>Installed library size</dt><dd id="overview-size">—</dd></div>
+        <div><dt>Total sources</dt><dd id="overview-total">—</dd></div>
+        <div><dt>Installed sources</dt><dd id="overview-installed">—</dd></div>
+        <div><dt>Publication enabled</dt><dd id="overview-enabled">—</dd></div>
+        <div><dt>Publication disabled</dt><dd id="overview-disabled">—</dd></div>
+        <div><dt>Running revision</dt><dd><code id="overview-revision">—</code></dd></div>
       </dl>
       <p id="overview-feedback" role="status"></p>
     </section>
@@ -659,10 +782,12 @@
       <h2 id="update-schedule-title">Update check schedule</h2>
       <form id="update-schedule-form">
         <fieldset disabled>
-          <label for="update-interval">Check every (days)</label>
-          <input id="update-interval" type="number" min="1" max="365" step="1" required>
-          <label for="update-start">Preferred start time</label>
-          <input id="update-start" type="time" required>
+          <div class="settings-fields">
+            <div><label for="update-interval">Check every (days)</label>
+              <input id="update-interval" type="number" min="1" max="365" step="1" required></div>
+            <div><label for="update-start">Preferred start time</label>
+              <input id="update-start" type="time" required></div>
+          </div>
           <p>Time zone <strong id="update-time-zone"></strong></p>
           <p>Next scheduled run <strong id="update-next-run"></strong></p>
           <button class="button" type="submit">Save update schedule</button>
@@ -731,6 +856,7 @@
       <p id="password-feedback" role="status" aria-live="polite"></p>
     </section>
     {% endif %}
+    </div></div>
     {% elif page == "organization" %}
     <a class="button" href="/admin/sources">← Sources</a>
     <h1>Manage organization</h1>
@@ -1364,7 +1490,16 @@
       <ul id="update-review-list"></ul>
     </section>
     {% else %}
-    <h1 class="sources-heading">Manage offline sources</h1>
+    {% set managed_sources = (catalog|default({})).sources|default([]) %}
+    <h1 class="sources-heading">Sources</h1>
+    <p class="admin-page-description">Manage what your offline library can read.</p>
+    <div class="admin-stats" aria-label="Source summary">
+      <div class="admin-stat"><span class="stat-label">Managed sources</span><strong>{{ managed_sources|length }}</strong><small>Across your library</small></div>
+      <div class="admin-stat"><span class="stat-label">Installed</span><strong>{{ managed_sources|selectattr('installed_verified')|list|length }}</strong><small>Verified local content</small></div>
+      <div class="admin-stat"><span class="stat-label">Published</span><strong>{{ managed_sources|selectattr('publication.published')|list|length }}</strong><small>Available in the library</small></div>
+      <div class="admin-stat"><span class="stat-label">Needs review</span><strong>{{ available_updates }}</strong><small>Updates available</small></div>
+    </div>
+    {% if available_updates %}<div class="admin-attention" role="status"><strong>{{ available_updates }} source{{ '' if available_updates == 1 else 's' }} with updates available</strong><span>Review new editions before publishing.</span><a class="button" href="/admin/updates">Review updates</a></div>{% endif %}
     <div id="source-overview">
     <div id="desktop-source-count"></div>
     <div class="source-actions" id="update-notice">
@@ -2005,6 +2140,13 @@
     </div>
     {% endif %}
   </main>
+  </div>
+  <nav class="admin-bottom-nav" aria-label="Quick administration">
+    <a href="/admin/sources"{% if page == "sources" %} aria-current="page"{% endif %}><span aria-hidden="true">▤</span>Sources</a>
+    <a id="admin-bottom-add" href="/admin/sources#add-content"><span aria-hidden="true">＋</span>Add</a>
+    <a href="/admin/updates"{% if page == "updates" %} aria-current="page"{% endif %}><span aria-hidden="true">↻</span>Updates</a>
+    <a href="/admin/settings"{% if page == "settings" %} aria-current="page"{% endif %}><span aria-hidden="true">⚙</span>Settings</a>
+  </nav>
   <script id="admin-session-script">
     window.axiomCsrfHeaders = () => {
       const token = document.querySelector('meta[name="theaxiom-csrf"]')?.content;
@@ -4718,8 +4860,8 @@
       }).observe(toolbar);
       const moves = [
         ['source-guide-open', byId('mobile-admin-tools')], ['source-organization', byId('mobile-admin-tools')],
-        ['source-select-mode', byId('mobile-admin-tools')], ['source-add', byId('mobile-add-control')],
-        ['source-filter-toggle', byId('mobile-filter-control')], ['source-filter-search', searchSlot],
+        ['source-select-mode', byId('mobile-admin-tools')], ['source-add', byId('mobile-add-control'), true],
+        ['source-filter-toggle', byId('mobile-filter-control'), true], ['source-filter-search', searchSlot, true],
         ['group-count', byId('mobile-selection')], ['select-all-label', byId('mobile-selection')],
         ['selection-file-open', actions, true], ['bulk-selection', actions, true],
         ['group-panel', actions, true], ['source-filters-panel', filters, true],
@@ -4745,8 +4887,8 @@
         (media.matches ? byId('mobile-source-count') : byId('desktop-source-count'))
           .append(byId('source-filter-count'));
         byId('mobile-selection').append(byId('mobile-actions-open'), done);
-        add.textContent = '+';
-        add.setAttribute('aria-label', 'Add Source');
+        add.textContent = media.matches ? '+' : 'Add content';
+        add.setAttribute('aria-label', 'Add content');
         setSearch(!!search.value || !searchSlot.hidden);
         if (media.matches) {
           byId('mobile-actions-open').removeAttribute('aria-expanded');
@@ -6448,5 +6590,26 @@
   });
 })();
 </script>
-<script src="/api/update-notifications.js" data-scope="admin"></script></body>
+<script src="/api/update-notifications.js" data-scope="admin"></script>  <script id="admin-quick-navigation-script">
+    (() => {
+      const add = document.getElementById('source-add');
+      document.getElementById('admin-bottom-add')?.addEventListener('click', event => {
+        if (!add) return;
+        event.preventDefault();
+        add.click();
+      });
+      for (const link of document.querySelectorAll('.admin-sidebar a[href$="#add-content"]')) {
+        link.addEventListener('click', event => {
+          if (!add) return;
+          event.preventDefault();
+          add.click();
+        });
+      }
+      if (add && location.hash === '#add-content') {
+        add.click();
+        history.replaceState(null, '', location.pathname);
+      }
+    })();
+  </script>
+</body>
 </html>

@@ -785,7 +785,7 @@ def exercise(browser, base, name, viewport, artifacts):
         page.locator("#password").fill("browser-only-fixture-password")
         page.locator("#submit").click()
         expect(page).to_have_url(base + "/admin")
-        expect(page.locator("h1")).to_contain_text("Manage offline sources")
+        expect(page.locator("h1")).to_contain_text("Sources")
         other_tab = context.new_page()
         try:
             other_tab.goto(base + "/")
@@ -793,7 +793,7 @@ def exercise(browser, base, name, viewport, artifacts):
             page.bring_to_front()
             page.reload()
             expect(page).to_have_url(base + "/admin")
-            expect(page.locator("h1")).to_contain_text("Manage offline sources")
+            expect(page.locator("h1")).to_contain_text("Sources")
         finally:
             other_tab.close()
         # The settings page polls storage status. A local import inside
@@ -816,7 +816,7 @@ def exercise(browser, base, name, viewport, artifacts):
             expect(outsider.locator("body")).to_be_visible()
             # The original authenticated context must remain signed in.
             page.goto(base + "/admin")
-            expect(page.locator("h1")).to_contain_text("Manage offline sources")
+            expect(page.locator("h1")).to_contain_text("Sources")
         finally:
             isolated.close()
 
@@ -853,7 +853,7 @@ def exercise(browser, base, name, viewport, artifacts):
         expect(page.locator("#source-filter-count")).to_be_visible()
         expect(page.locator("#group-panel")).to_be_hidden()
         expect(page.locator("#source-filter-toggle")).to_have_attribute("aria-expanded", "true")
-        expect(page.locator("#source-filter-search")).to_be_hidden()
+        expect(page.locator("#source-filter-search")).to_be_visible()
         filter_toggle.focus()
         page.keyboard.press("Enter")
         expect(page.locator("#source-filters-panel")).to_be_hidden()
@@ -890,7 +890,7 @@ def exercise(browser, base, name, viewport, artifacts):
         expect(page.locator(".source-card[data-source-id='" + sid + "']")).to_be_visible(timeout=15000)
 
         search = page.locator("#source-filter-search")
-        page.locator("#mobile-search-toggle").click()
+        expect(search).to_be_visible()
         search.fill("not-a-match-" + name)
         expect(page.locator(".source-card[data-source-id='" + sid + "']")).to_be_hidden()
         # Case-insensitive search and whitespace handling are important for
@@ -1375,7 +1375,7 @@ def exercise(browser, base, name, viewport, artifacts):
         # redirect the tab that clicked Sign out.
         sibling_tab = context.new_page()
         sibling_tab.goto(base + "/admin")
-        expect(sibling_tab.locator("h1")).to_contain_text("Manage offline sources")
+        expect(sibling_tab.locator("h1")).to_contain_text("Sources")
 
         # Logout must revoke the session and redirect back to sign-in.
         logout = page.locator("#admin-logout")
@@ -1411,7 +1411,7 @@ def exercise(browser, base, name, viewport, artifacts):
         page.locator("#submit").click()
         expect(page).to_have_url(base + "/admin")
         page.goto(base + "/admin/sources")
-        expect(page.locator("h1")).to_contain_text("Manage offline sources")
+        expect(page.locator("h1")).to_contain_text("Sources")
         admin_api.ADMIN_SESSIONS.clear()
         # The real 2-second Sources poll detects the 401 and redirects;
         # an HTTP Basic challenge would instead halt this navigation.
@@ -1854,7 +1854,8 @@ def exercise_source_actions(browser, viewport):
         page.locator("#source-filter-format").select_option("pdf")
         expect(card).to_be_visible()
         page.locator("#source-filter-format").select_option("")
-        page.locator("#mobile-search-toggle").click()
+        if viewport["width"] <= 640:
+            page.locator("#mobile-search-toggle").click()
         search.fill("Fixture")
         page.get_by_label("More admin tools").click()
         page.locator("#source-select-mode").click()
@@ -2218,21 +2219,14 @@ def exercise_source_order(browser, viewport):
         page.reload()
         expect(cards.first).to_have_attribute("data-source-id", "second")
         open_reorder_tools()
-        page.locator("#mobile-search-toggle").click()
+        if viewport["width"] <= 640:
+            page.locator("#mobile-search-toggle").click()
         page.locator("#source-filter-search").fill("Zulu")
         expect(page.get_by_role("button", name="Move Zulu up")).to_be_disabled()
         page.locator("#source-filter-search").clear()
         expect(cards.first).to_have_attribute("data-source-id", "second")
         grips = page.locator(".source-order-controls:not([hidden]) [data-order-grip]")
-        grips.nth(1).scroll_into_view_if_needed()
-        origin = grips.first.bounding_box()
-        destination = grips.nth(1).bounding_box()
-        assert origin and destination
-        page.mouse.move(origin["x"] + origin["width"] / 2, origin["y"] + origin["height"] / 2)
-        page.mouse.down()
-        page.mouse.move(destination["x"] + destination["width"] / 2,
-                        destination["y"] + destination["height"] / 2, steps=5)
-        page.mouse.up()
+        grips.first.drag_to(grips.nth(1))
         expect(cards.first).to_have_attribute("data-source-id", "first")
         # Unpublished sources are now reorderable and retain their position across reload.
         unpublished = page.get_by_role("button", name="Move Archive up")
@@ -2271,7 +2265,8 @@ def exercise_compact_sources(browser, viewport):
         cards = page.locator(".source-card")
         menu = toolbar.get_by_label("More admin tools")
         expect(toolbar).to_be_visible()
-        assert cards.first.bounding_box()["y"] < 160
+        assert cards.first.bounding_box()["y"] < 650
+        expect(page.get_by_role("navigation", name="Quick administration")).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
 
         # Phone-sized touch layouts keep Add compact, but not the search
@@ -2297,7 +2292,7 @@ def exercise_compact_sources(browser, viewport):
         expect(toolbar.get_by_role("link", name="Settings")).to_be_visible()
         expect(toolbar.get_by_role("link", name="Back to library")).to_be_visible()
         toolbar.get_by_text("Sources ▾").click()
-        toolbar.get_by_role("button", name="Add Source").click()
+        page.locator("#admin-bottom-add").click()
         expect(page.locator("#source-dialog")).to_be_visible()
         page.keyboard.press("Escape")
         menu.click()
@@ -2385,6 +2380,17 @@ def exercise_toolbar_bounds(browser):
                 set_update(True)
                 page.goto("http://fixture.local/admin/sources")
                 expect(update).to_be_visible()
+                if w > 640:
+                    expect(page.get_by_label("Administration sections")).to_be_visible()
+                    expect(nav).to_be_hidden()
+                    expect(page.locator("#source-filter-search")).to_be_visible()
+                    expect(page.locator("#source-filter-toggle")).to_be_visible()
+                    expect(page.locator("#source-add")).to_be_visible()
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+                    set_update(False)
+                    page.reload()
+                    expect(update).to_be_hidden()
+                    continue
                 expect(primary).to_have_count(5)
                 bounds = primary.evaluate_all("(nodes) => nodes.map(n => n.getBoundingClientRect().toJSON())")
                 assert max(b["top"] for b in bounds) - min(b["top"] for b in bounds) <= 2, (w, h, bounds)
@@ -2428,8 +2434,18 @@ def exercise_toolbar_bounds(browser):
         page.close()
 
 
-def exercise_admin_navigation(browser, viewport):
-    from test_admin_page_template import render
+def exercise_admin_navigation(browser, viewport, artifacts):
+    from test_admin_page_template import profile, render
+
+    examples = [
+        profile("reference", title="Reference archive", format="zim"),
+        profile("first-aid", title="First aid handbook", format="pdf"),
+        profile("regional-map", title="Regional map", format="pmtiles"),
+    ]
+    examples[0].update(installed_verified=True, publication={"published": True}, artifact={"bytes": 1024 * 1024})
+    examples[1].update(installed_verified=True, publication={"published": True}, artifact={"bytes": 2048})
+    examples[2]["update_check"] = {"state": "update_available"}
+    fixture_catalog = {"sources": examples, "revision": 0, "available_updates": 1}
 
     mobile = viewport["width"] <= 640
     page = browser.new_page(viewport=viewport, has_touch=mobile, is_mobile=mobile)
@@ -2437,34 +2453,47 @@ def exercise_admin_navigation(browser, viewport):
         def admin(route):
             section = route.request.url.rsplit("/", 1)[-1]
             route.fulfill(content_type="text/html", body=render(
-                admin_page=section, session_csrf_token="fixture"))
+                admin_page=section, catalog=fixture_catalog, session_csrf_token="fixture", password_change_enabled=True))
         page.route("http://fixture.local/admin/*", admin)
+        page.route("http://fixture.local/api/sources", lambda route: route.fulfill(json=fixture_catalog))
         page.route("http://fixture.local/api/**", lambda route: route.fulfill(json={}))
         mock_idle_update_notifications(page)
         page.goto("http://fixture.local/admin/sources")
         toolbar = page.get_by_role("navigation", name="Administration tools")
+        sidebar = page.get_by_label("Administration sections")
+        quick = page.get_by_role("navigation", name="Quick administration")
         for current, next_page in (("Sources", "Updates"), ("Updates", "Settings"),
                                    ("Settings", "Appearance"), ("Appearance", "Sources")):
             expect(toolbar).to_be_visible()
             expect(page.locator(".site-header")).to_be_hidden()
             expect(page.locator(".admin-nav")).to_be_hidden()
-            brand = toolbar.get_by_role("link", name="The Axiom", exact=True)
+            if current in ("Sources", "Settings"):
+                artifacts.mkdir(parents=True, exist_ok=True)
+                page.screenshot(path=str(artifacts / f"admin-layout-{'mobile' if mobile else 'desktop'}-{current.lower()}.png"),
+                                full_page=True)
+            if current == "Sources":
+                add_link = quick.get_by_role("link", name="Add", exact=True) if mobile else sidebar.get_by_role("link", name="Add content")
+                add_link.click()
+                expect(page.locator("#source-dialog")).to_be_visible()
+                page.keyboard.press("Escape")
+            if current == "Settings":
+                expect(page.get_by_role("navigation", name="Settings sections")).to_be_visible()
+                expect(page.locator("#password-form")).to_be_visible()
             if mobile:
-                expect(brand).to_be_hidden()
+                expect(sidebar).to_be_hidden()
+                expect(quick).to_be_visible()
+                toolbar.get_by_text(current + " ▾").click()
+                expect(toolbar.get_by_role("link", name=current)).to_have_attribute("aria-current", "page")
+                expect(toolbar.get_by_role("link", name="Back to library")).to_have_attribute("href", "/")
+                toolbar.get_by_role("link", name=next_page).click()
             else:
-                expect(brand).to_be_visible()
-                expect(brand).to_have_attribute("href", "/")
-            if current != "Sources":
-                expect(toolbar.get_by_role("button", name="Filter sources")).to_have_count(0)
-            toolbar.get_by_label("More admin tools").click()
-            expect(toolbar.get_by_role("button", name="Sign out")).to_be_visible()
-            toolbar.get_by_text(current + " ▾").click()
-            expect(toolbar.get_by_role("link", name=current)).to_have_attribute("aria-current", "page")
-            expect(toolbar.get_by_role("link", name="Back to library")).to_have_attribute("href", "/")
-            toolbar.get_by_role("link", name=next_page).click()
+                expect(sidebar).to_be_visible()
+                expect(quick).to_be_hidden()
+                expect(sidebar.get_by_role("link", name=current, exact=True)).to_have_attribute("aria-current", "page")
+                sidebar.get_by_role("link", name=next_page, exact=True).click()
             expect(page).to_have_url("http://fixture.local/admin/" + next_page.lower())
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2")
             assert toolbar.bounding_box()["y"] == 0
-        expect(toolbar.get_by_role("button", name="Filter sources")).to_be_visible()
     finally:
         page.close()
 
@@ -2679,8 +2708,11 @@ def exercise_batch_update_journey(browser, viewport):
         toolbar = page.get_by_role("navigation", name="Administration tools")
         expect(page.locator("#review-updates-link")).to_have_count(0)
         expect(toolbar.locator("[data-header-updates]")).to_be_hidden()
-        toolbar.get_by_text("Sources ▾").click()
-        toolbar.get_by_role("link", name="Updates").click()
+        if viewport["width"] > 640:
+            page.locator(".admin-sidebar").get_by_role("link", name="Updates").click()
+        else:
+            toolbar.get_by_text("Sources ▾").click()
+            toolbar.get_by_role("link", name="Updates").click()
         expect(page).to_have_url("http://fixture.local/admin/updates")
         review = page.locator("#update-review")
         check_all = page.locator("#check-all-updates")
@@ -2835,9 +2867,13 @@ def exercise_batch_update_journey(browser, viewport):
         sources[1]["update_check"] = {"state": "up_to_date"}
         expect(indicator).to_be_hidden(timeout=12000)
         expect(badge).to_be_hidden()
-        toolbar.get_by_text("Sources ▾", exact=False).click()
-        expect(toolbar.get_by_role("link", name="Updates")).to_have_attribute("href", "/admin/updates")
-        toolbar.get_by_role("link", name="Updates").click()
+        if viewport["width"] > 640:
+            updates_link = page.locator(".admin-sidebar").get_by_role("link", name="Updates")
+        else:
+            toolbar.get_by_text("Sources ▾", exact=False).click()
+            updates_link = toolbar.get_by_role("link", name="Updates")
+        expect(updates_link).to_have_attribute("href", "/admin/updates")
+        updates_link.click()
         expect(page).to_have_url("http://fixture.local/admin/updates")
         assert len(calls) == 2
     finally:
@@ -3105,7 +3141,10 @@ def main():
                                     ):
                                         if shard == "journeys" and (scenario, run) in polling_scenarios:
                                             continue
-                                        timed_case(scenario, name, run, browser, viewport)
+                                        if scenario == "admin-navigation":
+                                            timed_case(scenario, name, run, browser, viewport, artifacts)
+                                        else:
+                                            timed_case(scenario, name, run, browser, viewport)
                             finally:
                                 browser.close()
                     finally:
