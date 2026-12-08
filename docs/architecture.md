@@ -2,14 +2,14 @@
 
 ## Scope
 
-The Axiom is a standalone Python application and content-preparation toolkit for serving a curated offline reference library. This repository contains the application code, HTML/YAML templates, release and verification scripts, schemas, fixtures, and tests migrated from earlier offline-library development.
+The Axiom is a standalone Python application and content-preparation toolkit for serving a curated offline reference library. This repository contains the application code, HTML/YAML templates, release and verification scripts, schemas, fixtures, and tests.
 
 The repository contains standard Nginx, systemd and public web-root examples under `deploy/`. Host inventory, Ansible roles, secrets and Projectwright integration remain external. Nginx is the standard frontend; the Python backend owns administrative authentication and dynamic API functionality.
 
 ## Runtime boundaries
 
 - `src/theaxiom/`: importable Python application modules and POC command implementations.
-- `templates/`: application-rendered catalog, document, homepage, manifest, and acquisition-plan templates. Deployment templates were not migrated.
+- `templates/`: application-rendered catalog, document, homepage, manifest, and acquisition-plan templates. Deployment examples are maintained under `deploy/`.
 - `scripts/`: operator/developer utilities that operate on explicit paths and local HTTP endpoints.
 - `fixtures/`: small deterministic content and captured POC artifacts used for offline tests.
 - `schemas/`: JSON schemas for generated evidence, status, and update reports.
@@ -22,7 +22,7 @@ The application targets Ubuntu 24.04 LTS and Ubuntu 26.04 LTS on supported Pytho
 ## Data flow
 
 1. Curated source metadata is represented in manifests and catalog templates.
-2. Acquisition remains explicitly gated and checksum-driven; the migrated daemon and scripts preserve incomplete early-stage behavior without enabling bulk transfer by default.
+2. Acquisition remains explicitly gated and checksum-driven; the daemon and scripts retain incomplete early-stage behavior without enabling bulk transfer by default.
 3. Release/report helpers produce JSON artifacts validated against `schemas/`.
 4. A local HTTP service can serve the generated catalog and fixture content; `offline_verification.py` validates the serving contract without requiring WAN access.
 5. Freshness probing is read-only and accepts an injected opener in tests.

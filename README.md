@@ -24,7 +24,7 @@ Content quality matters, especially for emergency, health, water, sanitation, an
 
 The Axiom is in early development. Its goals include reliable preparation and local serving of curated reference materials, with clear provenance and explicit operator control over what is published. It is not yet a production-ready appliance or a finished, universally supported installation package.
 
-This repository is the standalone home for the project. The current migration preserves the application and proof-of-concept tooling while intentionally excluding Ansible, host inventory and Projectwright integration; standard nginx/systemd deployment examples now live in `deploy/`. See `docs/architecture.md` and `docs/backlog.md` for boundaries and next work.
+This is the standalone repository for The Axiom. It contains the application and standard Nginx/systemd deployment examples in `deploy/`; host inventory, secrets, and Projectwright integration are managed separately. See `docs/architecture.md` and `docs/backlog.md` for project boundaries and planned work.
 
 **Deployment is operator-authorized and gated by CI and deployment safety checks.** The latest confirmed deployment revision at the time of this documentation update is `8d1f9b506698275c4849abd6f5a186f19d2cc561` ([AC-166](https://github.com/leftyfb/agent-coordination/issues/706)). A green GitHub Actions run alone does not authorize deployment.
 

@@ -1,6 +1,6 @@
 # Prioritized backlog
 
-This backlog records the migrated project's state; it does not start implementation work.
+This backlog tracks planned work; it does not start implementation work.
 
 ## P0 — verified defects
 
@@ -13,7 +13,6 @@ This backlog records the migrated project's state; it does not start implementat
 - Provide a supported standalone CLI for catalog rendering, acquisition planning, report generation, status, and verification.
 - Define a portable storage layout and safe promotion/rollback workflow for verified content.
 - Add installation/test jobs on Ubuntu 24.04 and Ubuntu 26.04, including optional Kiwix integration.
-- Replace deployment-specific operator procedures in the retained historical role documentation with standalone instructions where applicable.
 
 ## P2 — proposed enhancements
 
@@ -23,10 +22,9 @@ This backlog records the migrated project's state; it does not start implementat
 - Add accessibility, localization, and responsive UI acceptance tests.
 - Add reproducible release archives and a supported upgrade/migration format.
 
-## Explicit non-goals for this migration
+## Current project boundaries
 
-- No Ansible role or playbook migration.
-- No nginx or systemd deployment implementation.
-- No production host integration.
-- No Projectwright integration.
-- No backlog implementation beyond the migration and standalone test harness.
+- This repository does not include an Ansible role or playbook.
+- Deployment automation is not provided; `deploy/` contains operator-reviewed examples.
+- Production host inventory, secrets, and Projectwright integration remain external.
+- Backlog items are proposals; each requires separate implementation and acceptance.
