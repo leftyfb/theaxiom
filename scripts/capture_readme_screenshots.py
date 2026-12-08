@@ -71,22 +71,11 @@ def _mvt_layer(name, keys=(), values=(), features=()):
 
 
 def demo_pmtiles():
-    # A tiny vector tile centered on a fabricated, unlabeled grid: no external
-    # map tiles or real location data are used for these README captures.
-    x, y = 1240, 1540
-    features = [
-        _line_feature(1, "major_road", "Main Road", [(x - 100, y), (x + 100, y)]),
-        _line_feature(2, "major_road", "Cross Street", [(x, y - 100), (x, y + 100)]),
-        _line_feature(3, "minor_road", "Side Street", [(x - 60, y - 70), (x + 60, y + 70)]),
-    ]
-    roads = _mvt_layer("roads", ("kind", "name"), ("major_road", "Main Road"), features)
-    trails = _mvt_layer("trails", features=())
-    earth = _mvt_layer("earth")
-    tile = _bytes_field(3, roads) + _bytes_field(3, trails) + _bytes_field(3, earth)
+    # Use the repository's proven one-tile PMTiles fixture. It contains an
+    # empty earth layer and no real map data or external tile dependencies.
+    tile = bytes((26, 10)) + b"\x0a\x05earth\x28\x80\x20"
     root = bytes((1, 0, 1, len(tile), 1))
-    metadata = json.dumps({"vector_layers": [
-        {"id": "roads", "fields": {"kind": "String", "name": "String"}},
-        {"id": "trails", "fields": {}}, {"id": "earth", "fields": {}}]}).encode()
+    metadata = json.dumps({"vector_layers": [{"id": "earth", "fields": {}}]}).encode()
     meta_offset = 127 + len(root)
     tile_offset = meta_offset + len(metadata)
     header = bytearray(127)
@@ -95,8 +84,6 @@ def demo_pmtiles():
                      tile_offset, len(tile), 1, 1, 1)
     header[96:102] = bytes((1, 1, 1, 1, 0, 0))
     struct.pack_into("<4i", header, 102, -1800000000, -850000000, 1800000000, 850000000)
-    header[118] = 7
-    struct.pack_into("<2i", header, 119, -710500000, 423500000)
     return bytes(header) + root + metadata + tile
 
 
@@ -269,7 +256,7 @@ def main():
             server.shutdown()
             server.server_close()
             worker.join(timeout=5)
-            queue_shutdown()
+            queue_shutdown.set()
     for path in output.glob("*.png"):
         compress_png(path)
     expected = {"homepage-desktop.png", "homepage-mobile.png", "search-results.png", "pdf-reader.png", "offline-map.png", "admin-sources.png"}
