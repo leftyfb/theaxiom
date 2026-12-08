@@ -70,12 +70,38 @@ def _mvt_layer(name, keys=(), values=(), features=()):
     return layer
 
 
+def _polygon_feature(fid, kind, points):
+    tags = _varint(0) + _varint(0) if kind else b""
+    geometry = bytearray(_varint(9) + _varint(_zigzag(points[0][0])) + _varint(_zigzag(points[0][1])))
+    geometry.extend(_varint(((len(points) - 1) << 3) | 2))
+    x, y = points[0]
+    for nx, ny in points[1:]:
+        geometry.extend(_varint(_zigzag(nx - x)) + _varint(_zigzag(ny - y)))
+        x, y = nx, ny
+    geometry.extend(_varint(15))
+    fields = _int_field(1, fid)
+    if tags:
+        fields += _bytes_field(2, tags)
+    return fields + _int_field(3, 3) + _bytes_field(4, bytes(geometry))
+
+
 def demo_pmtiles():
-    # Use the repository's proven one-tile PMTiles fixture. It contains an
-    # empty earth layer and no real map data or external tile dependencies.
-    tile = bytes((26, 10)) + b"\x0a\x05earth\x28\x80\x20"
+    # Synthetic, unlabeled vector map centered at 0,0; no external tiles or
+    # real geographic features are used for these README captures.
+    earth = _mvt_layer("earth", features=[_polygon_feature(1, None, [(0, 0), (4096, 0), (4096, 4096), (0, 4096)])])
+    park = _mvt_layer("landuse", keys=("kind",), values=("park",), features=[
+        _polygon_feature(2, "park", [(2230, 1650), (2750, 1650), (2750, 2020), (2230, 2020)])])
+    water = _mvt_layer("water", keys=("kind",), values=("lake",), features=[
+        _polygon_feature(3, "lake", [(1300, 2250), (1900, 2250), (1900, 2700), (1300, 2700)])])
+    roads = _mvt_layer("roads", ("kind", "name"), ("major_road", "Demo Road"), [
+        _line_feature(4, "major_road", "Demo Road", [(1400, 2050), (3100, 2050)]),
+        _line_feature(5, "major_road", "Demo Road", [(2050, 1300), (2050, 2900)])])
+    tile = b"".join(_bytes_field(3, layer) for layer in (earth, park, water, roads))
     root = bytes((1, 0, 1, len(tile), 1))
-    metadata = json.dumps({"vector_layers": [{"id": "earth", "fields": {}}]}).encode()
+    metadata = json.dumps({"vector_layers": [
+        {"id": "earth", "fields": {}}, {"id": "landuse", "fields": {"kind": "String"}},
+        {"id": "water", "fields": {"kind": "String"}},
+        {"id": "roads", "fields": {"kind": "String", "name": "String"}}]}).encode()
     meta_offset = 127 + len(root)
     tile_offset = meta_offset + len(metadata)
     header = bytearray(127)
@@ -84,6 +110,8 @@ def demo_pmtiles():
                      tile_offset, len(tile), 1, 1, 1)
     header[96:102] = bytes((1, 1, 1, 1, 0, 0))
     struct.pack_into("<4i", header, 102, -1800000000, -850000000, 1800000000, 850000000)
+    header[118] = 3
+    struct.pack_into("<2i", header, 119, 0, 0)
     return bytes(header) + root + metadata + tile
 
 
