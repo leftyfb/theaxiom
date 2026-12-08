@@ -15,7 +15,10 @@ import threading
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from PIL import Image
+try:
+    from PIL import Image
+except ImportError:
+    Image = None
 from playwright.sync_api import expect, sync_playwright
 
 from theaxiom import admin_api, admin_sessions, catalog_store, pdf_source, publication, storage, storage_settings, zim_jobs, zim_source
@@ -151,8 +154,9 @@ def add_map(catalog, source_id, data, *, title, overlay=False):
 
 
 def compress_png(path):
-    image = Image.open(path).convert("RGB")
-    image.save(path, format="PNG", optimize=True, compress_level=9)
+    if Image is not None:
+        image = Image.open(path).convert("RGB")
+        image.save(path, format="PNG", optimize=True, compress_level=9)
 
 
 def main():
