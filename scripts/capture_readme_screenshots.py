@@ -224,7 +224,8 @@ def main():
                     expect(page.get_by_role("heading", name="The Axiom")).to_be_visible()
                     expect(page.locator(".collection-tile")).to_have_count(2)
                     page.locator(".collection-tile").filter(has_text="Preparedness").locator("summary").click()
-                    expect(page.locator(".collection-members")).to_be_visible()
+                    prepared = page.locator(".collection-tile").filter(has_text="Preparedness")
+                    expect(prepared.locator(".collection-members")).to_be_visible()
                     page.screenshot(path=str(output / "homepage-desktop.png"), full_page=True)
 
                     page.goto(base + "/search?q=water")
