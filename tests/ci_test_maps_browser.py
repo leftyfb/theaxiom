@@ -56,9 +56,12 @@ def main():
         publication.save(sid, True)
         for source_id, role, title in (("reader-contours", "contours", "Fixture contours"),
                                        ("reader-contours-two", "contours", "Fixture second region"),
-                                       ("reader-trails", "trails", "Fixture trails")):
+                                       ("reader-trails", "trails", "Fixture Massachusetts"),
+                                       ("reader-trails-two", "trails", "Fixture New Hampshire")):
             overlay_config = dict(config, title=title, publisher="US Geological Survey",
-                                  map_overlay=role, map_overlay_layer="earth")
+                                  map_overlay=role, map_overlay_layer="earth",
+                                  edition="2026-02-12",
+                                  provenance=f"USGS TNM product {source_id}; published 2026-02-12; https://example.org/{source_id}.zip")
             catalog.mutate("add", source_id, overlay_config, catalog.get()["revision"])
             overlay_artifact = zim_source.install_stream(source_id, overlay_config, BytesIO(data))
             zim_jobs.save(dict(source_id=source_id, state="completed", active=False,
@@ -103,8 +106,34 @@ def main():
                             trails = page.get_by_label("Trails · US Geological Survey")
                             trails.check()
                             expect(page.locator("#map-layer-legend li")).to_have_count(1)
+                            page.locator("#map-layers > summary").click()
+                            info = page.get_by_role("button", name="Map attribution and information")
+                            panel = page.locator("#map-attribution-panel")
+                            expect(panel).to_be_hidden()
+                            assert "USGS TNM product" not in page.locator(".maplibregl-ctrl-attrib").inner_text()
+                            info.click()
+                            expect(panel).to_be_visible()
+                            expect(panel.locator("article")).to_have_count(2)
+                            expect(panel.get_by_text("Fixture Massachusetts", exact=True)).to_be_visible()
+                            expect(panel.get_by_text("Fixture New Hampshire", exact=True)).to_be_visible()
+                            expect(panel.get_by_role("link", name="https://example.org/reader-trails.zip")).to_have_attribute("href", "https://example.org/reader-trails.zip")
+                            assert page.evaluate("""() => {
+                                const p = document.getElementById('map-attribution-panel').getBoundingClientRect();
+                                const gps = document.querySelector('.maplibregl-ctrl-geolocate').getBoundingClientRect();
+                                return p.left >= 0 && p.right < gps.left && p.bottom <= innerHeight;
+                            }""")
+                            page.keyboard.press("Escape")
+                            expect(panel).to_be_hidden()
+                            expect(info).to_be_focused()
+                            info.click()
+                            panel.get_by_role("button", name="Close").click()
+                            expect(panel).to_be_hidden()
+                            page.locator("#map-layers > summary").click()
                             trails.uncheck()
                             expect(page.locator("#map-layer-legend")).to_be_hidden()
+                            info.click()
+                            expect(panel.get_by_text("No additional overlays enabled.")).to_be_visible()
+                            panel.get_by_role("button", name="Close").click()
                             expect(page.locator("canvas.maplibregl-canvas")).to_be_visible()
                             paths = page.get_by_label("OSM walking paths")
                             cycling = page.get_by_label("OSM cycling paths")

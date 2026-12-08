@@ -3,6 +3,76 @@ const element = document.getElementById('map');
 const message = document.getElementById('map-error');
 const panel = document.getElementById('map-layers');
 const legend = document.getElementById('map-layer-legend');
+const attribution = document.getElementById('map-attribution');
+const attributionBody = document.getElementById('map-overlay-attribution');
+function closeAttribution() {
+    attribution.open = false;
+    attribution.querySelector('summary').focus();
+}
+document.getElementById('map-attribution-close').addEventListener('click', closeAttribution);
+attribution.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && attribution.open) {
+        event.preventDefault();
+        closeAttribution();
+    }
+});
+function appendProvenance(parent, text) {
+    // Treat catalog metadata as text; only validated HTTP(S) URLs become links.
+    const parts = String(text || '').split(/(https?:\/\/[^\s;<>]+)/gi);
+    for (const part of parts) {
+        if (/^https?:\/\//i.test(part)) {
+            try {
+                const url = new URL(part);
+                if (['https:', 'http:'].includes(url.protocol) && !url.username && !url.password) {
+                    const link = document.createElement('a');
+                    link.href = url.href;
+                    link.textContent = part;
+                    link.target = '_blank';
+                    link.rel = 'noopener noreferrer';
+                    parent.append(link);
+                    continue;
+                }
+            } catch (_) { /* Preserve malformed metadata as plain text. */ }
+        }
+        parent.append(document.createTextNode(part));
+    }
+}
+function renderAttribution(groups, activeGroups) {
+    attributionBody.replaceChildren();
+    const active = groups.filter(group => activeGroups.has(group.key));
+    if (!active.length) {
+        const empty = document.createElement('p');
+        empty.textContent = 'No additional overlays enabled.';
+        attributionBody.append(empty);
+        return;
+    }
+    for (const group of active) {
+        const heading = document.createElement('h3');
+        heading.textContent = group.provider + ' · ' + (group.role === 'trails' ? 'Trails' : group.role);
+        attributionBody.append(heading);
+        const seen = new Set();
+        for (const overlay of group.overlays) {
+            const key = JSON.stringify([overlay.coverage, overlay.edition, overlay.attribution]);
+            if (seen.has(key)) continue;
+            seen.add(key);
+            const row = document.createElement('article');
+            const title = document.createElement('strong');
+            title.textContent = overlay.coverage || overlay.title;
+            row.append(title);
+            if (overlay.edition) {
+                const edition = document.createElement('p');
+                edition.textContent = 'Edition: ' + overlay.edition;
+                row.append(edition);
+            }
+            if (overlay.attribution && overlay.attribution !== group.provider) {
+                const provenance = document.createElement('p');
+                appendProvenance(provenance, overlay.attribution);
+                row.append(provenance);
+            }
+            attributionBody.append(row);
+        }
+    }
+}
 const osmIds = {paths: ['axiom-paths', 'axiom-path-names'], cycling: ['axiom-cycleways']};
 const paint = {
     trails: {'line-color': '#ad3550', 'line-width': 2.5, 'line-dasharray': [3, 1]},
@@ -61,7 +131,7 @@ try {
         const archive = new URL(overlay.archive, window.location.origin).href;
         const source = 'overlay-' + overlay.id;
         style.sources[source] = {type: 'vector', url: 'pmtiles://' + archive,
-            attribution: overlay.attribution || overlay.provider || overlay.title};
+            attribution: String(overlay.provider || 'Overlay data').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))};
         style.layers.push({id: source + '-line', type: 'line', source, 'source-layer': overlay.layer,
             layout: {visibility: 'none', 'line-cap': 'round', 'line-join': 'round'},
             paint: paint[overlay.role] || {'line-color': '#8050a0', 'line-width': 2}});
@@ -87,6 +157,7 @@ try {
     map.on('error', fail);
     map.once('load', () => {
         const options = document.getElementById('map-layer-options');
+        const activeGroups = new Set();
         function renderLegend() {
             legend.replaceChildren();
             for (const input of options.querySelectorAll('input:checked')) {
@@ -97,7 +168,7 @@ try {
             }
             legend.hidden = !legend.children.length;
         }
-        function option(role, label, ids, detail, initially = false) {
+        function option(role, label, ids, detail, initially = false, groupKey = null) {
             const item = document.createElement('div');
             item.className = 'layer-option';
             const wrapper = document.createElement('label');
@@ -115,6 +186,11 @@ try {
             input.addEventListener('change', () => {
                 for (const id of ids) map.setLayoutProperty(id, 'visibility', input.checked ? 'visible' : 'none');
                 panel.dataset.enabled = String(options.querySelectorAll('input:checked').length);
+                if (groupKey) {
+                    if (input.checked) activeGroups.add(groupKey);
+                    else activeGroups.delete(groupKey);
+                }
+                renderAttribution(groups, activeGroups);
                 renderLegend();
             });
             options.append(item);
@@ -128,8 +204,9 @@ try {
                 group.overlays.length + ' installed region' + (group.overlays.length === 1 ? '' : 's') + ': ' +
                 group.overlays.map(o => o.coverage || o.title).join(', ') +
                 '. ' + [...new Set(group.overlays.map(o => o.edition).filter(Boolean))].join(', '),
-                group.overlays.some(o => o.id === element.dataset.selectedOverlay));
+                group.overlays.some(o => o.id === element.dataset.selectedOverlay), group.key);
         }
+        renderAttribution(groups, activeGroups);
         renderLegend();
     });
     map.once('idle', () => { element.dataset.ready = 'true'; });
