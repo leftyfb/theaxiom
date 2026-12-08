@@ -4,9 +4,8 @@ name: Ensure CI runs for main
 # This small fallback checks whether Application CI has already been scheduled
 # for the current main SHA before dispatching it. No deployment occurs here.
 on:
-  schedule:
-    # GitHub schedules are best-effort; offset from the top of the hour.
-    - cron: '2-59/5 * * * *'
+  # Scheduled trigger is retired after local Tux fallback verification.
+  # Keep manual dispatch available for recovery.
   workflow_dispatch:
 
 permissions:
