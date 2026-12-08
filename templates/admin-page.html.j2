@@ -3162,12 +3162,18 @@
             const cancel = card.querySelector('[data-batch-cancel]');
             const detail = card.querySelector('[data-batch-feedback]');
             const retry = documentRetries?.[card.dataset.sourceId];
-            const label = job?.stop && job.state === 'running' ? 'Stopping batch download' :
+            const deleting = job?.operation === 'delete-files';
+            const pendingDeletion = deleting && ['queued','running'].includes(job.state);
+            const indicator = card.querySelector('[data-deletion-busy]');
+            if (indicator && card.dataset.deletePosting !== 'true') indicator.hidden = !pendingDeletion;
+            card.dataset.deletionPending = String(!!pendingDeletion);
+            const label = deleting ? (pendingDeletion ? 'Deleting…' : job.state === 'completed' ? 'Files deleted' : 'Deletion incomplete') :
+              job?.stop && job.state === 'running' ? 'Stopping batch download' :
               retry ? (retry.state === 'retrying' ? 'Waiting to retry' : 'Downloading') +
                 ' · automatic retry ' + retry.automatic_retry_count + ' of 3' : queueStates[job?.state] || '';
             if (badge.textContent !== label) badge.textContent = label;
             badge.hidden = !label;
-            cancel.hidden = !job || !!job.stop || !['queued', 'running'].includes(job.state);
+            cancel.hidden = deleting || !job || !!job.stop || !['queued', 'running'].includes(job.state);
             cancel.dataset.jobId = job?.id || '';
             const message = detail.dataset.error || (label ? job?.detail || '' : '');
             detail.hidden = !message;
@@ -4318,6 +4324,7 @@
       document.querySelectorAll('[data-delete-downloads]').forEach(button => button.addEventListener('click', async () => {
         if (button.disabled) return;
         const card = button.closest('.source-card');
+        if (card.dataset.deletePosting === 'true' || card.dataset.deletionPending === 'true') return;
         const feedback = card.querySelector('[data-delete-feedback]');
         const payload = {source_id: card.dataset.sourceId, action: 'delete-downloaded-files', revision};
         async function request(data) {
@@ -4836,7 +4843,7 @@
       function controls(card, source, acquisitionStale = false) {
         const field = name => card.querySelector('[data-field="' + name + '"]');
         const pub = source?.publication;
-        const blocked = source?.mutation_blocked !== false || !!pub?.error || card.dataset.nativeBusy === 'true' || card.dataset.deletePosting === 'true';
+        const blocked = source?.mutation_blocked !== false || !!pub?.error || card.dataset.nativeBusy === 'true' || card.dataset.deletePosting === 'true' || card.dataset.deletionPending === 'true';
         card.querySelector('[data-catalog-edit]').disabled = blocked;
         card.querySelector('[data-catalog-remove]').disabled = blocked;
         if (['pdf','epub'].includes(card.dataset.filterFormat)) {

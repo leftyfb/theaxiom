@@ -3022,6 +3022,10 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 pass  # Source profiles remain available when queue status is unknown.
         sources = []
         document_pending = set()
+        try:
+            deletions = {row["source_id"]: row for row in acquisition_queue.deletion_jobs()}
+        except (OSError, sqlite3.Error):
+            deletions = {}
         if any(row["configuration"]["format"] in document_replacement.FORMATS for row in catalog["sources"]):
             try:
                 document_pending = {job["source_id"] for job in acquisition_queue.status()
@@ -3198,7 +3202,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                                 discovery=discovery, automatic_update=automatic, rights=source_rights.describe(record),
                                 document_capability=document_capability.status(record), kolibri=native_status, catalog_status=catalog_status,
                                 installed_verified=verified, installed_edition=installed_edition,
-                                publication=state, mutation_blocked=busy,
+                                publication=state, mutation_blocked=busy or deletions.get(sid, {}).get("state") in acquisition_queue.PENDING,
+                                deletion=deletions.get(sid),
                                 publication_filter=publication_filter, download_filter=download_filter))
             if timings is not None:
                 kind = record["configuration"].get("format")
@@ -3791,6 +3796,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                         local_job = zim_jobs.status(sid)
                         if local_job and local_job.get("active"):
                             busy = True
+                    if acquisition_queue.deletion_pending(sid):
+                        raise catalog_store.CatalogError("Source deletion is pending")
                     unpublished = False
                     if existing and existing["configuration"].get("format") == "kolibri":
                         manager = kolibri_admin.configured()
@@ -3892,8 +3899,11 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             with publication.LOCK:
                 try:
                     catalog = SOURCE_CATALOG.get()
-                except (catalog_store.CatalogError, OSError):
-                    self._send_json(503, {"error": "source catalog unavailable"})
+                    if acquisition_queue.deletion_pending(source_id):
+                        self._send_json(409, {"error": "Source deletion is pending"})
+                        return
+                except (catalog_store.CatalogError, OSError, sqlite3.Error):
+                    self._send_json(503, {"error": "source catalog or queue unavailable"})
                     return
                 if data["revision"] != catalog["revision"]:
                     self._send_json(409, {"error": "catalog revision changed"})
@@ -4031,6 +4041,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
 
     def _check_storage_change(self):
         """Check local acquisition records without probing the managed mount."""
+        if any(row["state"] in acquisition_queue.PENDING for row in acquisition_queue.deletion_jobs()):
+            raise BlockingIOError("Source deletion is pending")
         manager = kolibri_admin.configured()
         if manager and (manager.active or manager.registry.pending.exists()
                 or any(any(manager.read(path.stem).get(key) for key in ("installed", "partial", "legacy_packages", "native_pending")) for path in manager.state.glob("*.json"))):
@@ -4389,6 +4401,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             return
         with publication.LOCK:
             try:
+                if acquisition_queue.deletion_pending(sid):
+                    raise ValueError("Source deletion is pending")
                 catalog = SOURCE_CATALOG.get()
                 if revision != catalog["revision"]:
                     raise ValueError("Catalog changed. Reload and review the staged update.")
@@ -4443,6 +4457,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             return
         with publication.LOCK:
             try:
+                if acquisition_queue.deletion_pending(sid):
+                    raise ValueError("Source deletion is pending")
                 catalog = SOURCE_CATALOG.get()
                 if revision != catalog["revision"]:
                     raise ValueError("Catalog changed. Reload and review the update again.")
@@ -4507,6 +4523,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             return
         with publication.LOCK:
             try:
+                if acquisition_queue.deletion_pending(sid):
+                    raise ValueError("Source deletion is pending")
                 catalog = SOURCE_CATALOG.get()
                 if data["revision"] != catalog["revision"]:
                     raise ValueError("catalog revision changed")

@@ -138,6 +138,18 @@ def status():
             "SELECT id, source_id, title, operation, bytes, state, stop, detail FROM jobs ORDER BY rowid DESC")]
 
 
+def deletion_jobs():
+    """Latest deletion reservation per source, including terminal outcomes."""
+    with database() as db:
+        return [dict(row) for row in db.execute("""SELECT id, source_id, operation, state, detail
+            FROM jobs WHERE rowid IN (SELECT MAX(rowid) FROM jobs
+            WHERE operation = 'delete-files' GROUP BY source_id)""")]
+
+
+def deletion_pending(sid):
+    return any(row["source_id"] == sid and row["state"] in PENDING for row in deletion_jobs())
+
+
 def latest_update_jobs():
     """Latest update outcome per source, for lightweight admin status polling."""
     with database() as db:
