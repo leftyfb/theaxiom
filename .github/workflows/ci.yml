@@ -69,19 +69,6 @@ jobs:
         run: python tests/ci_test_nginx_auth.py
       - name: Install pinned offline PDF.js renderer for reader fixtures
         run: npm install --no-save --prefix "$RUNNER_TEMP/pdfjs" pdfjs-dist@6.5.438
-      - name: Capture README screenshots from isolated demo content
-        if: ${{ github.event_name == 'pull_request' }}
-        env:
-          AXIOM_SCREENSHOT_DIR: ${{ runner.temp }}/axiom-readme-screenshots
-          AXIOM_TEST_PDFJS_ROOT: ${{ runner.temp }}/pdfjs/node_modules/pdfjs-dist
-        run: python scripts/capture_readme_screenshots.py
-      - name: Upload README screenshots
-        if: ${{ always() && github.event_name == 'pull_request' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: readme-ui-screenshots
-          path: ${{ runner.temp }}/axiom-readme-screenshots/
-          if-no-files-found: ignore
       - name: Run real PDF and EPUB Chromium reader regression
         env:
           AXIOM_BROWSER_ARTIFACTS: ${{ runner.temp }}/axiom-browser
