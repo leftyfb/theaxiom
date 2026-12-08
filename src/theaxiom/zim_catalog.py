@@ -392,8 +392,12 @@ def status_for_catalog(records, *, enabled=None, job_snapshot=None):
 
 
 def status(record, records, *, manifest_matches=None, expected_manifest=None, reader_names=None,
-           installed_snapshot=None, enabled_snapshot=None):
-    """User-visible publication state for a generic, acquired ZIM."""
+           installed_snapshot=None, enabled_snapshot=None, resolve_location=None):
+    """User-visible publication state for a generic, acquired ZIM.
+
+    An optional request-local resolver can retain the exact validated reader
+    destination for a redirect without performing the same OPDS lookup twice.
+    """
     sid = record["source_id"]
     path = "/read/zim/" + sid
     result = {"enabled": False, "verified": False, "serving": False,
@@ -417,7 +421,7 @@ def status(record, records, *, manifest_matches=None, expected_manifest=None, re
         if acknowledged:
             book_id = Path(artifact["filename"]).stem
             if reader_names is None:
-                ready = bool(publication.reader_location(GENERIC_READER, book_id))
+                ready = bool((resolve_location or publication.reader_location)(GENERIC_READER, book_id))
             elif publication.valid_book_id(book_id):
                 ready = book_id in (reader_names() or ())
         diagnostic = activation_failure

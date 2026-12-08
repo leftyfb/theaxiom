@@ -1971,14 +1971,22 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             try:
                 records = SOURCE_CATALOG.get()["sources"]
                 record = next((r for r in records if r["source_id"] == sid), None)
-                state = zim_catalog.status(record, records) if record else None
+                location = None
+                def resolve_location(route, book):
+                    nonlocal location
+                    location = publication.reader_location(route, book)
+                    return location
+                state = zim_catalog.status(record, records, resolve_location=resolve_location) if record else None
                 if not state or not state["published"]:
                     self._send_json(403, {"error": "ZIM collection unavailable"})
                     return
-                book = zim_catalog.source_content_name(record)
-                location = publication.reader_location(zim_catalog.GENERIC_READER, book) if book else None
                 if location is None:
                     self._send_json(503, {"error": "ZIM reader entry unavailable"})
+                    return
+                # Recheck current intent before redirecting. Direct reader
+                # requests independently enforce the acknowledged generation.
+                if not publication.load().get(sid, False):
+                    self._send_json(403, {"error": "ZIM collection unavailable"})
                     return
             except (OSError, ValueError, catalog_store.CatalogError):
                 self._send_json(503, {"error": "ZIM publication state unavailable"})

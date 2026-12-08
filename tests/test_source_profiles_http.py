@@ -848,6 +848,34 @@ def test_readding_wikipedia_uses_the_generic_zim_lifecycle(app, monkeypatch):
     assert 'href="/read/wikipedia-en"' not in request("/")
 
 
+def test_zim_entry_resolves_reader_once_and_rechecks_intent(app, monkeypatch):
+    request, _ = app
+    publication.save(SID, True)
+    reader = Mock(return_value="/zim/viewer#fixture/")
+    monkeypatch.setattr(publication, "reader_location", reader)
+    redundant = Mock(side_effect=AssertionError("Do not re-read the installed archive for redirect"))
+    monkeypatch.setattr(admin_api.zim_catalog, "source_content_name", redundant)
+    assert request("/read/zim/" + SID, status=302) == "/zim/viewer#fixture/"
+    reader.assert_called_once()
+    redundant.assert_not_called()
+
+    # A failed resolution must never issue a redirect.
+    reader.reset_mock()
+    reader.return_value = None
+    request("/read/zim/" + SID, status=403)
+    reader.assert_called_once()
+
+    # Publication changes while OPDS is being resolved fail closed.
+    def revoked(*args):
+        publication.save(SID, False)
+        return "/zim/viewer#fixture/"
+    reader.side_effect = revoked
+    request("/read/zim/" + SID, status=403)
+    reader.reset_mock()
+    request("/read/zim/" + SID, status=403)
+    reader.assert_not_called()
+
+
 def test_wikipedia_seed_title_is_independent_of_edition_and_search(app, monkeypatch):
     from theaxiom import search
 
