@@ -1,7 +1,7 @@
 """Chromium browser regression against the real admin HTTP handler.
 
 Runs on isolated loopback with temporary catalog, credentials and configuration.
-Never connects to production host or opens a production archive.
+Never connects to the production host or opens a production archive.
 """
 import json
 from base64 import b64decode
