@@ -198,7 +198,7 @@ def main():
                 browser = playwright.chromium.launch(headless=True, args=["--enable-unsafe-swiftshader"])
                 try:
                     page = browser.new_page(viewport={"width": 1366, "height": 900},
-                                            geolocation={"latitude": 42.35, "longitude": -71.05, "accuracy": 10},
+                                            geolocation={"latitude": 0, "longitude": 0, "accuracy": 10},
                                             permissions=["geolocation"])
                     external = []
                     def local_only(route):
