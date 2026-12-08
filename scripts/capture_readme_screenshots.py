@@ -243,7 +243,7 @@ def main():
                     expect(prepared.locator(".collection-members")).to_be_visible()
                     page.screenshot(path=str(output / "homepage-desktop.png"), full_page=True)
 
-                    page.goto(base + "/search?q=water")
+                    page.goto(base + "/search?q=water&collection=preparedness")
                     result = page.locator('a[href^="/api/library/pdf/clean-water-guide"]')
                     expect(result).to_be_visible(timeout=20000)
                     page.screenshot(path=str(output / "search-results.png"), full_page=True)
