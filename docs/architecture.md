@@ -9,7 +9,7 @@ The repository contains standard Nginx, systemd and public web-root examples und
 ## Runtime boundaries
 
 - `src/theaxiom/`: importable Python application modules and POC command implementations.
-- `templates/`: application-rendered catalog, document, homepage, manifest, and acquisition-plan templates. Deployment templates were not migrated.
+- `templates/`: application-rendered catalog, document, homepage, manifest, and acquisition-plan templates. Deployment examples are maintained under `deploy/`.
 - `scripts/`: operator/developer utilities that operate on explicit paths and local HTTP endpoints.
 - `fixtures/`: small deterministic content and captured POC artifacts used for offline tests.
 - `schemas/`: JSON schemas for generated evidence, status, and update reports.
