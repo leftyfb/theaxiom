@@ -387,6 +387,74 @@ def test_async_deletion_recovery_does_not_replay(app, monkeypatch):
     assert source(request("/api/sources"))["source_id"] == SID
 
 
+@pytest.mark.parametrize("file_count", [1, 128])
+def test_async_file_deletion_progress_and_partial_failure(app, tmp_path, monkeypatch, file_count):
+    from contextlib import contextmanager
+    from pathlib import Path
+    import os
+    request, _ = app
+    directory = tmp_path / "deletion-fixture"
+    directory.mkdir()
+    names = [f"fixture-{i}.zim" for i in range(file_count)]
+    for name in names:
+        with (directory / name).open("wb") as stream:
+            stream.truncate(1024 * 1024 * (1 if file_count == 1 else 64))
+
+    @contextmanager
+    def opened(sid):
+        fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+        files = [(p.name, p.open("rb"), p.stat().st_size)
+                 for p in sorted(directory.iterdir())]
+        try:
+            yield fd, files
+        finally:
+            for _, stream, _ in files:
+                stream.close()
+            os.close(fd)
+
+    monkeypatch.setattr(admin_api.zim_jobs, "downloaded_zim", opened)
+    monkeypatch.setattr(admin_api.zim_jobs, "remove_structured_index_for", lambda *_: None)
+    monkeypatch.setattr(admin_api.zim_jobs, "forget_deleted_installation", lambda *_: None)
+    monkeypatch.setattr(admin_api.zim_refresh, "schedule", lambda *_: None)
+    monkeypatch.setattr(admin_api.source_activity, "prepare_delete", lambda *a, **kw: "fixture")
+    monkeypatch.setattr(admin_api.source_activity, "finish_delete", lambda *_: None)
+    queue = admin_api.acquisition_queue
+    observed = []
+    original_unlink = admin_api.pdf_source.unlink_managed_file
+    def unlink(fd, stream, name):
+        observed.append(queue.status()[0]["detail"])
+        if file_count > 1 and len(observed) == 3:
+            raise OSError("fixture failure")
+        original_unlink(fd, stream, name)
+    monkeypatch.setattr(admin_api.pdf_source, "unlink_managed_file", unlink)
+    revision = request("/api/sources")["revision"]
+    payload = dict(source_id=SID, action="delete-downloaded-files", revision=revision)
+    plan = request("/api/action", payload)
+    confirmed = dict(payload, confirmation=plan["confirmation"])
+    before = time.perf_counter()
+    accepted = request("/api/action", confirmed, status=202,
+                       extra_headers={"X-Axiom-Async-Deletion": "1"})
+    acknowledgment = time.perf_counter() - before
+    assert len(list(directory.iterdir())) == file_count
+    assert source(request("/api/sources"))["mutation_blocked"]
+    request("/api/action", confirmed, status=409,
+            extra_headers={"X-Axiom-Async-Deletion": "1"})
+    before = time.perf_counter()
+    assert queue.run_next(admin_api._execute_batch_job, threading.Event())
+    execution = time.perf_counter() - before
+    result = next(row for row in queue.status() if row["id"] == accepted["job_id"])
+    print(f"deletion fixture files={file_count} acknowledgment={acknowledgment:.4f}s execution={execution:.4f}s")
+    if file_count == 1:
+        assert result["state"] == "completed"
+        assert not list(directory.iterdir())
+    else:
+        assert result["state"] == "failed"
+        assert "2 file(s)" in result["detail"]
+        assert len(list(directory.iterdir())) == file_count - 2
+        assert observed[1] == f"Removed 1 of {file_count} files"
+    assert source(request("/api/sources"))["source_id"] == SID
+
+
 def test_group_api_bulk_membership_and_revision(app):
     request, _ = app
     catalog = request("/api/sources")
