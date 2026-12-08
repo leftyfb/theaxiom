@@ -93,15 +93,20 @@ def demo_pmtiles():
         _polygon_feature(2, "park", [(2230, 1650), (2750, 1650), (2750, 2020), (2230, 2020)])])
     water = _mvt_layer("water", keys=("kind",), values=("lake",), features=[
         _polygon_feature(3, "lake", [(1300, 2250), (1900, 2250), (1900, 2700), (1300, 2700)])])
+    landcover = _mvt_layer("landcover", keys=("kind",), values=("grassland",), features=[
+        _polygon_feature(6, "grassland", [(550, 850), (1700, 850), (1950, 1550), (1500, 2150), (600, 1950)])])
+    trails = _mvt_layer("trails", ("kind", "name"), ("path", "Demo Trail"), [
+        _line_feature(7, "path", "Demo Trail", [(950, 1050), (1150, 1450), (1450, 1550), (1720, 1950)])])
     roads = _mvt_layer("roads", ("kind", "name"), ("major_road", "Demo Road"), [
         _line_feature(4, "major_road", "Demo Road", [(1400, 2050), (3100, 2050)]),
         _line_feature(5, "major_road", "Demo Road", [(2050, 1300), (2050, 2900)])])
-    tile = b"".join(_bytes_field(3, layer) for layer in (earth, park, water, roads))
+    tile = b"".join(_bytes_field(3, layer) for layer in (earth, landcover, park, water, roads, trails))
     root = b"".join(_varint(value) for value in (1, 0, 1, len(tile), 1))
     metadata = json.dumps({"vector_layers": [
         {"id": "earth", "fields": {}}, {"id": "landuse", "fields": {"kind": "String"}},
-        {"id": "water", "fields": {"kind": "String"}},
-        {"id": "roads", "fields": {"kind": "String", "name": "String"}}]}).encode()
+        {"id": "water", "fields": {"kind": "String"}}, {"id": "landcover", "fields": {"kind": "String"}},
+        {"id": "roads", "fields": {"kind": "String", "name": "String"}},
+        {"id": "trails", "fields": {"kind": "String", "name": "String"}}]}).encode()
     meta_offset = 127 + len(root)
     tile_offset = meta_offset + len(metadata)
     header = bytearray(127)
@@ -257,6 +262,8 @@ def main():
                     expect(page.locator("#map")).to_have_attribute("data-ready", "true", timeout=25000)
                     page.locator("#map-layers > summary").click()
                     expect(page.locator("#map-layer-options input")).to_have_count(3)
+                    page.get_by_label("Trails · Other").check()
+                    expect(page.locator("#map-layer-legend li")).to_have_count(1)
                     page.screenshot(path=str(output / "offline-map.png"), full_page=True)
 
                     page.goto(base + "/admin/login")
