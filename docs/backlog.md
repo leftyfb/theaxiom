@@ -1,6 +1,6 @@
 # Prioritized backlog
 
-This backlog records the migrated project's state; it does not start implementation work.
+This backlog tracks planned work; it does not start implementation work.
 
 ## P0 — verified defects
 
