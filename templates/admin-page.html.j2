@@ -639,8 +639,8 @@
       .admin-stat strong { font-size:1.25rem; }
       .admin-attention .button { margin-left:0; }
       .admin-shell .settings-layout { display:block; }
-      .settings-jump { position:static; display:flex; flex-wrap:nowrap; overflow-x:auto; gap:.25rem; margin-bottom:.8rem; }
-      .settings-jump a { white-space:nowrap; padding:.5rem .65rem; font-size:.82rem; }
+      .settings-jump { position:static; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.25rem; margin-bottom:.8rem; }
+      .settings-jump a { min-width:0; padding:.5rem .65rem; font-size:.82rem; }
       .settings-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
       .settings-fields { grid-template-columns:1fr; }
       #filtered-action-feedback { bottom:4.5rem; }
