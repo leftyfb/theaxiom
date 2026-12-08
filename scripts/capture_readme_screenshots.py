@@ -221,7 +221,8 @@ def main():
                     page.screenshot(path=str(output / "search-results.png"), full_page=True)
                     result.click()
                     expect(page.locator("#page")).to_have_value("1")
-                    expect(page.locator("canvas")).to_be_visible()
+                    expect(page.locator("#message")).to_have_text("")
+                    expect(page.locator("#text-layer")).to_contain_text("Clean Water Field Guide")
                     page.screenshot(path=str(output / "pdf-reader.png"), full_page=True)
 
                     page.goto(base + "/api/library/pmtiles/offline-map")
