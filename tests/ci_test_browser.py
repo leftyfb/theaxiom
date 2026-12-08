@@ -2703,8 +2703,11 @@ def exercise_batch_update_journey(browser, viewport):
         toolbar = page.get_by_role("navigation", name="Administration tools")
         expect(page.locator("#review-updates-link")).to_have_count(0)
         expect(toolbar.locator("[data-header-updates]")).to_be_hidden()
-        toolbar.get_by_text("Sources ▾").click()
-        toolbar.get_by_role("link", name="Updates").click()
+        if viewport["width"] > 640:
+            page.locator(".admin-sidebar").get_by_role("link", name="Updates").click()
+        else:
+            toolbar.get_by_text("Sources ▾").click()
+            toolbar.get_by_role("link", name="Updates").click()
         expect(page).to_have_url("http://fixture.local/admin/updates")
         review = page.locator("#update-review")
         check_all = page.locator("#check-all-updates")
