@@ -170,6 +170,8 @@ def main():
         catalog = catalog_store.CatalogStore(root / "sources.json", seed_defaults=False)
         stack.enter_context(patch.object(admin_api, "SOURCE_CATALOG", catalog))
         stack.enter_context(patch.object(admin_api, "ADMIN_SESSIONS", admin_sessions.Sessions()))
+        if os.environ.get("AXIOM_TEST_PDFJS_ROOT"):
+            stack.enter_context(patch.object(admin_api, "PDFJS_ROOT", Path(os.environ["AXIOM_TEST_PDFJS_ROOT"])))
         credential = root / "credentials"
         PasswordStore.initialize(credential, "temporary-screenshot-fixture-only")
         add_document(catalog, disk, "clean-water-guide", "Clean Water Field Guide",
