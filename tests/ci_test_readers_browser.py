@@ -616,6 +616,7 @@ def main():
             server.axiom_config = ServerConfig(host, port, frozenset({f"{host}:{port}"}),
                                                "admin", PasswordStore(credential))
             server.acquisition_monitor = SimpleNamespace(snapshot=lambda: {"stale": False, "acquisitions": []})
+            queue_shutdown = admin_api.acquisition_queue.start(admin_api._execute_batch_job)
             worker = threading.Thread(target=server.serve_forever, daemon=True)
             worker.start()
             try:
@@ -664,6 +665,7 @@ def main():
                     finally:
                         browser.close()
             finally:
+                queue_shutdown.set()
                 server.shutdown()
                 server.server_close()
                 worker.join(timeout=5)
