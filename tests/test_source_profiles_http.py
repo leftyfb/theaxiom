@@ -342,6 +342,20 @@ def test_remove_published_zim_automatically(app, tmp_path, monkeypatch, caplog):
     assert "fixture failure" not in caplog.text
 
 
+def test_remove_summary_skips_profile_regeneration(app, monkeypatch):
+    request, _ = app
+    catalog = request("/api/sources")
+    def unexpected(*args, **kwargs):
+        pytest.fail("Removal summary must not regenerate source profiles")
+    with monkeypatch.context() as patch:
+        patch.setattr(admin_api.AdminAPIHandler, "_source_profiles", unexpected)
+        result = request("/api/sources", dict(operation="remove", source_id=SID,
+                         fields={}, revision=catalog["revision"]),
+                         extra_headers={"X-Axiom-Removal-Summary": "1"})
+    assert result == {"source_id": SID, "revision": catalog["revision"] + 1}
+    assert not any(row["source_id"] == SID for row in request("/api/sources")["sources"])
+
+
 def test_group_api_bulk_membership_and_revision(app):
     request, _ = app
     catalog = request("/api/sources")

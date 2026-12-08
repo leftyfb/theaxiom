@@ -3846,6 +3846,9 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             except OSError:
                 self._send_json(503, {"error": "source catalog write failed"})
                 return
+            if operation == "remove" and self.headers.get("X-Axiom-Removal-Summary") == "1":
+                self._send_json(200, {"source_id": sid, "revision": result["revision"]})
+                return
             if self.headers.get("X-Axiom-Overlay-Summary") == "1":
                 if (operation != "add" or not isinstance(fields, dict)
                         or fields.get("map_overlay") != "trails"

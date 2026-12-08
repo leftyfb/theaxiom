@@ -3576,7 +3576,7 @@
                 : {source_id, enabled:action === 'publish', revision:currentRevision};
               if (rightsIds.has(source_id)) payload.acknowledge_rights = true;
               const response = await axiomFetch(removing ? '/api/sources' : '/api/publication', {
-                method:'POST', headers:{...((typeof window !== 'undefined' && window.axiomCsrfHeaders?.()) || {}),'Content-Type':'application/json'}, body:JSON.stringify(payload)});
+                method:'POST', headers:{...(removing ? {'X-Axiom-Removal-Summary':'1'} : {}),...((typeof window !== 'undefined' && window.axiomCsrfHeaders?.()) || {}),'Content-Type':'application/json'}, body:JSON.stringify(payload)});
               const result = await axiomResponseJson(response);
               if (!response.ok) {
                 results.push(title + ': ' + (result.error || 'HTTP ' + response.status));
@@ -4027,7 +4027,7 @@
           });
           return;
         }
-        const response = await axiomFetch('/api/sources', {method:'POST', headers:{...((typeof window !== 'undefined' && window.axiomCsrfHeaders?.()) || {}),'Content-Type':'application/json'},
+        const response = await axiomFetch('/api/sources', {method:'POST', headers:{...(operation === 'remove' ? {'X-Axiom-Removal-Summary':'1'} : {}),...((typeof window !== 'undefined' && window.axiomCsrfHeaders?.()) || {}),'Content-Type':'application/json'},
           body:JSON.stringify({operation, source_id, fields, revision})});
         const result = await axiomResponseJson(response);
         if (!response.ok) throw new Error(result.error || 'Catalog update failed');
