@@ -172,6 +172,12 @@ def cancel(job_id):
     flush_activity()
 
 
+def progress(job_id, detail):
+    """Persist a bounded status message without holding the worker transaction."""
+    with database() as db:
+        db.execute("UPDATE jobs SET detail=? WHERE id=? AND state='running'", (detail[:300], job_id))
+
+
 def stopping(job_id):
     with database() as db:
         return bool(db.execute("SELECT stop FROM jobs WHERE id = ?", (job_id,)).fetchone()[0])

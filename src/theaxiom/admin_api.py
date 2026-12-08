@@ -1319,6 +1319,21 @@ def _execute_batch_job(job, stopping, shutdown):
     sid, operation = job["source_id"], job["operation"]
     recovering = job["state"] == "running"
     config = json.loads(job["configuration"])
+    if operation == "delete-files":
+        if recovering:
+            return "interrupted", "Deletion interrupted; review remaining files before retrying"
+        if stopping() or shutdown.is_set():
+            return "cancelled", ""
+        if storage_settings.load_settings() != json.loads(job["storage"]):
+            return "failed", "Storage settings changed; review deletion again"
+        handler = object.__new__(AdminAPIHandler)
+        handler.headers = {"Origin": "internal"}
+        outcome = {}
+        handler._send_json = lambda status, payload: outcome.update(status=status, payload=payload)
+        handler._delete_downloaded_files(config, deletion_job=job["id"])
+        payload = outcome["payload"]
+        return ("completed", f"Removed {payload['deleted']} file(s)") if outcome["status"] == 200 else (
+            "failed", payload["error"])
     if operation in {"catalog-pdf", "catalog-check", "catalog-asset"}:
         return managed_catalog.execute_job(job, config, stopping, shutdown,
             catalog=SOURCE_CATALOG.get(), acquire=_acquire_document)
@@ -4271,7 +4286,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 return
         self._send_json(200, result)
 
-    def _delete_downloaded_files(self, data):
+    def _delete_downloaded_files(self, data, *, deletion_job=None):
         sid = data.get("source_id")
         preview = "confirmation" not in data
         if (set(data) != ({"source_id", "action", "revision"} if preview else
@@ -4300,8 +4315,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 if kind not in zim_source.ARCHIVE_FORMATS | structured_source.FORMATS | {"pdf", "epub"}:
                     raise ValueError("Source has no supported downloaded files")
                 if any(job["source_id"] == sid and job["state"] in acquisition_queue.PENDING
-                       for job in acquisition_queue.status()):
-                    raise ValueError("Finish or cancel this source’s batch download first")
+                       and job["id"] != deletion_job for job in acquisition_queue.status()):
+                    raise ValueError("Finish or cancel this source’s pending operation first")
                 files = (zim_jobs.downloaded_zim(sid) if kind in zim_source.ARCHIVE_FORMATS | structured_source.FORMATS
                          else pdf_source.downloaded_documents(sid, kind))
                 with files as (directory, opened):
@@ -4317,7 +4332,13 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                     else:
                         if data["confirmation"] != token:
                             raise ValueError("Files or publication changed; review the deletion again")
-                        with job_logging.operation(sid, None, "delete-files", "cleanup"):
+                        if deletion_job is None and self.headers.get("X-Axiom-Async-Deletion") == "1":
+                            ids = acquisition_queue.enqueue([dict(source_id=sid, title=record["profile"]["title"],
+                                operation="delete-files", configuration=data, bytes=0)], None,
+                                storage_settings.load_settings())
+                            self._send_json(202, {"job_id": ids[0]})
+                            return
+                        with job_logging.operation(sid, deletion_job, "delete-files", "cleanup"):
                             if enabled:
                                 publication.save(sid, False)
                                 unpublished = True
@@ -4327,6 +4348,10 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                                 for name, stream, _ in opened:
                                     pdf_source.unlink_managed_file(directory, stream, name)
                                     removed += 1
+                                    if deletion_job:
+                                        acquisition_queue.progress(deletion_job, f"Removed {removed} of {len(opened)} files")
+                                if deletion_job:
+                                    acquisition_queue.progress(deletion_job, "Finishing installation cleanup")
                                 if kind in zim_source.ARCHIVE_FORMATS | structured_source.FORMATS:
                                     zim_jobs.remove_structured_index_for(zim_jobs.read(sid), directory)
                                     if kind == "zip":

@@ -4298,6 +4298,23 @@
           button.disabled = false;
         }
       }));
+      async function followFileDeletion(card, jobId) {
+        const note = card.querySelector('[data-delete-feedback]');
+        while (true) {
+          const response = await axiomFetch('/api/acquisition-batch', {cache:'no-store'});
+          const result = await axiomResponseJson(response);
+          if (!response.ok) throw Error('Deletion status unavailable; reload to review.');
+          const job = result.jobs.find(row => row.id === jobId);
+          if (!job) throw Error('Deletion status no longer retained; review source.');
+          note.textContent = job.detail || (job.state === 'queued' ? 'Deletion queued.' : 'Deleting…');
+          if (!['queued','running'].includes(job.state)) {
+            if (job.state !== 'completed') throw Error(job.detail || 'Deletion did not complete; review remaining files.');
+            note.textContent = 'Downloaded files deleted.';
+            return;
+          }
+          await new Promise(resolve => setTimeout(resolve, 1500));
+        }
+      }
       document.querySelectorAll('[data-delete-downloads]').forEach(button => button.addEventListener('click', async () => {
         if (button.disabled) return;
         const card = button.closest('.source-card');
@@ -4305,7 +4322,8 @@
         const payload = {source_id: card.dataset.sourceId, action: 'delete-downloaded-files', revision};
         async function request(data) {
           const response = await acquisitionFetch('/api/action', {method: 'POST',
-            headers: {...window.axiomCsrfHeaders(), 'Content-Type':'application/json'},
+            headers: {...window.axiomCsrfHeaders(), 'Content-Type':'application/json',
+              ...(data.confirmation ? {'X-Axiom-Async-Deletion':'1'} : {})},
             body: JSON.stringify(data)});
           const result = await axiomResponseJson(response);
           if (!response.ok) throw acquisitionError(response, result, 'File deletion failed');
@@ -4321,8 +4339,10 @@
             'Permanently delete these downloaded files? The source profile will be kept.\n\n' + files.join('\n');
           if (!window.confirm(message)) return;
           card.querySelector('[data-deletion-busy]').hidden = false;
-          await request({...payload, confirmation: plan.confirmation});
-          feedback.textContent = 'Downloaded files deleted.';
+          const accepted = await request({...payload, confirmation: plan.confirmation});
+          if (!accepted.job_id) throw Error('Deletion acceptance was not confirmed; review source status.');
+          feedback.textContent = 'Deletion queued.';
+          await followFileDeletion(card, accepted.job_id);
         } catch (error) {
           feedback.textContent = error.message;
         } finally {
