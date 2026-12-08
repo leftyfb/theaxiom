@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 CHECKS = (
     ("homepage", "/", "Emergency reference library"),
     ("kiwix_catalog", "/kiwix/", "Emergency reference library"),
-    ("fixture", "/content/offline-library-fixture", "Vancouver Offline Library POC fixture"),
+    ("fixture", "/content/offline-library-fixture", "Offline Library POC fixture"),
 )
 
 

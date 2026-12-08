@@ -13,7 +13,7 @@ class Handler(BaseHTTPRequestHandler):
         pages = {
             "/": "<h1>Emergency reference library</h1>",
             "/kiwix/": "<title>Emergency reference library</title>",
-            "/content/offline-library-fixture": "Vancouver Offline Library POC fixture",
+            "/content/offline-library-fixture": "Offline Library POC fixture",
         }
         body = pages.get(self.path)
         self.send_response(200 if body is not None else 404)

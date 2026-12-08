@@ -19,7 +19,7 @@ def main() -> int:
         fixture.write_bytes(b"status fixture\n")
         report = root / "report.json"
         report.write_text(json.dumps({"service_version": "fixture-poc/1.0", "catalog_result": "passed", "fixture_checksum": "pinned", "transfer_performed": False}), encoding="utf-8")
-        result = subprocess.run([sys.executable, str(COMMAND), "--fixture", str(fixture), "--report", str(report), "--service", "nonexistent-vancouver-test.service"], env={**os.environ, "PATH": directory}, capture_output=True, text=True, check=False)
+        result = subprocess.run([sys.executable, str(COMMAND), "--fixture", str(fixture), "--report", str(report), "--service", "nonexistent-deployment-test.service"], env={**os.environ, "PATH": directory}, capture_output=True, text=True, check=False)
         status = json.loads(result.stdout)
     assert result.returncode == 1
     assert status["service"]["requested"] is True

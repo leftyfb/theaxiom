@@ -1,10 +1,10 @@
 {
-  "fixture_checksum": "d7f3147ded63e205af5a5aecd1ee99050bfd8c8895492520b2c0a5c656a91056",
+  "fixture_checksum": "dd58d95647b385dec99172697202f13ebbbf46ab878cdd0678a639fdd8f0306d",
   "service_version": "fixture-poc/1.0",
   "catalog_result": "passed",
   "http_verification": {
     "fixture_status": 200,
-    "fixture_body_sha256": "d7f3147ded63e205af5a5aecd1ee99050bfd8c8895492520b2c0a5c656a91056"
+    "fixture_body_sha256": "dd58d95647b385dec99172697202f13ebbbf46ab878cdd0678a639fdd8f0306d"
   },
   "transfer_performed": false
 }

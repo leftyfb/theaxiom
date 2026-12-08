@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Vancouver offline-library POC evidence",
+  "title": "Offline library POC evidence",
   "type": "object",
   "additionalProperties": false,
   "required": ["fixture", "report", "status", "verification"],

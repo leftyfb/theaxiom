@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://theaxiom.example/schemas/poc-build-update-report.schema.json",
-  "title": "Vancouver Offline Library POC build/update report",
+  "title": "Offline Library POC build/update report",
   "type": "object",
   "additionalProperties": false,
   "required": ["fixture_checksum", "service_version", "catalog_result", "http_verification", "transfer_performed"],

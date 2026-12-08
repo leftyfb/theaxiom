@@ -13,7 +13,7 @@ The repository contains standard Nginx, systemd and public web-root examples und
 - `scripts/`: operator/developer utilities that operate on explicit paths and local HTTP endpoints.
 - `fixtures/`: small deterministic content and captured POC artifacts used for offline tests.
 - `schemas/`: JSON schemas for generated evidence, status, and update reports.
-- `tests/`: standalone-compatible tests. Tests that only verified Ansible/nginx/systemd/Vancouver wiring remain listed in `tests/EXCLUDED_DEPLOYMENT_TESTS.md` rather than being made to pass against a different architecture.
+- `tests/`: standalone-compatible tests. Tests that only verified Ansible/nginx/systemd/deployment wiring remain listed in `tests/EXCLUDED_DEPLOYMENT_TESTS.md` rather than being made to pass against a different architecture.
 
 ## Supported host baseline
 

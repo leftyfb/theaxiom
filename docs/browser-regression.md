@@ -3,7 +3,7 @@
 `tests/ci_test_browser.py` runs a real Chromium browser against The Axiom's
 actual local HTTP handler. It uses an ephemeral source catalog and administrator
 credential file created inside a temporary directory, and binds to an assigned
-127.0.0.1 port. It does **not** connect to Vancouver, touch NFS archives,
+127.0.0.1 port. It does **not** connect to the production host, touch NFS archives,
 start downloads, publish sources, or use production credentials.
 
 ## Continuous integration
