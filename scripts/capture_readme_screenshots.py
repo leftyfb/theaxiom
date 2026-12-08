@@ -97,7 +97,7 @@ def demo_pmtiles():
         _line_feature(4, "major_road", "Demo Road", [(1400, 2050), (3100, 2050)]),
         _line_feature(5, "major_road", "Demo Road", [(2050, 1300), (2050, 2900)])])
     tile = b"".join(_bytes_field(3, layer) for layer in (earth, park, water, roads))
-    root = bytes((1, 0, 1, len(tile), 1))
+    root = b"".join(_varint(value) for value in (1, 0, 1, len(tile), 1))
     metadata = json.dumps({"vector_layers": [
         {"id": "earth", "fields": {}}, {"id": "landuse", "fields": {"kind": "String"}},
         {"id": "water", "fields": {"kind": "String"}},
