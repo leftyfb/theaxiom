@@ -208,7 +208,7 @@ def main():
         worker.start()
         try:
             with sync_playwright() as playwright:
-                browser = playwright.chromium.launch(headless=True)
+                browser = playwright.chromium.launch(headless=True, args=["--enable-unsafe-swiftshader"])
                 try:
                     page = browser.new_page(viewport={"width": 1366, "height": 900},
                                             geolocation={"latitude": 42.35, "longitude": -71.05, "accuracy": 10},
@@ -246,7 +246,7 @@ def main():
                     page.locator("#username").fill("admin")
                     page.locator("#password").fill("temporary-screenshot-fixture-only")
                     page.get_by_role("button", name="Sign in").click()
-                    page.wait_for_url("**/admin/sources")
+                    page.wait_for_url("**/admin")
                     expect(page.get_by_role("heading", name="Manage offline sources")).to_be_visible()
                     expect(page.get_by_text("Clean Water Field Guide", exact=True)).to_be_visible()
                     page.screenshot(path=str(output / "admin-sources.png"), full_page=False)
