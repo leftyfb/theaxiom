@@ -1854,7 +1854,8 @@ def exercise_source_actions(browser, viewport):
         page.locator("#source-filter-format").select_option("pdf")
         expect(card).to_be_visible()
         page.locator("#source-filter-format").select_option("")
-        page.locator("#mobile-search-toggle").click()
+        if viewport["width"] <= 640:
+            page.locator("#mobile-search-toggle").click()
         search.fill("Fixture")
         page.get_by_label("More admin tools").click()
         page.locator("#source-select-mode").click()
