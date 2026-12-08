@@ -1,6 +1,6 @@
 # Application and deployment dependency inventory (#79)
 
-Status: repository-audited baseline, 2026-11-20. Runtime validation on production host
+Status: repository-audited baseline, 2026-11-20. Runtime validation on the production host
 is separate from clean-install qualification. Supported development targets:
 Ubuntu 24.04 LTS and 26.04 LTS, amd64 and arm64 where packages are available.
 CI currently exercises Python 3.12 on ubuntu-latest, not a four-platform matrix.
@@ -133,7 +133,7 @@ during a dependency audit.
 
 ## Read-only host verification
 
-Run locally on production host with an authorized operator account. These commands
+Run locally on the production host with an authorized operator account. These commands
 report versions and paths, not passwords, configuration secrets or content.
 Do not run apt update/install or initiate archive downloads.
 
@@ -181,7 +181,7 @@ PDF.js assets and representative PDF/EPUB/ZIM reading while checking that
 browser requests stay on the LAN. Do not disconnect an existing host or
 change firewall rules for this audit.
 
-Still needed before full #79 acceptance: actual production host package/version
+Still needed before full #79 acceptance: actual deployed package/version
 output, package availability and clean-install tests on Ubuntu 24.04/26.04
 amd64/arm64, resolved wheel/deb hashes, external Kiwix provenance, and isolated
 network smoke evidence. Track offline installation/recovery in #53 and

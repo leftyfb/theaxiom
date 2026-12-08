@@ -4,7 +4,7 @@ This is an operator acceptance checklist, **not deployment authorization**. Revi
 
 ## Current baseline (2026-11-22)
 
-- **Last independently confirmed production host application revision:** `8d1f9b506698275c4849abd6f5a186f19d2cc561`. Licensing deployment AC-166 was completed and closed in [coordination #706](https://github.com/leftyfb/agent-coordination/issues/706).
+- **Last independently confirmed production application revision:** `8d1f9b506698275c4849abd6f5a186f19d2cc561`. Licensing deployment AC-166 was completed and closed in [coordination #706](https://github.com/leftyfb/agent-coordination/issues/706).
 - **Latest reviewed development revision:** `721cec8bfdc0fb68a0cb2b20bbbd67c6d60a9a2b`. [Application CI run 45061109565](https://github.com/leftyfb/theaxiom/actions/runs/45061109565) passed for this revision. Its two README-only commits (`80e12c3` and `721cec8`) have **not** been confirmed deployed.
 - **Current deployment authorization:** None for revisions following AC-166. Request an explicit new authorization for the exact application target, after current CI and scope review. Do not replay completed deployment requests.
 - **Current work awaiting implementation/acceptance:** [#7](https://github.com/leftyfb/theaxiom/issues/7), authoritative remote-update detection. Do not infer that unfinished functionality is deployed or safe to exercise on production archives.

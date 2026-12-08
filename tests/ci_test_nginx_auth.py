@@ -175,7 +175,7 @@ def main():
             "listen 80;", f"listen 127.0.0.1:{front_port};")
         site = site.replace("listen [::]:80;", "")
         # Keep real static icon routing, using checkout content rather than
-        # any deployed host path. This runner must never contact production host.
+        # any deployed host path. This runner must never contact the production host.
         site = site.replace("/opt/theaxiom/app/deploy/www",
                             str(SITE.parent.parent / "www"))
         site = site.replace("/opt/theaxiom/app/templates/kiwix-navigation.js",

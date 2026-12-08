@@ -18,7 +18,7 @@ The shared reader runs as `kiwix.service`, using `templates/kiwix.service`. The 
 
 ## CI regression
 
-GitHub Actions runs unit/API/browser tests and isolated real Kiwix and Nginx smoke tests. CI-generated small ZIM fixtures exercise reader integration without touching production host or production archives. Acquisition tests exercise persisted range validators, safe pause/resume/cancel, mismatch and failure behavior, installed archive preservation, and publication checks. Existing operator-selected storage directory modes (including 0777) must remain unchanged.
+GitHub Actions runs unit/API/browser tests and isolated real Kiwix and Nginx smoke tests. CI-generated small ZIM fixtures exercise reader integration without touching the production host or production archives. Acquisition tests exercise persisted range validators, safe pause/resume/cancel, mismatch and failure behavior, installed archive preservation, and publication checks. Existing operator-selected storage directory modes (including 0777) must remain unchanged.
 
 ## Conditional live acceptance for relevant reader/acquisition changes
 

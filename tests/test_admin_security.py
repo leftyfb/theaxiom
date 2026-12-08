@@ -27,7 +27,7 @@ class ConfigTests(unittest.TestCase):
                 load_config(env)
             env.update(THEAXIOM_ADMIN_USER="admin", THEAXIOM_ADMIN_CREDENTIALS_FILE=str(path))
             config = load_config(env)
-            self.assertIn("production", config.allowed_hosts)
+            self.assertIn("library.example.test", config.allowed_hosts)
             env.pop("THEAXIOM_PUBLIC_HOSTS")
             self.assertTrue(load_config(env).proxied)
             self.assertFalse(config.authorized(None))
@@ -38,7 +38,7 @@ class ConfigTests(unittest.TestCase):
 
     def test_public_host_syntax_accepts_lan_tailscale_and_ipv6(self):
         from theaxiom.admin_security import valid_public_host
-        for value in ("production", "library.tailnet.example.test",
+        for value in ("library.example.test", "library.tailnet.example.test",
                       "100.109.10.20", "192.168.1.40:8080",
                       "host-name.example.org", "[::1]", "[fd7a:115c:a1e0::1]:80"):
             with self.subTest(value=value):
@@ -633,7 +633,7 @@ class BrandingAssetTests(unittest.TestCase):
 
     def test_proxied_hosts_allow_lan_and_tailscale_names(self):
         from theaxiom.admin_security import valid_public_host
-        for host in ("production", "library.tailnet.example.test", "100.101.102.103",
+        for host in ("library.example.test", "library.tailnet.example.test", "100.101.102.103",
                      "192.168.0.4", "[fd7a:115c:a1e0::1]", "library.example.test:80"):
             with self.subTest(host=host):
                 self.assertTrue(valid_public_host(host))

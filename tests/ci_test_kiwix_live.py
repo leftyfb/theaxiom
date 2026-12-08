@@ -1,6 +1,6 @@
 """CI-only small real ZIM / actual kiwix-serve compatibility smoke test.
 
-Runs entirely within a GitHub Actions runner, never against production host. No
+Runs entirely within a GitHub Actions runner, never against the production host. No
 downloads beyond Ubuntu packages and no deployment side effects.
 """
 import struct
