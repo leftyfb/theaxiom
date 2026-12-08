@@ -2435,7 +2435,17 @@ def exercise_toolbar_bounds(browser):
 
 
 def exercise_admin_navigation(browser, viewport, artifacts):
-    from test_admin_page_template import render
+    from test_admin_page_template import profile, render
+
+    examples = [
+        profile("reference", title="Reference archive", format="zim"),
+        profile("first-aid", title="First aid handbook", format="pdf"),
+        profile("regional-map", title="Regional map", format="pmtiles"),
+    ]
+    examples[0].update(installed_verified=True, publication={"published": True}, artifact={"bytes": 1024 * 1024})
+    examples[1].update(installed_verified=True, publication={"published": True}, artifact={"bytes": 2048})
+    examples[2]["update_check"] = {"state": "update_available"}
+    fixture_catalog = {"sources": examples, "revision": 0, "available_updates": 1}
 
     mobile = viewport["width"] <= 640
     page = browser.new_page(viewport=viewport, has_touch=mobile, is_mobile=mobile)
@@ -2443,8 +2453,9 @@ def exercise_admin_navigation(browser, viewport, artifacts):
         def admin(route):
             section = route.request.url.rsplit("/", 1)[-1]
             route.fulfill(content_type="text/html", body=render(
-                admin_page=section, session_csrf_token="fixture", password_change_enabled=True))
+                admin_page=section, catalog=fixture_catalog, session_csrf_token="fixture", password_change_enabled=True))
         page.route("http://fixture.local/admin/*", admin)
+        page.route("http://fixture.local/api/sources", lambda route: route.fulfill(json=fixture_catalog))
         page.route("http://fixture.local/api/**", lambda route: route.fulfill(json={}))
         mock_idle_update_notifications(page)
         page.goto("http://fixture.local/admin/sources")
