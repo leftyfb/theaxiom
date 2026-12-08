@@ -22,7 +22,7 @@ This backlog tracks planned work; it does not start implementation work.
 - Add accessibility, localization, and responsive UI acceptance tests.
 - Add reproducible release archives and a supported upgrade/migration format.
 
-## Explicit non-goals for this migration
+## Current non-goals
 
 - No Ansible role or playbook migration.
 - No nginx or systemd deployment implementation.
