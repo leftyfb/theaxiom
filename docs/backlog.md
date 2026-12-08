@@ -22,10 +22,9 @@ This backlog tracks planned work; it does not start implementation work.
 - Add accessibility, localization, and responsive UI acceptance tests.
 - Add reproducible release archives and a supported upgrade/migration format.
 
-## Current non-goals
+## Current project boundaries
 
-- No Ansible role or playbook migration.
-- No nginx or systemd deployment implementation.
-- No production host integration.
-- No Projectwright integration.
-- No backlog implementation beyond the migration and standalone test harness.
+- This repository does not include an Ansible role or playbook.
+- Deployment automation is not provided; `deploy/` contains operator-reviewed examples.
+- Production host inventory, secrets, and Projectwright integration remain external.
+- Backlog items are proposals; each requires separate implementation and acceptance.
