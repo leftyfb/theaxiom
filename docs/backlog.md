@@ -13,7 +13,6 @@ This backlog tracks planned work; it does not start implementation work.
 - Provide a supported standalone CLI for catalog rendering, acquisition planning, report generation, status, and verification.
 - Define a portable storage layout and safe promotion/rollback workflow for verified content.
 - Add installation/test jobs on Ubuntu 24.04 and Ubuntu 26.04, including optional Kiwix integration.
-- Replace deployment-specific operator procedures in the retained historical role documentation with standalone instructions where applicable.
 
 ## P2 — proposed enhancements
 
