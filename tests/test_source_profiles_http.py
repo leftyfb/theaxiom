@@ -370,6 +370,23 @@ def test_async_profile_removal_is_reserved_and_completed(app):
     assert admin_api.acquisition_queue.deletion_jobs()[0]["state"] == "completed"
 
 
+def test_async_deletion_recovery_does_not_replay(app, monkeypatch):
+    request, _ = app
+    catalog = request("/api/sources")
+    queue = admin_api.acquisition_queue
+    payload = dict(operation="remove", source_id=SID, fields={}, revision=catalog["revision"])
+    accepted = request("/api/sources", payload, status=202,
+                       extra_headers={"X-Axiom-Async-Deletion": "1"})
+    assert not queue.run_next(lambda *_: ("running", ""), threading.Event())
+    def forbidden(*args, **kwargs):
+        pytest.fail("Interrupted deletion must not be replayed")
+    monkeypatch.setattr(admin_api.AdminAPIHandler, "_mutate_source", forbidden)
+    assert queue.run_next(admin_api._execute_batch_job, threading.Event())
+    row = next(row for row in queue.status() if row["id"] == accepted["job_id"])
+    assert row["state"] == "interrupted"
+    assert source(request("/api/sources"))["source_id"] == SID
+
+
 def test_group_api_bulk_membership_and_revision(app):
     request, _ = app
     catalog = request("/api/sources")

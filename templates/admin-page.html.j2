@@ -4152,7 +4152,7 @@
       document.querySelectorAll('[data-catalog-remove]').forEach(button => button.addEventListener('click', async () => {
         const source_id = button.dataset.catalogRemove;
         const card = button.closest('.source-card');
-        if (button.disabled || card.dataset.deletePosting === 'true') return;
+        if (button.disabled || card.dataset.deletePosting === 'true' || card.dataset.deletionPending === 'true') return;
         if (!window.confirm('Remove this source? It will be unpublished automatically. Installed files will not be deleted.')) return;
         const busy = card.querySelector('[data-deletion-busy]');
         const note = card.querySelector('[data-delete-feedback]');
@@ -5050,6 +5050,10 @@
           const anchorTop = anchor?.getBoundingClientRect().top;
           cards.forEach(card => {
             const source = sources.get(card.dataset.sourceId);
+            if (!source && card.dataset.deletePosting !== 'true') {
+              card.closest('.source-row')?.remove();
+              return;
+            }
 
             if (source && !source.adapter) {
               card.querySelector('[data-field="status"]').textContent = 'Not yet supported';
