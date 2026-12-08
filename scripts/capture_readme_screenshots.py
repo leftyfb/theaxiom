@@ -110,7 +110,7 @@ def demo_pmtiles():
                      tile_offset, len(tile), 1, 1, 1)
     header[96:102] = bytes((1, 1, 1, 1, 0, 0))
     struct.pack_into("<4i", header, 102, -1800000000, -850000000, 1800000000, 850000000)
-    header[118] = 3
+    header[118] = 0
     struct.pack_into("<2i", header, 119, 0, 0)
     return bytes(header) + root + metadata + tile
 
