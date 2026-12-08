@@ -1829,7 +1829,8 @@
               {% endif %}
               <button class="button danger-action" type="button" data-catalog-remove="{{ source.source_id }}"{% if source.mutation_blocked or pub.error %} disabled{% endif %}>Remove source</button>
             </div>
-            {% if document or source.zim_download %}<p class="source-note" data-delete-feedback role="status"></p>{% endif %}
+            <p class="source-note" data-delete-feedback role="status"></p>
+            <div class="busy-indicator" data-deletion-busy hidden><span class="busy-spinner" aria-hidden="true"></span><span role="status">Deleting…</span></div>
           </details>
         </div>
         {% if source.zim_download %}<p class="source-note" data-zim-feedback role="status" aria-live="polite"></p>{% endif %}
@@ -2448,7 +2449,7 @@
             const active = status.active;
             card.dataset.nativeBusy = String(!!active || !!status.recovery_pending);
             for (const button of card.querySelectorAll('[data-catalog-edit], [data-catalog-remove]'))
-              button.disabled = card.dataset.nativeBusy === 'true' || !status.configured;
+              button.disabled = card.dataset.nativeBusy === 'true' || !status.configured || card.dataset.deletePosting === 'true';
             const pubSummary = card.querySelector('[data-field="publication-summary"]');
             if (pubSummary) pubSummary.textContent = status.published ? 'Published' : '';
             const pubStatus = card.querySelector('[data-field="publication-status"]');
@@ -4144,9 +4145,22 @@
       }));
       document.querySelectorAll('[data-catalog-remove]').forEach(button => button.addEventListener('click', async () => {
         const source_id = button.dataset.catalogRemove;
+        const card = button.closest('.source-card');
+        if (button.disabled || card.dataset.deletePosting === 'true') return;
         if (!window.confirm('Remove this source? It will be unpublished automatically. Installed files will not be deleted.')) return;
+        const busy = card.querySelector('[data-deletion-busy]');
+        const note = card.querySelector('[data-delete-feedback]');
+        card.dataset.deletePosting = 'true';
+        button.disabled = true;
+        busy.hidden = false;
+        note.textContent = '';
         try { await change('remove', source_id, {}); }
-        catch (error) { feedback.textContent = error.message; }
+        catch (error) { note.textContent = error.message; feedback.textContent = error.message; }
+        finally {
+          delete card.dataset.deletePosting;
+          busy.hidden = true;
+          window.axiomRefreshSources?.();
+        }
       }));
       {% if catalog.sources | selectattr('adapter', 'in', ['pdf','epub']) | list %}
       async function acquirePDF(card, file = null, trigger = null) {
@@ -4306,13 +4320,15 @@
           const message = (plan.published ? 'This source will be unpublished first.\n\n' : '') +
             'Permanently delete these downloaded files? The source profile will be kept.\n\n' + files.join('\n');
           if (!window.confirm(message)) return;
+          card.querySelector('[data-deletion-busy]').hidden = false;
           await request({...payload, confirmation: plan.confirmation});
           feedback.textContent = 'Downloaded files deleted.';
         } catch (error) {
           feedback.textContent = error.message;
         } finally {
           delete card.dataset.deletePosting;
-          button.disabled = false;
+          card.querySelector('[data-deletion-busy]').hidden = true;
+          window.axiomRefreshSources?.();
         }
       }));
       document.querySelectorAll('[data-delete-staged-update]').forEach(button => button.addEventListener('click', async () => {
@@ -4800,7 +4816,7 @@
       function controls(card, source, acquisitionStale = false) {
         const field = name => card.querySelector('[data-field="' + name + '"]');
         const pub = source?.publication;
-        const blocked = source?.mutation_blocked !== false || !!pub?.error || card.dataset.nativeBusy === 'true';
+        const blocked = source?.mutation_blocked !== false || !!pub?.error || card.dataset.nativeBusy === 'true' || card.dataset.deletePosting === 'true';
         card.querySelector('[data-catalog-edit]').disabled = blocked;
         card.querySelector('[data-catalog-remove]').disabled = blocked;
         if (['pdf','epub'].includes(card.dataset.filterFormat)) {
