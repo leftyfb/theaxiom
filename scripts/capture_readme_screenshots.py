@@ -228,7 +228,7 @@ def main():
                     page.goto(base + "/api/library/pmtiles/offline-map")
                     expect(page.locator("#map")).to_have_attribute("data-ready", "true", timeout=25000)
                     page.locator("#map-layers > summary").click()
-                    expect(page.locator("#map-layer-options input")).to_have_count(1)
+                    expect(page.locator("#map-layer-options input")).to_have_count(3)
                     page.screenshot(path=str(output / "offline-map.png"), full_page=True)
 
                     page.goto(base + "/admin/login")
