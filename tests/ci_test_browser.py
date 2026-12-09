@@ -864,7 +864,16 @@ def exercise(browser, base, name, viewport, artifacts):
         add_source.focus()
         expect(add_source).to_be_focused()
         page.keyboard.press("Enter")
+        expect(page).to_have_url("http://fixture.local/admin/add-content")
+        expect(page.locator("h1.add-content-heading")).to_have_text("Add content")
         expect(page.locator("#source-dialog")).to_be_visible()
+        assert not page.locator("#source-dialog").evaluate("(dialog) => dialog.matches(':modal')")
+        assert page.locator("#source-icon-preview").is_hidden()
+        order = page.locator("#source-form").evaluate("""form => [
+          form.querySelector('#catalog-title').compareDocumentPosition(form.querySelector('#catalog-url')) & Node.DOCUMENT_POSITION_FOLLOWING,
+          form.querySelector('#catalog-url').compareDocumentPosition(form.querySelector('#source-upload-file')) & Node.DOCUMENT_POSITION_FOLLOWING
+        ]""")
+        assert order == [4, 4], order
         title = "Browser Regression " + name
         sid = "browser-regression-" + name
         page.locator("#catalog-title").fill(title)
@@ -2451,9 +2460,11 @@ def exercise_admin_navigation(browser, viewport, artifacts):
     page = browser.new_page(viewport=viewport, has_touch=mobile, is_mobile=mobile)
     try:
         def admin(route):
-            section = route.request.url.rsplit("/", 1)[-1]
+            section = route.request.url.rstrip("/").rsplit("/", 1)[-1]
+            add_content_page = section == "add-content"
             route.fulfill(content_type="text/html", body=render(
-                admin_page=section, catalog=fixture_catalog, session_csrf_token="fixture", password_change_enabled=True))
+                admin_page="sources" if add_content_page else section, add_content_page=add_content_page,
+                catalog=fixture_catalog, session_csrf_token="fixture", password_change_enabled=True))
         page.route("http://fixture.local/admin/*", admin)
         page.route("http://fixture.local/api/sources", lambda route: route.fulfill(json=fixture_catalog))
         page.route("http://fixture.local/api/**", lambda route: route.fulfill(json={}))
