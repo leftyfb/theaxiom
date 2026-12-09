@@ -2267,8 +2267,11 @@ def exercise_compact_sources(browser, viewport):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     try:
-        page.route("**/admin/sources", lambda route: route.fulfill(
-            content_type="text/html", body=render(sources)))
+        def admin(route):
+            add_content_page = route.request.url.rstrip("/").endswith("/add-content")
+            route.fulfill(content_type="text/html", body=render(
+                sources, admin_page="sources", add_content_page=add_content_page))
+        page.route("**/admin/*", admin)
         page.route("**/api/sources", lambda route: route.fulfill(json={"sources": sources, "revision": 0}))
         mock_idle_update_notifications(page)
         page.goto("http://fixture.local/admin/sources")
@@ -2304,8 +2307,11 @@ def exercise_compact_sources(browser, viewport):
         expect(toolbar.get_by_role("link", name="Back to library")).to_be_visible()
         toolbar.get_by_text("Sources ▾").click()
         page.locator("#admin-bottom-add").click()
+        expect(page).to_have_url("http://fixture.local/admin/add-content")
         expect(page.locator("#source-dialog")).to_be_visible()
-        page.keyboard.press("Escape")
+        assert not page.locator("#source-dialog").evaluate("(dialog) => dialog.matches(':modal')")
+        page.locator("#source-cancel").click()
+        expect(page).to_have_url("http://fixture.local/admin/sources")
         menu.click()
         page.get_by_role("button", name="Content source guide").click()
         expect(page.locator("#source-guide")).to_be_visible()
