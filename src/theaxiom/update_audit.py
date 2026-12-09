@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+import base64
 from datetime import datetime, timezone
 import json
 import os
@@ -16,6 +17,7 @@ import re
 import stat
 import time
 from urllib.parse import urlsplit
+import zlib
 
 from . import (
     document_replacement,
@@ -289,15 +291,32 @@ def inventory(*, now=None, catalog_path: Path | None = None):
     }
 
 
+def compressed_report(result):
+    """Return a compact, checksummed-by-JSON transport for bounded AC logs."""
+    payload = json.dumps(result, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return {
+        "encoding": "zlib+base64",
+        "generated_at": result.get("generated_at"),
+        "configured_source_count": result.get("configured_source_count"),
+        "status_counts": result.get("status_counts"),
+        "report_zlib_base64": base64.b64encode(zlib.compress(payload, 9)).decode("ascii"),
+    }
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--json", action="store_true", help="emit JSON")
+    parser.add_argument("--json", action="store_true", help="emit full JSON")
+    parser.add_argument("--report-blob", action="store_true",
+                        help="emit compressed full JSON with summary for bounded logs")
     args = parser.parse_args(argv)
     try:
         result = inventory()
     except (OSError, ValueError) as exc:
         parser.exit(1, f"update audit unavailable: {exc}\n")
-    print(json.dumps(result, sort_keys=True, indent=2))
+    output = compressed_report(result) if args.report_blob else result
+    print(json.dumps(output, sort_keys=True,
+                     separators=(",", ":") if args.report_blob else None,
+                     indent=None if args.report_blob else 2))
     return 0
 
 
