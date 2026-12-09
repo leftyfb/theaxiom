@@ -2224,6 +2224,7 @@
   {% if page == "sources" %}
   <script id="source-catalog-script">
     (() => {
+      const addContentPage = {{ add_content_page|default(false)|tojson }};
       const feedback = document.getElementById('catalog-feedback');
       let revision = {{ (catalog|default({})).revision|default(none)|tojson }};
       window.axiomSourceRevision = () => revision;
