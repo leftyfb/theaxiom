@@ -2485,8 +2485,13 @@ def exercise_admin_navigation(browser, viewport, artifacts):
             if current == "Sources":
                 add_link = quick.get_by_role("link", name="Add", exact=True) if mobile else sidebar.get_by_role("link", name="Add content")
                 add_link.click()
+                expect(page).to_have_url("http://fixture.local/admin/add-content")
+                expect(page.locator("h1.add-content-heading")).to_have_text("Add content")
                 expect(page.locator("#source-dialog")).to_be_visible()
-                page.keyboard.press("Escape")
+                assert not page.locator("#source-dialog").evaluate("(dialog) => dialog.matches(':modal')")
+                expect(page.locator("#source-icon-preview")).to_be_hidden()
+                page.locator("#source-cancel").click()
+                expect(page).to_have_url("http://fixture.local/admin/sources")
             if current == "Settings":
                 expect(page.locator(".settings-jump")).to_have_count(0)
                 if mobile:
