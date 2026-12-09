@@ -77,7 +77,7 @@
 <link rel="shortcut icon" href="/favicon.ico" sizes="any">
 <meta name="theaxiom-csrf" content="{{ session_csrf_token|default('') }}">
 <meta name="application-name" content="{{ product_name }}">
-<title>{{ page|capitalize }} · Administration · {{ product_name }}</title>
+<title>{% if add_content_page %}Add content{% else %}{{ page|capitalize }}{% endif %} · Administration · {{ product_name }}</title>
   <style>
     :root { font-family: ui-sans-serif, system-ui, sans-serif; color:#17332b; background:#eef4f0; --green:#176b4d; --dark:#123c32; --line:#d4e4db; --muted:#587067; --paper:#fff; --accent:#e2f2e9; }
     * { box-sizing: border-box; }
@@ -735,7 +735,7 @@
       <a class="sidebar-brand" href="/">{{ product_name }}</a>
       <p class="sidebar-group">Library</p><a href="/"><span aria-hidden="true">⌂</span>Open library</a>
       <p class="sidebar-group">Manage</p>
-      <a href="/admin/sources"{% if page == "sources" %} aria-current="page"{% endif %}><span aria-hidden="true">▤</span>Sources</a>
+      <a href="/admin/sources"{% if page == "sources" and not add_content_page %} aria-current="page"{% endif %}><span aria-hidden="true">▤</span>Sources</a>
       <a href="/admin/add-content"{% if add_content_page %} aria-current="page"{% endif %}><span aria-hidden="true">＋</span>Add content</a>
       <a href="/admin/organization"{% if page in ("organization", "groupings") %} aria-current="page"{% endif %}><span aria-hidden="true">▦</span>Organization</a>
       <a href="/admin/appearance"{% if page == "appearance" %} aria-current="page"{% endif %}><span aria-hidden="true">◫</span>Appearance</a>
