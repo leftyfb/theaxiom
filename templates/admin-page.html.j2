@@ -459,7 +459,7 @@
       }
       .mobile-admin-toolbar .button, .mobile-selection .button { padding:.35rem .45rem; }
       .mobile-admin-toolbar > details > summary,
-      .mobile-admin-toolbar > button, .mobile-admin-toolbar > span > button {
+      .mobile-admin-toolbar > button, .mobile-admin-toolbar > span > button, .mobile-admin-toolbar > span > a {
         min-width:44px; min-height:44px; width:100%;
       }
       #mobile-admin-navigation { grid-column:1; grid-row:1; min-width:0; }
@@ -1512,7 +1512,7 @@
     </section>
     {% else %}
     {% set managed_sources = (catalog|default({})).sources|default([]) %}
-    <h1 class="sources-heading"{% if add_content_page %} hidden{% endif %}>Sources</h1>
+    {% if not add_content_page %}<h1 class="sources-heading">Sources</h1>{% endif %}
     {% if add_content_page %}<h1 class="add-content-heading">Add content</h1><p class="admin-page-description">Add a source profile or install a PDF or EPUB in your offline library.</p>{% else %}<p class="admin-page-description">Manage what your offline library can read.</p>{% endif %}
     <div class="admin-stats" aria-label="Source summary"{% if add_content_page %} hidden{% endif %}>
       <div class="admin-stat"><span class="stat-label">Managed sources</span><strong>{{ managed_sources|length }}</strong><small>Across your library</small></div>
