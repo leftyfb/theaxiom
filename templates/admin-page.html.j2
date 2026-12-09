@@ -577,13 +577,16 @@
       background:#fff9ec; border:1px solid #e8d6a6; border-radius:.75rem; padding:.75rem 1rem; }
     .admin-attention strong { color:#7b5310; }
     .admin-attention .button { margin-left:auto; }
-    .admin-shell .settings-layout { display:grid; grid-template-columns:minmax(11rem,14rem) minmax(0,1fr);
-      align-items:start; gap:1rem; }
-    .settings-jump { position:sticky; top:4.5rem; display:grid; gap:.2rem; padding:.6rem;
-      border:1px solid var(--line); border-radius:.75rem; background:var(--paper); }
-    .settings-jump a { display:block; padding:.65rem .75rem; border-radius:.5rem; text-decoration:none;
-      color:var(--dark); font-weight:650; }
-    .settings-jump a:hover, .settings-jump a:focus-visible { background:var(--accent); }
+    .admin-shell .settings-layout { display:block; min-width:0; }
+    .admin-sidebar .settings-subnav { display:grid; gap:.15rem; margin:.1rem .45rem .3rem 1.25rem;
+      padding-left:.55rem; border-left:1px solid var(--line); }
+    .admin-sidebar .settings-subnav a { min-height:34px; padding:.35rem .5rem; border-radius:.4rem;
+      color:var(--muted); font-size:.82rem; font-weight:600; }
+    .admin-sidebar .settings-subnav a:hover,
+    .admin-sidebar .settings-subnav a:focus-visible { background:var(--accent); color:var(--green); }
+    .mobile-admin-toolbar .mobile-settings-subnav { display:grid; gap:.2rem; margin:.1rem .25rem .35rem .85rem;
+      padding-left:.65rem; border-left:1px solid var(--line); }
+    .mobile-admin-toolbar .mobile-settings-subnav .button { min-height:40px; justify-content:flex-start; }
     .settings-content { min-width:0; }
     .settings-layout .settings-panel { margin:0 0 1rem; scroll-margin-top:5rem; }
     .settings-layout .settings-panel > h2 { margin:.1rem 0 .4rem; font-size:1.2rem; }
@@ -731,6 +734,12 @@
       <a href="/admin/updates"{% if page == "updates" %} aria-current="page"{% endif %}><span aria-hidden="true">↻</span>Updates</a>
       <a href="/admin/activity"{% if page == "activity" %} aria-current="page"{% endif %}><span aria-hidden="true">◷</span>Activity</a>
       <a href="/admin/settings"{% if page == "settings" %} aria-current="page"{% endif %}><span aria-hidden="true">⚙</span>Settings</a>
+      {% if page == "settings" %}<nav class="settings-subnav" aria-label="Settings sections">
+        <a href="#library-overview-title">Overview</a>
+        <a href="#update-schedule-title">Update schedule</a>
+        <a href="#storage-settings">Storage</a>
+        {% if password_change_enabled %}<a href="#admin-password">Administrator access</a>{% endif %}
+      </nav>{% endif %}
     </aside>
   <main id="main-content"{% if page == "sources" %} class="sources-admin"{% endif %}>
     {% set available_updates = (catalog|default({})).available_updates|default(0) %}
@@ -741,6 +750,12 @@
         <a class="button" href="/">Back to library</a>
         {% for section in ['sources', 'updates', 'activity', 'appearance', 'settings'] %}
         <a class="button" href="/admin/{{ section }}"{% if section == page %} aria-current="page"{% endif %}>{{ section|capitalize }}</a>
+        {% if section == "settings" and page == "settings" %}<nav class="mobile-settings-subnav" aria-label="Settings sections">
+          <a class="button" href="#library-overview-title">Overview</a>
+          <a class="button" href="#update-schedule-title">Update schedule</a>
+          <a class="button" href="#storage-settings">Storage</a>
+          {% if password_change_enabled %}<a class="button" href="#admin-password">Administrator access</a>{% endif %}
+        </nav>{% endif %}
         {% endfor %}
       </div></details>
       {% if page == "sources" %}
@@ -762,10 +777,7 @@
     {% if page == "settings" %}
     <h1>Settings</h1>
     <p class="admin-page-description">Storage, updates and administrator access for this library.</p>
-    <div class="settings-layout"><nav class="settings-jump" aria-label="Settings sections">
-      <a href="#library-overview-title">Overview</a><a href="#update-schedule-title">Update schedule</a>
-      <a href="#storage-settings">Storage</a>{% if password_change_enabled %}<a href="#admin-password">Administrator access</a>{% endif %}
-    </nav><div class="settings-content">
+    <div class="settings-layout"><div class="settings-content">
     <section class="settings-panel" aria-labelledby="library-overview-title">
       <h2 id="library-overview-title">Library overview</h2>
       <dl class="settings-metrics">
