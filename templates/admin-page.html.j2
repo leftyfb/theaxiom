@@ -4915,6 +4915,7 @@
       openLinkedSource();
     })();
   </script>
+  {% if (page == "sources" or maps_page) and not add_content_page %}
   <script id="mobile-sources-script">
     (() => {
       const media = matchMedia('(max-width: 640px)');
@@ -5006,6 +5007,7 @@
       layout();
     })();
   </script>
+  {% endif %}
   <script id="acquisition-monitor-script">
     (() => {
       const cards = Array.from(document.querySelectorAll('.source-card[data-source-id]'));
