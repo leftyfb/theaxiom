@@ -1566,7 +1566,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         # credentials that cannot be cleared by the application's Sign out.
         # Preserve Basic for explicit nonbrowser clients and deploy probes.
         browser_admin_navigation = (not post and self.path.rstrip("/") in {
-            "/admin", "/admin/sources", "/admin/settings", "/admin/groupings", "/admin/organization", "/admin/appearance", "/admin/updates", "/admin/activity"
+            "/admin", "/admin/sources", "/admin/add-content", "/admin/settings", "/admin/groupings", "/admin/organization", "/admin/appearance", "/admin/updates", "/admin/activity"
         } and "text/html" in self.headers.get("Accept", "").lower())
         # Browser background fetches may omit Sec-Fetch-Mode (notably older
         # clients and some proxied requests). Other browser-only headers must
@@ -2051,9 +2051,10 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                             | {item["source_id"]: state for item, state in self._zim_publications()})
         elif self.path.rstrip("/") == "/health":
             self._send_json(200, health_response())
-        elif self.path.rstrip("/") in {"/admin", "/admin/sources", "/admin/settings", "/admin/groupings", "/admin/organization", "/admin/appearance", "/admin/updates", "/admin/activity"}:
+        elif self.path.rstrip("/") in {"/admin", "/admin/sources", "/admin/add-content", "/admin/settings", "/admin/groupings", "/admin/organization", "/admin/appearance", "/admin/updates", "/admin/activity"}:
+            add_content_page = self.path.rstrip("/") == "/admin/add-content"
             page = {"/admin/settings": "settings", "/admin/groupings": "organization", "/admin/organization": "organization", "/admin/appearance": "appearance", "/admin/updates": "updates", "/admin/activity": "activity"}.get(self.path.rstrip("/"), "sources")
-            self._send_admin_page(page)
+            self._send_admin_page(page, add_content_page=add_content_page)
         elif self.path.rstrip("/") == "/api/acquisitions":
             self._send_json(200, self._snapshot())
         elif self.path.rstrip("/") == "/api/storage-status":
@@ -3235,7 +3236,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                     available_updates=len(stages),
                     update_stages={stage: stages.count(stage) for stage in ("download", "publish")})
 
-    def _send_admin_page(self, page: str = "sources") -> None:
+    def _send_admin_page(self, page: str = "sources", *, add_content_page: bool = False) -> None:
         """Render exactly the persisted source profiles."""
         started = time.perf_counter()
         timings = {}
@@ -3272,6 +3273,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             action_labels=ACTION_LABELS,
             password_change_enabled=bool(getattr(getattr(self.server, "axiom_config", None), "store", None)),
             session_csrf_token=getattr(self, "_session_csrf", None),
+            add_content_page=add_content_page,
         ).encode("utf-8")
         timings["render"] = time.perf_counter() - rendering
         timings["total"] = time.perf_counter() - started
