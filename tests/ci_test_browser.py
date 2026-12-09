@@ -809,7 +809,7 @@ def exercise(browser, base, name, viewport, artifacts):
         isolated = browser.new_context(viewport=viewport)
         try:
             outsider = isolated.new_page()
-            for protected in ("/admin", "/admin/sources", "/admin/organization", "/admin/appearance", "/admin/settings", "/admin/updates"):
+            for protected in ("/admin", "/admin/sources", "/admin/add-content", "/admin/organization", "/admin/appearance", "/admin/settings", "/admin/updates"):
                 outsider.goto(base + protected)
                 expect(outsider).to_have_url(base + "/admin/login")
             outsider.goto(base + "/")
