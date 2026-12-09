@@ -2307,7 +2307,7 @@ def exercise_compact_sources(browser, viewport):
         cards.first.locator("summary.source-header").click()
 
         toolbar.get_by_text("Sources ▾").click()
-        expect(toolbar.get_by_role("link", name="Appearance")).to_be_visible()
+        expect(toolbar.get_by_role("link", name="Organize & order")).to_be_visible()
         expect(toolbar.get_by_role("link", name="Settings")).to_be_visible()
         expect(toolbar.get_by_role("link", name="Back to library")).to_be_visible()
         toolbar.get_by_text("Sources ▾").click()
