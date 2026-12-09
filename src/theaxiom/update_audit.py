@@ -1,0 +1,285 @@
+"""Read-only report of configured sources and their durable update evidence.
+
+This command performs no network requests or content transfers. It reads the
+source catalog, completed local job records, document pins, and update-check
+cache to explain the status currently shown by the admin UI.
+"""
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import time
+from urllib.parse import urlsplit
+
+from . import (
+    document_replacement,
+    kiwix_update_discovery,
+    source_catalog,
+    storage_settings,
+    update_discovery_config,
+    zim_jobs,
+)
+
+MAX_CATALOG_BYTES = 16 * 1024 * 1024
+MAX_STATE_BYTES = 16384
+DIGEST = re.compile(r"[a-f0-9]{64}")
+MAX_CHECK_AGE = 48 * 60 * 60
+
+
+def _read_json(path: Path, limit: int):
+    """Read one small regular file without following links or creating state."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > limit:
+                return None
+            with os.fdopen(fd, "rb", closefd=False) as stream:
+                payload = stream.read(limit + 1)
+        finally:
+            os.close(fd)
+        if len(payload) > limit:
+            return None
+        value = json.loads(payload)
+        return value if isinstance(value, dict) else None
+    except (OSError, ValueError, TypeError, RecursionError):
+        return None
+
+
+def _endpoint_label(value: str) -> str:
+    """Keep the authoritative HTTPS host/path while dropping credentials/query."""
+    try:
+        parsed = urlsplit(value)
+        host = parsed.hostname
+        if parsed.scheme != "https" or not host or parsed.username or parsed.password or parsed.port:
+            return "invalid or unavailable"
+        return f"https://{host}{parsed.path}"
+    except ValueError:
+        return "invalid or unavailable"
+
+
+def _timestamp(value):
+    if type(value) not in (int, float) or not 0 < value < 4102444800:
+        return None
+    return datetime.fromtimestamp(value, timezone.utc).isoformat()
+
+
+def _installed_identity(record):
+    """Use persisted, completed evidence only; never call recovery/status paths."""
+    sid = record.get("source_id")
+    config = record.get("configuration")
+    profile = record.get("profile")
+    if not isinstance(sid, str) or not isinstance(config, dict):
+        return None, None, None
+    kind = config.get("format")
+    edition = profile.get("edition") if isinstance(profile, dict) else None
+    if kind in document_replacement.FORMATS:
+        try:
+            pin = document_replacement.installed(record, verify=False)
+        except (OSError, ValueError, KeyError, TypeError):
+            pin = None
+        if pin and DIGEST.fullmatch(str(pin.get("sha256", ""))):
+            return pin["sha256"], edition, pin.get("bytes")
+        return None, edition, None
+    try:
+        job = zim_jobs.read(sid)
+    except (OSError, ValueError, KeyError, TypeError):
+        job = None
+    if (not job or job.get("state") != "completed" or job.get("verified") is not True
+            or job.get("active") is True or not zim_jobs.matches(job, config)):
+        return None, edition, None
+    artifact = job.get("artifact")
+    if not isinstance(artifact, dict):
+        return None, edition, None
+    digest = artifact.get("sha256")
+    if not isinstance(digest, str) or not DIGEST.fullmatch(digest):
+        return None, edition, None
+    job_config = job.get("configuration", {})
+    if kind == "zim":
+        try:
+            identity = kiwix_update_discovery.installed_identity_from_job(job, artifact)
+            if identity:
+                edition = identity.get("edition") or edition
+        except (ValueError, KeyError, TypeError):
+            pass
+    else:
+        edition = job_config.get("edition") or edition
+    return digest, edition, artifact.get("bytes")
+
+
+def _check_record(path: Path, source_id: str, digest: str):
+    value = _read_json(path, MAX_STATE_BYTES)
+    if (not value or value.get("source_id") != source_id
+            or value.get("installed_sha256") != digest
+            or type(value.get("checked_at")) not in (int, float)
+            or not isinstance(value.get("result"), dict)):
+        return None
+    return value
+
+
+def _check_summary(source_id: str, digest: str | None, check_root: Path, *, now: float):
+    if not digest:
+        return {
+            "status": "unable_to_determine",
+            "evidence": "no verified installed digest to bind update evidence",
+            "checked_at": None,
+            "last_successful_check_at": None,
+            "candidate_edition": None,
+            "update_available": False,
+        }
+    current = _check_record(check_root / f"{source_id}.json", source_id, digest)
+    history = _check_record(check_root / f"{source_id}.last-success.json", source_id, digest)
+    if not current:
+        return {
+            "status": "unable_to_determine",
+            "evidence": "no matching update-check record for the installed digest",
+            "checked_at": None,
+            "last_successful_check_at": _timestamp(history["checked_at"]) if history else None,
+            "candidate_edition": None,
+            "update_available": False,
+        }
+    result = current["result"]
+    state = result.get("state")
+    checked_at = current["checked_at"]
+    if type(checked_at) not in (int, float) or not 0 < checked_at <= now:
+        return {
+            "status": "unable_to_determine",
+            "evidence": "invalid update-check timestamp",
+            "checked_at": None,
+            "last_successful_check_at": None,
+            "candidate_edition": None,
+            "update_available": False,
+        }
+    successful = history or (current if state != "unable_to_determine" else None)
+    if state != "unable_to_determine" and now - checked_at > MAX_CHECK_AGE:
+        state = "stale"
+    evidence = result.get("evidence")
+    if not isinstance(evidence, str):
+        evidence = ""
+    evidence = " ".join(evidence.split())[:300]
+    candidate = result.get("candidate_edition")
+    if not candidate and state == "unable_to_determine" and history:
+        candidate = history.get("result", {}).get("candidate_edition")
+    return {
+        "status": state if isinstance(state, str) else "unable_to_determine",
+        "evidence": evidence,
+        "checked_at": _timestamp(checked_at),
+        "last_successful_check_at": _timestamp(successful["checked_at"]) if successful else None,
+        "candidate_edition": candidate if isinstance(candidate, str) else None,
+        "update_available": state == "update_available",
+    }
+
+
+def inventory(*, now=None, catalog_path: Path | None = None):
+    """Return a sanitized, read-only inventory of active and shipped sources."""
+    present = time.time() if now is None else now
+    settings_path = Path(os.environ.get("THEAXIOM_STORAGE_SETTINGS", storage_settings.SETTINGS_PATH))
+    target = catalog_path or Path(os.environ.get(
+        "THEAXIOM_SOURCE_CATALOG", settings_path.with_name("sources.json")))
+    catalog = _read_json(target, MAX_CATALOG_BYTES)
+    if not catalog or not isinstance(catalog.get("sources"), list):
+        raise ValueError("configured source catalog is unavailable or invalid")
+    active = [row for row in catalog["sources"] if isinstance(row, dict)]
+    ids = {row.get("source_id") for row in active}
+    shipped = source_catalog.builtin_sources()
+    shipped_by_id = {row["source_id"]: row for row in shipped}
+    check_root = settings_path.with_name("update-checks")
+    rows = []
+    for record in active:
+        sid = record.get("source_id")
+        profile = record.get("profile") if isinstance(record.get("profile"), dict) else {}
+        config = record.get("configuration") if isinstance(record.get("configuration"), dict) else {}
+        kind = config.get("format") if isinstance(config.get("format"), str) else "unknown"
+        digest, installed_edition, installed_bytes = _installed_identity(record)
+        try:
+            discovery = update_discovery_config.settings(config)
+            policy, window_start, window_end = update_discovery_config.policy(config, discovery["method"])
+            endpoint = discovery["endpoint"]
+            if policy == "disabled":
+                status = "disabled"
+                check = {
+                    "status": status, "evidence": "update checks are disabled by source policy",
+                    "checked_at": None, "last_successful_check_at": None,
+                    "candidate_edition": None, "update_available": False,
+                }
+            elif discovery["method"] == "manual":
+                status = "unsupported"
+                check = {
+                    "status": status, "evidence": "no automatic metadata discovery endpoint",
+                    "checked_at": None, "last_successful_check_at": None,
+                    "candidate_edition": None, "update_available": False,
+                }
+            else:
+                check = _check_summary(sid, digest, check_root, now=present)
+                status = check["status"]
+        except (ValueError, TypeError, KeyError):
+            discovery = {"method": "invalid", "endpoint": ""}
+            policy, window_start, window_end = "invalid", "", ""
+            endpoint = ""
+            check = {
+                "status": "unsupported", "evidence": "invalid or incompatible discovery configuration",
+                "checked_at": None, "last_successful_check_at": None,
+                "candidate_edition": None, "update_available": False,
+            }
+            status = check["status"]
+        seed = shipped_by_id.get(sid)
+        rows.append({
+            "source_id": sid,
+            "title": profile.get("title") if isinstance(profile.get("title"), str) else sid,
+            "format": kind,
+            "shipped_kind": seed.get("kind") if seed else None,
+            "installed": digest is not None,
+            "installed_edition": installed_edition if isinstance(installed_edition, str) else None,
+            "installed_bytes": installed_bytes if type(installed_bytes) is int else None,
+            "update_policy": policy,
+            "update_method": discovery["method"],
+            "periodic_check_enabled": bool(discovery.get("periodic")),
+            "maintenance_window": [window_start, window_end] if window_start or window_end else None,
+            "update_endpoint": _endpoint_label(endpoint) if endpoint else None,
+            "status": status,
+            "checked_at": check["checked_at"],
+            "last_successful_check_at": check["last_successful_check_at"],
+            "evidence": check["evidence"],
+            "upstream_candidate_edition": check["candidate_edition"],
+            "update_available": check["update_available"],
+        })
+    shipped_rows = [{
+        "source_id": item["source_id"],
+        "title": item.get("title", item["source_id"]),
+        "kind": item.get("kind", "unknown"),
+        "configured": item["source_id"] in ids,
+    } for item in shipped]
+    return {
+        "generated_at": datetime.fromtimestamp(present, timezone.utc).isoformat(),
+        "catalog_revision": catalog.get("revision"),
+        "configured_source_count": len(rows),
+        "status_counts": dict(Counter(row["status"] for row in rows)),
+        "configured_sources": rows,
+        "shipped_source_count": len(shipped_rows),
+        "shipped_sources": shipped_rows,
+        "network_requests": 0,
+        "content_transfers": 0,
+        "writes": 0,
+    }
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--json", action="store_true", help="emit JSON")
+    args = parser.parse_args(argv)
+    try:
+        result = inventory()
+    except (OSError, ValueError) as exc:
+        parser.exit(1, f"update audit unavailable: {exc}\n")
+    print(json.dumps(result, sort_keys=True, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
