@@ -145,19 +145,29 @@ jobs:
   webkit:
     if: ${{ github.event_name != 'pull_request' }}
     runs-on: [self-hosted, Linux, X64, axiom-ci]
-    container:
-      image: mcr.microsoft.com/playwright/python:v1.65.3-noble
-      options: --init
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - name: Install application and image-matched Playwright package
-        run: python -m pip install -e '.[dev]' 'playwright==1.65.3'
-      - name: Run WebKit mobile toolbar regression
+      - name: Run WebKit in the cached Playwright image
         env:
+          AXIOM_BROWSER_ARTIFACTS: ${{ runner.temp }}/axiom-browser
           AXIOM_TOOLBAR_WEBKIT_ONLY: '1'
           AXIOM_PROFILE_BROWSER: '1'
-        run: python tests/ci_test_browser.py
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/axiom-webkit-home" "$RUNNER_TEMP/axiom-webkit-userbase" "$RUNNER_TEMP/axiom-browser"
+          docker run --rm --init \
+            --user "$(id -u):$(id -g)" \
+            --env HOME="$RUNNER_TEMP/axiom-webkit-home" \
+            --env PYTHONUSERBASE="$RUNNER_TEMP/axiom-webkit-userbase" \
+            --env AXIOM_BROWSER_ARTIFACTS \
+            --env AXIOM_TOOLBAR_WEBKIT_ONLY \
+            --env AXIOM_PROFILE_BROWSER \
+            --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" \
+            --volume "$RUNNER_TEMP:$RUNNER_TEMP" \
+            --workdir "$GITHUB_WORKSPACE" \
+            mcr.microsoft.com/playwright/python:v1.65.3-noble \
+            bash -euc 'python -m pip install --user -e ".[dev]" "playwright==1.65.3" && python tests/ci_test_browser.py'
 
   report:
     needs: [tests, chromium, webkit]
