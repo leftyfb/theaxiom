@@ -1806,7 +1806,7 @@
     </section>
     <p id="source-filter-empty" class="empty" hidden>No sources match the selected filters.</p>
     <div id="source-cards">
-    {% for source in (catalog|default({})).sources|default([]) if source.configuration.get('map_overlay') != 'trails' %}
+    {% for source in managed_sources if source.configuration.get('map_overlay') != 'trails' %}
       {% set pub = source.publication %}
       {% set publication_label = 'Publication status unavailable' if pub.error else 'Published · available in library' if pub.published else ((pub.publication_reason or 'Reader unavailable') if pub.ready_for_publication else 'Enabled · reader unavailable') if pub.enabled else 'Unpublished · ready to publish' if pub.serving else 'Verified · ready to publish' if pub.ready_for_publication else 'Unpublished · ' + pub.publication_reason if pub.publication_reason else 'Unpublished · reader not ready' %}
       <div class="source-row">
