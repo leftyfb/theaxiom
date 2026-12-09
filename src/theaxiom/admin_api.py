@@ -1593,7 +1593,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 self._session_csrf, self._session_token = csrf, token
         if not login and not basic and self._session_csrf is None:
             if not post and self.path.rstrip("/") in {
-                    "/admin", "/admin/sources", "/admin/settings", "/admin/groupings", "/admin/organization", "/admin/appearance", "/admin/updates", "/admin/activity"}:
+                    "/admin", "/admin/sources", "/admin/add-content", "/admin/settings", "/admin/groupings", "/admin/organization", "/admin/appearance", "/admin/updates", "/admin/activity"}:
                 # Real browser navigation advertises HTML; render the branded
                 # login. Legacy curl/API probes still receive their expected
                 # 401 Basic challenge, preserving fixed deploy preflight checks.
