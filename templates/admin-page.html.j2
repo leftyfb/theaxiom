@@ -72,6 +72,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   {% set page = admin_page|default("sources") %}
   {% set add_content_page = add_content_page|default(false) %}
+  {% set maps_page = maps_page|default(false) %}
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
 <link rel="shortcut icon" href="/favicon.ico" sizes="any">
@@ -125,7 +126,7 @@
     .update-filters label { display:grid; gap:.25rem; font-weight:650; min-width:0; }
     .update-filters input, .update-filters select { width:100%; min-width:0; min-height:44px; padding:.45rem; font:inherit; border:1px solid #aac5b7; border-radius:.4rem; background:white; color:var(--dark); }
     .source-card[id] { scroll-margin-top:5rem; }
-    @media (max-width:640px) { .update-filters label { flex:1 1 100%; } #update-review-list .source-actions .button { min-height:44px; } }
+    @media (max-width:640px) { .update-filters label { flex:1 1 100%; } #source-reorder-toggle { display:none; } #update-review-list .source-actions .button { min-height:44px; } }
     .settings-panel { background: var(--paper); border: 1px solid var(--line); border-radius: .8rem; padding: 1.25rem; margin: 1rem 0 2rem; }
     .settings-panel fieldset { border: 0; margin: 0; padding: 0; }
     .settings-panel label { display: block; font-weight: 650; margin: .8rem 0 .35rem; }
@@ -188,6 +189,15 @@
     .source-row > .group-select { position:absolute; z-index:1; left:.7rem; top:.75rem; width:2rem; min-height:36px; justify-content:center; }
     .source-row:has(> .group-select:not([hidden])) > .source-card > summary { padding-left:3.25rem; }
     .source-order-controls:not([hidden]) { display:flex; align-items:center; gap:.35rem; margin-block:.25rem; }
+    body.reordering .source-card { cursor:grab; touch-action:none; }
+    body.reordering .source-card:active { cursor:grabbing; }
+    .maps-overview { margin:1rem 0; padding:.85rem 1rem; border:1px solid var(--line); border-radius:.75rem; background:#fff; }
+    .maps-overview h2 { margin:.1rem 0 .4rem; font-size:1.05rem; }
+    .maps-overview p { margin:.35rem 0; color:var(--muted); }
+    .organization-section-title { margin:1.5rem 0 .25rem; }
+    #update-review-tools { margin:1rem 0; padding:.75rem 1rem; border:1px solid var(--line); border-radius:.75rem; background:#fff; }
+    #update-review-tools > summary { font-weight:700; cursor:pointer; }
+    .update-item-action { background:var(--accent); color:var(--dark); }
     .source-row:has(> .source-order-controls:not([hidden])) > .group-select { top:3.25rem; }
     [data-order-grip] { touch-action:none; cursor:grab; padding:.4rem .65rem; font-size:1.2rem; }
     .source-row.order-drop-target > .source-card { outline:2px solid var(--green); }
@@ -736,10 +746,10 @@
       <a class="sidebar-brand" href="/">{{ product_name }}</a>
       <p class="sidebar-group">Library</p><a href="/"><span aria-hidden="true">⌂</span>Open library</a>
       <p class="sidebar-group">Manage</p>
-      <a href="/admin/sources"{% if page == "sources" and not add_content_page %} aria-current="page"{% endif %}><span aria-hidden="true">▤</span>Sources</a>
+      <a href="/admin/sources"{% if page == "sources" and not add_content_page and not maps_page %} aria-current="page"{% endif %}><span aria-hidden="true">▤</span>Sources</a>
       <a href="/admin/add-content"{% if add_content_page %} aria-current="page"{% endif %}><span aria-hidden="true">＋</span>Add content</a>
-      <a href="/admin/organization"{% if page in ("organization", "groupings") %} aria-current="page"{% endif %}><span aria-hidden="true">▦</span>Organization</a>
-      <a href="/admin/appearance"{% if page == "appearance" %} aria-current="page"{% endif %}><span aria-hidden="true">◫</span>Appearance</a>
+      <a href="/admin/maps"{% if maps_page %} aria-current="page"{% endif %}><span aria-hidden="true">⌖</span>Maps</a>
+      <a href="/admin/organization"{% if page in ("organization", "groupings", "appearance") %} aria-current="page"{% endif %}><span aria-hidden="true">▦</span>Organization &amp; ordering</a>
       <p class="sidebar-group">System</p>
       <a href="/admin/updates"{% if page == "updates" %} aria-current="page"{% endif %}><span aria-hidden="true">↻</span>Updates</a>
       <a href="/admin/activity"{% if page == "activity" %} aria-current="page"{% endif %}><span aria-hidden="true">◷</span>Activity</a>
@@ -751,15 +761,15 @@
         {% if password_change_enabled %}<a href="#admin-password">Administrator access</a>{% endif %}
       </nav>{% endif %}
     </aside>
-  <main id="main-content"{% if page == "sources" %} class="sources-admin"{% endif %}>
+  <main id="main-content"{% if page == "sources" or maps_page %} class="sources-admin"{% endif %}>
     {% set available_updates = (catalog|default({})).available_updates|default(0) %}
-    <nav class="admin-nav" aria-label="Administration"><a class="button" href="/admin/sources"{% if page == "sources" %} aria-current="page"{% endif %}>Sources</a><a class="button" href="/admin/updates"{% if page == "updates" %} aria-current="page"{% endif %}>Updates</a><a class="button" href="/admin/appearance"{% if page == "appearance" %} aria-current="page"{% endif %}>Appearance</a><a class="button" href="/admin/activity"{% if page == "activity" %} aria-current="page"{% endif %}>Activity</a><a class="button" href="/admin/settings"{% if page == "settings" %} aria-current="page"{% endif %}>Settings</a></nav>
+    <nav class="admin-nav" aria-label="Administration"><a class="button" href="/admin/sources"{% if page == "sources" and not maps_page %} aria-current="page"{% endif %}>Sources</a><a class="button" href="/admin/maps"{% if maps_page %} aria-current="page"{% endif %}>Maps</a><a class="button" href="/admin/organization"{% if page in ("organization", "appearance") %} aria-current="page"{% endif %}>Organization &amp; ordering</a><a class="button" href="/admin/updates"{% if page == "updates" %} aria-current="page"{% endif %}>Updates</a><a class="button" href="/admin/activity"{% if page == "activity" %} aria-current="page"{% endif %}>Activity</a><a class="button" href="/admin/settings"{% if page == "settings" %} aria-current="page"{% endif %}>Settings</a></nav>
     <nav class="mobile-admin-toolbar" aria-label="Administration tools">
       <a href="/" class="brand desktop-library-link">{{ product_name }}</a>
-      <details id="mobile-admin-navigation"><summary class="button">{{ page|capitalize }} ▾</summary><div>
+      <details id="mobile-admin-navigation"><summary class="button">{{ 'Maps' if maps_page else 'Organization & ordering' if page in ('organization','appearance') else page|capitalize }} ▾</summary><div>
         <a class="button" href="/">Back to library</a>
-        {% for section in ['sources', 'updates', 'activity', 'appearance', 'settings'] %}
-        <a class="button" href="/admin/{{ section }}"{% if section == page %} aria-current="page"{% endif %}>{{ section|capitalize }}</a>
+        {% for section,label in [('sources','Sources'),('maps','Maps'),('organization','Organization & ordering'),('updates','Updates'),('activity','Activity'),('settings','Settings')] %}
+        <a class="button" href="/admin/{{ section }}"{% if (section == 'maps' and maps_page) or (section == 'sources' and page == 'sources' and not maps_page) or (section == 'organization' and page in ('organization','appearance')) or (section == page and section not in ('maps','sources','organization')) %} aria-current="page"{% endif %}>{{ label }}</a>
         {% if section == "settings" and page == "settings" %}<nav class="mobile-settings-subnav" aria-label="Settings sections">
           <a class="button" href="#library-overview-title">Overview</a>
           <a class="button" href="#update-schedule-title">Update schedule</a>
@@ -768,7 +778,7 @@
         </nav>{% endif %}
         {% endfor %}
       </div></details>
-      {% if page == "sources" %}
+      {% if (page == "sources" or maps_page) and not add_content_page %}
       <button type="button" class="button" id="mobile-search-toggle" aria-label="Search sources" aria-controls="mobile-source-search" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/></svg></button>
       <span id="mobile-filter-control"></span>
       <span id="mobile-add-control"></span>
@@ -777,12 +787,12 @@
       <details id="mobile-admin-menu"{% if page != "sources" and not session_csrf_token %} hidden{% endif %}>
         <summary class="button" aria-label="More admin tools">⋯</summary>
         <div id="mobile-admin-tools">
-          {% if page == "sources" %}
+          {% if page == "sources" and not add_content_page and not maps_page %}
           <button type="button" class="button" id="mobile-reorder" aria-pressed="false">Reorder sources</button>
           {% endif %}
         </div>
       </details>
-      {% if page == "sources" %}<div id="mobile-source-search" hidden></div>{% endif %}
+      {% if (page == "sources" or maps_page) and not add_content_page %}<div id="mobile-source-search" hidden></div>{% endif %}
     </nav>
     {% if page == "settings" %}
     <h1>Settings</h1>
@@ -879,9 +889,10 @@
     </section>
     {% endif %}
     </div></div>
-    {% elif page == "organization" %}
+    {% elif page in ("organization", "appearance") %}
     <a class="button" href="/admin/sources">← Sources</a>
-    <h1>Manage organization</h1>
+    <h1>Organization &amp; ordering</h1>
+    <p class="admin-page-description">Manage collections, categories and tags, then arrange how the library appears on the homepage.</p>
     <section class="group-panel" id="grouping-management" aria-label="Library organization">
       <select id="manage-kind" hidden aria-label="Organization type"><option value="categories">Categories</option><option value="collections">Collections</option><option value="tags">Tags</option></select>
       <div class="source-actions organization-tabs" role="tablist" aria-label="Organization type">
@@ -1210,9 +1221,8 @@
       search.addEventListener('input',render); render(); renderMembers();
     })();
     </script>
-    {% elif page == "appearance" %}
-    <h1>Library appearance</h1>
-    <p>Configure the public homepage without changing source memberships.</p>
+    <h2 class="organization-section-title">Homepage layout</h2>
+    <p>Choose how published sources and groups appear, then set the order shown on the homepage.</p>
     <section class="group-panel" aria-labelledby="library-layout-title">
       <h2 id="library-layout-title">Homepage layout</h2>
       <form id="library-layout">
@@ -1469,19 +1479,21 @@
     <section class="group-panel" id="update-review" aria-labelledby="update-review-title">
       <h2 id="update-review-title">Source updates</h2>
       <p id="updates-count" role="status">{{ catalog.available_updates|default(0) }} ready for download or publication</p>
-      <p id="updates-schedule" class="source-note">Loading update schedule…</p>
       <p><a href="/admin/settings#update-schedule-title">Update schedule settings</a> · <a href="/admin/sources">Show all sources</a></p>
-      <div class="source-actions">
-        <button class="button" id="check-all-updates" type="button">Check for all updates</button>
-        <button class="button" id="updates-pause" type="button" disabled>Loading pause status…</button>
-      </div>
-      <p id="updates-pause-feedback" class="source-note" role="status"></p>
-      <p id="update-sweep-feedback" role="status"></p>
-      <details id="update-sweep-details" hidden>
-        <summary>Inconclusive publisher checks</summary>
-        <p>These checks could not determine whether a newer edition is available.</p>
-        <ul id="update-sweep-failures"></ul>
-      </details>
+      <details id="update-review-tools">
+        <summary>Check settings and filters</summary>
+        <p id="updates-schedule" class="source-note">Loading update schedule…</p>
+        <div class="source-actions">
+          <button class="button" id="check-all-updates" type="button">Check for all updates</button>
+          <button class="button" id="updates-pause" type="button" disabled>Loading pause status…</button>
+        </div>
+        <p id="updates-pause-feedback" class="source-note" role="status"></p>
+        <p id="update-sweep-feedback" role="status"></p>
+        <details id="update-sweep-details" hidden>
+          <summary>Inconclusive publisher checks</summary>
+          <p>These checks could not determine whether a newer edition is available.</p>
+          <ul id="update-sweep-failures"></ul>
+        </details>
       <div class="update-filters">
         <label for="update-filter-state">Status
           <select id="update-filter-state">
@@ -1501,6 +1513,7 @@
           <input id="update-filter-search" type="search" placeholder="Search sources…" maxlength="512">
         </label>
       </div>
+      </details>
       <p><label><input type="checkbox" id="select-all-updates" disabled> Select all eligible visible updates</label></p>
       <div class="source-actions">
         <button class="button" id="download-updates" type="button" disabled>Download updates</button>
@@ -1513,16 +1526,28 @@
     </section>
     {% else %}
     {% set managed_sources = (catalog|default({})).sources|default([]) %}
-    {% if not add_content_page %}<h1 class="sources-heading">Sources</h1>{% endif %}
-    {% if add_content_page %}<h1 class="add-content-heading">Add content</h1><p class="admin-page-description">Add a source profile or install a PDF or EPUB in your offline library.</p>{% else %}<p class="admin-page-description">Manage what your offline library can read.</p>{% endif %}
-    <div class="admin-stats" aria-label="Source summary"{% if add_content_page %} hidden{% endif %}>
+    {% if maps_page %}
+      {% set map_sources = namespace(rows=[]) %}
+      {% for candidate in managed_sources %}
+        {% if candidate.configuration.format == 'pmtiles' or candidate.configuration.get('map_overlay') %}
+          {% set map_sources.rows = map_sources.rows + [candidate] %}
+        {% endif %}
+      {% endfor %}
+      {% set managed_sources = map_sources.rows %}
+    {% endif %}
+    {% if not add_content_page %}<h1 class="sources-heading">{{ 'Maps' if maps_page else 'Sources' }}</h1>{% endif %}
+    {% if maps_page %}
+      <p class="admin-page-description">Manage offline map archives and local overlays. Trail regions can be searched below. Elevation downloads are not available.</p>
+      <section class="maps-overview" aria-label="Map resources"><h2>Map resources and overlays</h2><p>OpenStreetMap archives and their locally managed overlays are listed here.</p><p><strong>Available trail regions</strong> are shown in the USGS trail selector. Regions without catalog results can still be searched.</p></section>
+    {% elif add_content_page %}<h1 class="add-content-heading">Add content</h1><p class="admin-page-description">Add a source profile or install a PDF or EPUB in your offline library.</p>{% else %}<p class="admin-page-description">Manage what your offline library can read.</p>{% endif %}
+    <div class="admin-stats" aria-label="Source summary"{% if add_content_page or maps_page %} hidden{% endif %}>
       <div class="admin-stat"><span class="stat-label">Managed sources</span><strong>{{ managed_sources|length }}</strong><small>Across your library</small></div>
       <div class="admin-stat"><span class="stat-label">Installed</span><strong>{{ managed_sources|selectattr('installed_verified')|list|length }}</strong><small>Verified local content</small></div>
       <div class="admin-stat"><span class="stat-label">Published</span><strong>{{ managed_sources|selectattr('publication.published')|list|length }}</strong><small>Available in the library</small></div>
       <div class="admin-stat"><span class="stat-label">Needs review</span><strong>{{ available_updates }}</strong><small>Updates available</small></div>
     </div>
-    {% if available_updates and not add_content_page %}<div class="admin-attention" role="status"><strong>{{ available_updates }} source{{ '' if available_updates == 1 else 's' }} with updates available</strong><span>Review new editions before publishing.</span><a class="button" href="/admin/updates">Review updates</a></div>{% endif %}
-    <div id="source-overview"{% if add_content_page %} hidden{% endif %}>
+    {% if available_updates and not add_content_page and not maps_page %}<div class="admin-attention" role="status"><strong>{{ available_updates }} source{{ '' if available_updates == 1 else 's' }} with updates available</strong><span>Review new editions before publishing.</span><a class="button" href="/admin/updates">Review updates</a></div>{% endif %}
+    <div id="source-overview"{% if add_content_page or maps_page %} hidden{% endif %}>
     <div id="desktop-source-count"></div>
     <div class="source-actions" id="update-notice">
       <strong id="update-availability" role="status">{{ "An update is available" if available_updates == 1 else "Updates are available" if available_updates else "" }}</strong>
@@ -1546,7 +1571,8 @@
     <div class="source-search-row">
       <a class="button" id="source-add" href="/admin/add-content">Add content</a>
       <button class="button" type="button" id="source-guide-open">Content source guide</button>
-      <a class="button" id="source-organization" href="/admin/organization">Manage organization</a>
+      {% if not add_content_page and not maps_page and page == "sources" %}<button class="button" type="button" id="source-reorder-toggle" aria-pressed="false">Reorder sources</button>{% endif %}
+      <a class="button" id="source-organization" href="/admin/organization">Organization &amp; ordering</a>
       <div class="source-browse-tools">
         <input id="source-filter-search" type="search" aria-label="Search source names" placeholder="Search sources…" maxlength="512">
         <button class="button source-filter-toggle" type="button" id="source-filter-toggle" aria-label="Filter sources" title="Filter sources" aria-controls="source-filters-panel" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg> <span class="source-filter-label">Filters</span><span id="source-filter-active" hidden></span></button>
@@ -2006,12 +2032,12 @@
           {% endfor %}
         </dl>
         {% if source.configuration.format == 'pmtiles' and not source.configuration.get('map_overlay') %}
-        <details class="map-overlay-manager" data-map-overlays>
+        <details class="map-overlay-manager" data-map-overlays{% if maps_page %} open{% endif %}>
           <summary>Map overlays</summary>
-          <p class="source-note">Choose a layer and region to manage its offline map coverage. Downloads continue in the background.</p>
+          <p class="source-note">Choose a trail region and manage its offline map coverage. Downloads continue in the background.</p>
           <div class="map-overlay-filters">
             <label>Layer <select data-overlay-role><option value="trails">USGS trails</option></select></label>
-            <label>State or territory <select data-overlay-region><option value="">Choose a region</option></select></label>
+            <label>Available trail region <select data-overlay-region><option value="">Choose a region</option></select></label>
             <label data-overlay-search-field>Filter products <input data-overlay-search type="search" placeholder="Product or region name"></label>
             <button class="button" type="button" data-overlay-find>Find products</button>
           </div>
@@ -2164,7 +2190,7 @@
   </main>
   </div>
   <nav class="admin-bottom-nav" aria-label="Quick administration">
-    <a href="/admin/sources"{% if page == "sources" %} aria-current="page"{% endif %}><span aria-hidden="true">▤</span>Sources</a>
+    <a href="/admin/sources"{% if page == "sources" and not maps_page %} aria-current="page"{% endif %}><span aria-hidden="true">▤</span>Sources</a>
     <a id="admin-bottom-add" href="/admin/sources#add-content"><span aria-hidden="true">＋</span>Add</a>
     <a href="/admin/updates"{% if page == "updates" %} aria-current="page"{% endif %}><span aria-hidden="true">↻</span>Updates</a>
     <a href="/admin/settings"{% if page == "settings" %} aria-current="page"{% endif %}><span aria-hidden="true">⚙</span>Settings</a>
@@ -2222,7 +2248,7 @@
       layout();
     })();
   </script>
-  {% if page == "sources" %}
+  {% if page == "sources" or maps_page %}
   <script id="source-catalog-script">
     (() => {
       const addContentPage = {{ add_content_page|default(false)|tojson }};
@@ -4834,31 +4860,53 @@
         move(card, items[items.indexOf(card) + Number(button.dataset.orderMove)], button);
       });
       root.addEventListener('pointerdown', event => {
-        const grip = event.target.closest('[data-order-grip]');
-        if (saving || !grip || !event.isPrimary || event.button !== 0) return;
-        grip.setPointerCapture(event.pointerId);
-        drag = {id: event.pointerId, row: grip.closest('.source-row')};
+        const target = event.target;
+        const grip = target.closest('[data-order-grip]');
+        const card = target.closest('.source-card');
+        if (saving || !document.body.classList.contains('reordering') ||
+            (!grip && !card) || !event.isPrimary || event.button !== 0) return;
+        if (!grip && target.closest('button,a,input,select,textarea,label,summary:not(.source-header),[role="button"],[contenteditable="true"]')) return;
+        if (target.closest('.source-organization,.source-technical,.source-rights,.map-overlay-manager')) return;
+        const row = (grip || card).closest('.source-row');
+        if (!row || row.hidden) return;
+        target.setPointerCapture(event.pointerId);
+        drag = {id:event.pointerId, row, x:event.clientX, y:event.clientY, started:!!grip};
       });
       function dropRow(event) {
         const row = document.elementFromPoint(event.clientX, event.clientY)?.closest('.source-row');
         return row && !row.hidden ? row : null;
       }
+      let suppressOrderClick = false;
+      root.addEventListener('click', event => {
+        if (!suppressOrderClick) return;
+        suppressOrderClick = false;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }, true);
       function clearDrag() {
         drag?.target?.classList.remove('order-drop-target');
         drag = null;
       }
       root.addEventListener('pointermove', event => {
         if (drag?.id !== event.pointerId) return;
+        if (!drag.started && Math.hypot(event.clientX-drag.x,event.clientY-drag.y) < 6) return;
+        drag.started = true;
+        event.preventDefault();
         drag.target?.classList.remove('order-drop-target');
         drag.target = dropRow(event);
         if (drag.target !== drag.row) drag.target?.classList.add('order-drop-target');
       });
       root.addEventListener('pointerup', event => {
         if (drag?.id !== event.pointerId) return;
+        const started = drag.started;
         const card = drag.row.querySelector('.source-card');
         const target = dropRow(event)?.querySelector('.source-card');
         clearDrag();
-        move(card, target);
+        if (started) {
+          suppressOrderClick = true;
+          move(card, target);
+          setTimeout(() => { suppressOrderClick = false; }, 0);
+        }
       });
       root.addEventListener('lostpointercapture', clearDrag);
       window.axiomSourceFilters = {values: effectiveValues, apply, setOrder(next, nextLayout) { order = next; if (nextLayout !== undefined) layout = nextLayout || {}; }};
@@ -4945,11 +4993,16 @@
         selection.click();
         menu.querySelector('summary').focus({preventScroll:true});
       });
-      const reorder = byId('mobile-reorder');
-      reorder.addEventListener('click', () => {
-        const active = document.body.classList.toggle('reordering');
-        reorder.textContent = active ? 'Finish reordering' : 'Reorder sources';
-        reorder.setAttribute('aria-pressed', String(active));
+      const reorderButtons = [byId('mobile-reorder'), byId('source-reorder-toggle')].filter(Boolean);
+      function setReordering(active) {
+        document.body.classList.toggle('reordering', active);
+        for (const button of reorderButtons) {
+          button.textContent = active ? 'Done reordering' : 'Reorder sources';
+          button.setAttribute('aria-pressed', String(active));
+        }
+      }
+      for (const button of reorderButtons) button.addEventListener('click', () => {
+        setReordering(!document.body.classList.contains('reordering'));
       });
       byId('mobile-actions-open').addEventListener('click', () => {
         if (media.matches) actions.showModal();
@@ -5543,9 +5596,10 @@
         if (!response.ok) throw new Error(result.error || 'Update status is unavailable');
         return result;
       }
-      function actionLabel(operation, count) {
-        const verb = operation === 'download-update' ? 'Download' : 'Publish';
-        return verb + ' ' + count + (count === 1 ? ' update' : ' updates');
+      function actionLabel(operation, count, items = []) {
+        const verb = operation === 'download-update' ? 'Download' : 'Publish verified';
+        return count === 1 && items[0] ? verb + ' ' + items[0].title + ' update' :
+          verb + ' ' + count + (count === 1 ? ' update' : ' updates');
       }
       const eligible = () => choices.filter(item => !item.control.disabled);
       const selected = () => eligible().filter(item => selectedKeys.has(item.key));
@@ -5559,8 +5613,8 @@
         all.disabled = posting || checking() || !items.length;
         download.disabled = posting || checking() || !downloads.length;
         publish.disabled = posting || checking() || !publications;
-        download.textContent = downloads.length ? actionLabel('download-update', downloads.length) : 'Download updates';
-        publish.textContent = publications ? actionLabel('publish-update', publications) : 'Publish verified updates';
+        download.textContent = downloads.length ? actionLabel('download-update', downloads.length, downloads) : 'Download updates';
+        publish.textContent = publications ? actionLabel('publish-update', publications, picked.filter(item => item.operation === 'publish-update')) : 'Publish verified updates';
         checkAll.disabled = posting || checking();
         checkAll.textContent = startingSweep || sweepState === 'running' ? 'Checking for updates…' : 'Check for all updates';
         for (const button of list.querySelectorAll('[data-check-source]'))
@@ -5722,6 +5776,22 @@
           link.textContent = 'Source details';
           link.setAttribute('aria-label','Source details for ' + row.title);
           actions.append(link);
+          if (row.operation && row.digest) {
+            const updateAction = document.createElement('button');
+            updateAction.type = 'button';
+            updateAction.className = 'button update-item-action';
+            updateAction.dataset.updateItemAction = row.sid;
+            updateAction.textContent = actionLabel(row.operation, 1, [row]);
+            updateAction.setAttribute('aria-label', actionLabel(row.operation, 1, [row]));
+            updateAction.addEventListener('click', () => {
+              selectedKeys.clear();
+              selectedKeys.add(row.key);
+              selectOnOpen = false;
+              selectionChanged();
+              submit(row.operation);
+            });
+            actions.append(updateAction);
+          }
           if (row.canCheck) {
             const button = document.createElement('button');
             button.type = 'button';
@@ -5810,7 +5880,7 @@
         const picked = selected().filter(item => item.operation === operation);
         if (!picked.length) return;
         const bytes = picked.reduce((sum, item) => sum + item.bytes, 0);
-        const message = actionLabel(operation, picked.length) + '?' +
+        const message = actionLabel(operation, picked.length, picked) + '?' +
           (operation === 'download-update' ? ' Estimated download and additional storage: ' + byteSize(bytes) + '.'
             : ' Each source will keep its current publication setting.');
         if (!window.confirm(message)) return;

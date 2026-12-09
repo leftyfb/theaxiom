@@ -90,30 +90,41 @@ def test_page_specific_scripts_and_navigation():
         assert marker in sources and marker not in settings
     for marker in ("storage-settings-script", "admin-password-script", "storage-form"):
         assert marker in settings and marker not in sources
-    groupings = render(admin_page="organization", password_change_enabled=True)
-    assert "manage-kind" in groupings
-    appearance = render(admin_page="appearance", password_change_enabled=True)
-    assert 'href="/admin/appearance" aria-current="page"' in appearance
-    assert 'id="library-layout"' in appearance and 'id="manage-members"' not in appearance
-    assert "storage-settings-script" not in groupings
-    assert "admin-password-script" not in groupings
-    assert "source-catalog-script" not in groupings
+    organization = render(admin_page="organization", password_change_enabled=True)
+    assert "manage-kind" in organization
+    assert 'id="manage-members"' in organization and 'id="library-layout"' in organization
+    assert "Organization &amp; ordering" in organization
+    assert 'href="/admin/appearance"' not in organization
+    assert "storage-settings-script" not in organization
+    assert "admin-password-script" not in organization
+    assert "source-catalog-script" not in organization
+    maps = render(admin_page="maps", maps_page=True, password_change_enabled=True,
+                  catalog=dict(sources=[profile("openstreetmap-world", format="pmtiles"),
+                                        profile("ma-trails", format="zip", map_overlay="trails"),
+                                        profile("ordinary-pdf")], revision=0))
+    assert 'href="/admin/maps" aria-current="page"' in maps
+    assert 'id="source-openstreetmap-world"' in maps and 'id="source-ma-trails"' in maps
+    assert 'id="source-ordinary-pdf"' not in maps
+    assert "Available trail regions" in maps and "Elevation downloads are not available" in maps
+    assert 'class="map-overlay-manager" data-map-overlays open' in maps
     updates = render(admin_page="updates", password_change_enabled=True)
     assert 'href="/admin/updates" aria-current="page"' in updates
     assert 'id="review-updates-link"' not in sources
-    for page in (sources, settings, groupings, appearance, updates, render(admin_page="activity")):
+    for page in (sources, settings, organization, maps, updates, render(admin_page="activity")):
         assert page.count('data-header-updates type="button" hidden') == 2
         assert 'id="update-dialog"' in page
         assert 'id="header-update-dialog-script"' in page
         assert 'data-update-nav-count' not in page
-    for page in (sources, settings, groupings):
+    for page in (sources, settings, organization, maps):
         assert 'href="/admin/updates"' in page
         assert 'id="update-review-script"' not in page
     for marker in ("update-review-script", "download-updates", "publish-updates",
-                   "update-filter-state", "updates-pause"):
+                   "update-filter-state", "updates-pause", "Check settings and filters"):
         assert marker in updates
     for marker in ("source-cards", "acquisition-monitor-script", "storage-form", "source-catalog-script"):
         assert marker not in updates
+    assert 'id="source-reorder-toggle" aria-pressed="false"' in sources
+    assert 'id="source-reorder-toggle"' not in maps
 
 
 def test_update_header_summary_distinguishes_active_and_ready():
