@@ -2108,7 +2108,9 @@ def exercise_uncertain_source_save(browser, viewport):
             return dict(revision=revision, sources=deepcopy(rows), groups=[])
 
         def admin(route):
-            route.fulfill(content_type="text/html", body=render(catalog=snapshot()))
+            add_content_page = route.request.url.rstrip("/").endswith("/add-content")
+            route.fulfill(content_type="text/html", body=render(
+                admin_page="sources", add_content_page=add_content_page, catalog=snapshot()))
 
         def api(route):
             nonlocal revision
@@ -2138,7 +2140,7 @@ def exercise_uncertain_source_save(browser, viewport):
                 route.fulfill(status=504, content_type="text/html", body="<html>Private proxy body</html>")
 
         try:
-            page.route("http://fixture.local/admin/sources", admin)
+            page.route("http://fixture.local/admin/*", admin)
             page.route("http://fixture.local/api/*", api)
             mock_idle_update_notifications(page)
             page.goto("http://fixture.local/admin/sources")
