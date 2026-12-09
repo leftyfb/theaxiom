@@ -147,6 +147,14 @@ jobs:
     runs-on: [self-hosted, Linux, X64, axiom-ci]
     timeout-minutes: 15
     steps:
+      # Recover from root-owned files left by the previous container-job attempt.
+      - name: Ensure workspace belongs to the runner
+        run: |
+          docker run --rm --user 0 \
+            --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" \
+            --entrypoint chown \
+            mcr.microsoft.com/playwright/python:v1.65.3-noble \
+            -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE"
       - uses: actions/checkout@v7
       - name: Run WebKit in the cached Playwright image
         env:
