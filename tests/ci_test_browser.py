@@ -2845,7 +2845,7 @@ def exercise_batch_update_journey(browser, viewport):
         expect(review.get_by_text("Installed 2026-10 · Update 2026-11", exact=False)).to_have_count(2)
         expect(page.locator("#update-selection-size")).to_contain_text("4 KiB")
         # Filter selection is limited to visible rows and restored on clearing.
-        page.locator("#update-filter-search").fill("First")
+        page.locator("#update-filter-search").fill("OSM")
         expect(download).to_have_text("Download OSM World update")
         page.locator("#update-filter-search").fill("")
         expect(download).to_have_text("Download 2 updates")
