@@ -2477,7 +2477,22 @@ def exercise_admin_navigation(browser, viewport, artifacts):
                 expect(page.locator("#source-dialog")).to_be_visible()
                 page.keyboard.press("Escape")
             if current == "Settings":
-                expect(page.get_by_role("navigation", name="Settings sections")).to_be_visible()
+                expect(page.locator(".settings-jump")).to_have_count(0)
+                if mobile:
+                    toolbar.get_by_text("Settings ▾").click()
+                    settings_sections = toolbar.get_by_role("navigation", name="Settings sections")
+                else:
+                    settings_sections = sidebar.get_by_role("navigation", name="Settings sections")
+                expect(settings_sections).to_be_visible()
+                for label, href in (
+                    ("Overview", "#library-overview-title"),
+                    ("Update schedule", "#update-schedule-title"),
+                    ("Storage", "#storage-settings"),
+                    ("Administrator access", "#admin-password"),
+                ):
+                    expect(settings_sections.get_by_role("link", name=label, exact=True)).to_have_attribute("href", href)
+                if mobile:
+                    toolbar.get_by_text("Settings ▾").click()
                 expect(page.locator("#password-form")).to_be_visible()
             if mobile:
                 expect(sidebar).to_be_hidden()
