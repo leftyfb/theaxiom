@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import base64
 import json
+import zlib
 from pathlib import Path
 
 from theaxiom import update_audit
@@ -116,3 +118,23 @@ def test_inventory_classifies_manual_and_disabled_sources(tmp_path, monkeypatch)
     assert rows["manual-data"]["update_method"] == "manual"
     assert rows["disabled-zim"]["status"] == "disabled"
     assert result["network_requests"] == result["content_transfers"] == result["writes"] == 0
+
+
+
+def test_compressed_report_blob_round_trips_full_inventory():
+    result = {
+        "generated_at": "2026-12-09T00:00:00+00:00",
+        "configured_source_count": 1,
+        "status_counts": {"unable_to_determine": 1},
+        "configured_sources": [{"source_id": "sample", "status": "unable_to_determine"}],
+        "shipped_source_count": 0,
+        "shipped_sources": [],
+        "network_requests": 0,
+        "content_transfers": 0,
+        "writes": 0,
+    }
+    output = update_audit.compressed_report(result)
+    assert output["encoding"] == "zlib+base64"
+    assert output["configured_source_count"] == 1
+    decoded = json.loads(zlib.decompress(base64.b64decode(output["report_zlib_base64"])))
+    assert decoded == result
