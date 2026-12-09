@@ -64,6 +64,13 @@ def _endpoint_label(value: str) -> str:
         return "invalid or unavailable"
 
 
+def _safe_text(value, limit=160):
+    if not isinstance(value, str) or any(ord(char) < 32 for char in value):
+        return None
+    value = " ".join(value.split())
+    return value[:limit] if value else None
+
+
 def _timestamp(value):
     if type(value) not in (int, float) or not 0 < value < 4102444800:
         return None
@@ -75,7 +82,9 @@ def _installed_identity(record):
     sid = record.get("source_id")
     config = record.get("configuration")
     profile = record.get("profile")
-    if not isinstance(sid, str) or not isinstance(config, dict):
+    if not isinstance(sid, str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,63}", sid):
+        raise ValueError("configured source catalog contains an invalid source ID")
+    if not isinstance(config, dict):
         return None, None, None
     kind = config.get("format")
     edition = profile.get("edition") if isinstance(profile, dict) else None
@@ -146,6 +155,11 @@ def _check_summary(source_id: str, digest: str | None, check_root: Path, *, now:
         }
     result = current["result"]
     state = result.get("state")
+    if state not in {
+        "update_available", "up_to_date", "older_candidate", "unable_to_determine",
+        "no_newer_edition_listed", "representation_changed", "representation_unchanged",
+    }:
+        state = "unable_to_determine"
     checked_at = current["checked_at"]
     if type(checked_at) not in (int, float) or not 0 < checked_at <= now:
         return {
@@ -166,6 +180,7 @@ def _check_summary(source_id: str, digest: str | None, check_root: Path, *, now:
     candidate = result.get("candidate_edition")
     if not candidate and state == "unable_to_determine" and history:
         candidate = history.get("result", {}).get("candidate_edition")
+    candidate = _safe_text(candidate, 128)
     return {
         "status": state if isinstance(state, str) else "unable_to_determine",
         "evidence": evidence,
@@ -231,11 +246,11 @@ def inventory(*, now=None, catalog_path: Path | None = None):
         seed = shipped_by_id.get(sid)
         rows.append({
             "source_id": sid,
-            "title": profile.get("title") if isinstance(profile.get("title"), str) else sid,
+            "title": _safe_text(profile.get("title"), 200) or sid,
             "format": kind,
             "shipped_kind": seed.get("kind") if seed else None,
             "installed": digest is not None,
-            "installed_edition": installed_edition if isinstance(installed_edition, str) else None,
+            "installed_edition": _safe_text(installed_edition, 128),
             "installed_bytes": installed_bytes if type(installed_bytes) is int else None,
             "update_policy": policy,
             "update_method": discovery["method"],
@@ -251,7 +266,7 @@ def inventory(*, now=None, catalog_path: Path | None = None):
         })
     shipped_rows = [{
         "source_id": item["source_id"],
-        "title": item.get("title", item["source_id"]),
+        "title": _safe_text(item.get("title"), 200) or item["source_id"],
         "kind": item.get("kind", "unknown"),
         "configured": item["source_id"] in ids,
     } for item in shipped]
