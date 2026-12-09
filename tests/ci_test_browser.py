@@ -2811,12 +2811,12 @@ def exercise_batch_update_journey(browser, viewport):
         expect(review.get_by_text("Verifying update", exact=False)).to_have_count(0)
         check_all.click()
         expect(download).to_have_text("Download 2 updates")
-        expect(review.get_by_role("button", name="Download OSM World update")).to_be_visible()
+        expect(review.locator('[data-update-item-action="first"]')).to_be_visible()
         # Disabling a source immediately excludes retained discovery from attention and selection.
         sources[1]["automatic_update"]["policy"] = "disabled"
         sources[1]["discovery"]["periodic"] = False
         expect(review.get_by_text("Second archive", exact=True)).to_have_count(0, timeout=12000)
-        expect(review.get_by_role("button", name="Download OSM World update")).to_be_visible()
+        expect(review.locator('[data-update-item-action="first"]')).to_be_visible()
         filters.select_option("disabled")
         expect(review.get_by_text("Historical update available", exact=False)).to_be_visible()
         expect(download).to_be_disabled()
@@ -2856,7 +2856,7 @@ def exercise_batch_update_journey(browser, viewport):
         expect(download).to_have_text("Download 2 updates")
         review.get_by_role("checkbox", name="Second archive").uncheck()
         expect(download).to_have_text("Download OSM World update")
-        review.get_by_role("button", name="Download OSM World update").click()
+        review.locator('[data-update-item-action="first"]').click()
         expect(publish).to_have_text("Publish verified OSM World update")
         expect(review.locator('[data-update-state="staged"] .badge')).to_have_text("Verified / staged")
         expect(review.get_by_text("Download completed")).to_be_visible()
