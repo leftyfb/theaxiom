@@ -23,6 +23,7 @@ from . import (
     source_catalog,
     storage_settings,
     update_discovery_config,
+    update_check_store,
     zim_jobs,
 )
 
@@ -128,6 +129,10 @@ def _check_record(path: Path, source_id: str, digest: str):
             or value.get("installed_sha256") != digest
             or type(value.get("checked_at")) not in (int, float)
             or not isinstance(value.get("result"), dict)):
+        return None
+    try:
+        update_check_store._validated(source_id, digest, value["checked_at"], value["result"])
+    except (ValueError, TypeError, KeyError):
         return None
     return value
 
@@ -272,7 +277,7 @@ def inventory(*, now=None, catalog_path: Path | None = None):
     } for item in shipped]
     return {
         "generated_at": datetime.fromtimestamp(present, timezone.utc).isoformat(),
-        "catalog_revision": catalog.get("revision"),
+        "catalog_revision": catalog.get("revision") if type(catalog.get("revision")) is int and catalog["revision"] >= 0 else None,
         "configured_source_count": len(rows),
         "status_counts": dict(Counter(row["status"] for row in rows)),
         "configured_sources": rows,
