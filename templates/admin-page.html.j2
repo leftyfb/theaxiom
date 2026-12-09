@@ -71,12 +71,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   {% set page = admin_page|default("sources") %}
+  {% set add_content_page = add_content_page|default(false) %}
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
 <link rel="shortcut icon" href="/favicon.ico" sizes="any">
 <meta name="theaxiom-csrf" content="{{ session_csrf_token|default('') }}">
 <meta name="application-name" content="{{ product_name }}">
-<title>{{ page|capitalize }} · Administration · {{ product_name }}</title>
+<title>{% if add_content_page %}Add content{% else %}{{ page|capitalize }}{% endif %} · Administration · {{ product_name }}</title>
   <style>
     :root { font-family: ui-sans-serif, system-ui, sans-serif; color:#17332b; background:#eef4f0; --green:#176b4d; --dark:#123c32; --line:#d4e4db; --muted:#587067; --paper:#fff; --accent:#e2f2e9; }
     * { box-sizing: border-box; }
@@ -363,6 +364,18 @@
     .group-select input { width:1.2rem; height:1.2rem; accent-color:var(--green); }
     #source-dialog, #source-guide, #selection-file-dialog { width: min(42rem, calc(100% - 2rem)); max-height: calc(100% - 2rem); overflow: auto; border: 1px solid var(--line); border-radius: .85rem; padding: clamp(1rem, 4vw, 1.75rem); color: var(--dark); background: var(--paper); }
     #source-dialog::backdrop, #source-guide::backdrop, #selection-file-dialog::backdrop { background: rgba(18,60,50,.55); }
+    .add-content-page #main-content > .admin-nav, .add-content-page #main-content > .mobile-admin-toolbar,
+    .add-content-page #source-overview, .add-content-page .sources-heading, .add-content-page .admin-stats { display:none !important; }
+    .add-content-page #regular-sources > *:not(#source-dialog) { display:none !important; }
+    .add-content-page #source-dialog { position:static; inset:auto; display:block; width:min(64rem,100%); max-width:64rem;
+      max-height:none; overflow:visible; margin:0; padding:0; border:0; border-radius:0; box-shadow:none; background:transparent; }
+    .add-content-page #source-dialog::backdrop { display:none; }
+    .add-content-page #source-form { padding:0; }
+    .add-content-page .add-content-heading { margin:1rem 0 .25rem; }
+    .add-content-page .add-content-form-shell { margin:0; }
+    .add-content-page #source-form .editor-grid { grid-template-columns:minmax(0,1fr); max-width:48rem; }
+    .add-content-page #source-form fieldset { max-width:48rem; }
+    .add-content-page #source-icon-preview[hidden] { display:none !important; }
     #selection-file-matches { overflow-wrap: anywhere; }
     #selection-file { max-width: 100%; }
     #source-dialog h3 { margin: 0; font-size: 1.4rem; }
@@ -446,7 +459,7 @@
       }
       .mobile-admin-toolbar .button, .mobile-selection .button { padding:.35rem .45rem; }
       .mobile-admin-toolbar > details > summary,
-      .mobile-admin-toolbar > button, .mobile-admin-toolbar > span > button {
+      .mobile-admin-toolbar > button, .mobile-admin-toolbar > span > button, .mobile-admin-toolbar > span > a {
         min-width:44px; min-height:44px; width:100%;
       }
       #mobile-admin-navigation { grid-column:1; grid-row:1; min-width:0; }
@@ -699,7 +712,7 @@
     }
   </script>
 </head>
-<body>
+<body{% if add_content_page %} class="add-content-page"{% endif %}>
   <a class="skip" href="#main-content">Skip to administration</a>
   {% set header_state = header_updates|default({"revision": none, "available_updates": 0, "rows": [], "header": {"label": "", "count": 0, "detail": "", "active": 0, "ready": 0, "attention": 0}}) %}
   {% set header = header_state.header %}
@@ -722,8 +735,8 @@
       <a class="sidebar-brand" href="/">{{ product_name }}</a>
       <p class="sidebar-group">Library</p><a href="/"><span aria-hidden="true">⌂</span>Open library</a>
       <p class="sidebar-group">Manage</p>
-      <a href="/admin/sources"{% if page == "sources" %} aria-current="page"{% endif %}><span aria-hidden="true">▤</span>Sources</a>
-      <a href="/admin/sources#add-content"><span aria-hidden="true">＋</span>Add content</a>
+      <a href="/admin/sources"{% if page == "sources" and not add_content_page %} aria-current="page"{% endif %}><span aria-hidden="true">▤</span>Sources</a>
+      <a href="/admin/add-content"{% if add_content_page %} aria-current="page"{% endif %}><span aria-hidden="true">＋</span>Add content</a>
       <a href="/admin/organization"{% if page in ("organization", "groupings") %} aria-current="page"{% endif %}><span aria-hidden="true">▦</span>Organization</a>
       <a href="/admin/appearance"{% if page == "appearance" %} aria-current="page"{% endif %}><span aria-hidden="true">◫</span>Appearance</a>
       <p class="sidebar-group">System</p>
@@ -1499,22 +1512,22 @@
     </section>
     {% else %}
     {% set managed_sources = (catalog|default({})).sources|default([]) %}
-    <h1 class="sources-heading">Sources</h1>
-    <p class="admin-page-description">Manage what your offline library can read.</p>
-    <div class="admin-stats" aria-label="Source summary">
+    {% if not add_content_page %}<h1 class="sources-heading">Sources</h1>{% endif %}
+    {% if add_content_page %}<h1 class="add-content-heading">Add content</h1><p class="admin-page-description">Add a source profile or install a PDF or EPUB in your offline library.</p>{% else %}<p class="admin-page-description">Manage what your offline library can read.</p>{% endif %}
+    <div class="admin-stats" aria-label="Source summary"{% if add_content_page %} hidden{% endif %}>
       <div class="admin-stat"><span class="stat-label">Managed sources</span><strong>{{ managed_sources|length }}</strong><small>Across your library</small></div>
       <div class="admin-stat"><span class="stat-label">Installed</span><strong>{{ managed_sources|selectattr('installed_verified')|list|length }}</strong><small>Verified local content</small></div>
       <div class="admin-stat"><span class="stat-label">Published</span><strong>{{ managed_sources|selectattr('publication.published')|list|length }}</strong><small>Available in the library</small></div>
       <div class="admin-stat"><span class="stat-label">Needs review</span><strong>{{ available_updates }}</strong><small>Updates available</small></div>
     </div>
-    {% if available_updates %}<div class="admin-attention" role="status"><strong>{{ available_updates }} source{{ '' if available_updates == 1 else 's' }} with updates available</strong><span>Review new editions before publishing.</span><a class="button" href="/admin/updates">Review updates</a></div>{% endif %}
-    <div id="source-overview">
+    {% if available_updates and not add_content_page %}<div class="admin-attention" role="status"><strong>{{ available_updates }} source{{ '' if available_updates == 1 else 's' }} with updates available</strong><span>Review new editions before publishing.</span><a class="button" href="/admin/updates">Review updates</a></div>{% endif %}
+    <div id="source-overview"{% if add_content_page %} hidden{% endif %}>
     <div id="desktop-source-count"></div>
     <div class="source-actions" id="update-notice">
       <strong id="update-availability" role="status">{{ "An update is available" if available_updates == 1 else "Updates are available" if available_updates else "" }}</strong>
     </div>
     </div>
-    <div id="regular-sources">
+    <div id="regular-sources"{% if add_content_page %} class="add-content-form-shell"{% endif %}>
     <div id="mobile-source-count"></div>
     <div class="mobile-selection" id="mobile-selection" hidden>
       <button class="button primary-action" type="button" id="mobile-actions-open" aria-expanded="false">Actions</button>
@@ -1530,7 +1543,7 @@
     {% set update_summary = catalog.update_summary|default("") %}
     <p class="source-note" id="source-update-summary" role="status"{% if not update_summary %} hidden{% endif %}>{{ update_summary }}</p>
     <div class="source-search-row">
-      <button class="button" type="button" id="source-add">Add Source</button>
+      <a class="button" id="source-add" href="/admin/add-content">Add content</a>
       <button class="button" type="button" id="source-guide-open">Content source guide</button>
       <a class="button" id="source-organization" href="/admin/organization">Manage organization</a>
       <div class="source-browse-tools">
@@ -1565,16 +1578,16 @@
         <input id="catalog-id" name="source_id" type="hidden">
         <p id="catalog-id-display" class="source-note" hidden></p>
         <div class="editor-grid">
-          <div class="editor-wide" id="source-upload-row"><label for="source-upload-file">Upload PDF or EPUB (optional)</label><input id="source-upload-file" type="file" accept=".pdf,.epub,application/pdf,application/epub+zip"><small>Choose a PDF or EPUB to populate its name and format automatically.</small></div>
-          <div class="editor-wide">
-            <label for="source-icon-file">Source icon</label>
-            <span class="source-symbol" id="source-icon-preview" aria-hidden="true"></span>
-            <input type="file" id="source-icon-file" accept="image/png,image/jpeg,image/webp">
-            <button class="button" type="button" id="source-icon-remove">Remove icon</button>
-          </div>
           <div class="editor-wide"><label for="catalog-title">Source name</label><input id="catalog-title" name="title" required maxlength="512"></div>
           <div class="editor-wide"><label for="catalog-url">Download URL</label><input id="catalog-url" name="source_url" type="url" maxlength="512">
             <small>Direct HTTP(S) download URL, if available.</small></div>
+          <div class="editor-wide" id="source-upload-row"><label for="source-upload-file">Upload PDF or EPUB (optional)</label><input id="source-upload-file" type="file" accept=".pdf,.epub,application/pdf,application/epub+zip"><small>Choose a PDF or EPUB to populate its name and format automatically.</small></div>
+          <div class="editor-wide">
+            <label for="source-icon-file">Source icon (optional)</label>
+            <span class="source-symbol" id="source-icon-preview" aria-hidden="true" hidden></span>
+            <input type="file" id="source-icon-file" accept="image/png,image/jpeg,image/webp">
+            <button class="button" type="button" id="source-icon-remove" disabled>Remove icon</button>
+          </div>
           <div><label for="catalog-format">Content format</label><select id="catalog-format" name="format"><option value="unspecified">Auto / not yet specified</option><option value="zim">Kiwix / ZIM</option><option value="pmtiles">PMTiles map</option><option value="pdf">PDF</option><option value="epub">EPUB</option><option value="json">JSON data</option><option value="csv">CSV data</option><option value="kolibri">Kolibri education</option><option value="catalog">Managed catalog</option></select></div>
           <div class="editor-wide" id="gis-picker" hidden><details><summary>Find USGS regional trail maps</summary>
             <label for="gis-role">Dataset</label><select id="gis-role"><option value="trails">Trails</option></select>
@@ -2211,6 +2224,7 @@
   {% if page == "sources" %}
   <script id="source-catalog-script">
     (() => {
+      const addContentPage = {{ add_content_page|default(false)|tojson }};
       const feedback = document.getElementById('catalog-feedback');
       let revision = {{ (catalog|default({})).revision|default(none)|tojson }};
       window.axiomSourceRevision = () => revision;
@@ -2989,6 +3003,10 @@
         }
       } catch (_) { /* Storage may be disabled. */ }
       function reloadSources() {
+        if (addContentPage) {
+          window.location.assign('/admin/sources');
+          return;
+        }
         try {
           sessionStorage.setItem(stateKey, JSON.stringify({
             open: Array.from(document.querySelectorAll('.source-card[open]'), card => card.dataset.sourceId),
@@ -3989,7 +4007,10 @@
       let iconDecode = null;
       function showIcon(value) {
         const title = input('title').value.trim();
-        iconPreview.textContent = title.split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase() || '·';
+        const initials = title.split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase();
+        iconPreview.replaceChildren();
+        iconPreview.textContent = value ? '' : initials;
+        iconPreview.hidden = !value && !initials;
         iconRemove.disabled = !value;
         if (value) {
           const image = document.createElement('img');
@@ -4026,7 +4047,7 @@
       input('title').addEventListener('input', () => showIcon(iconValue));
       function openForm(operation, card = null) {
         if (uncertainSave) {
-          if (!dialog.open) dialog.showModal();
+          if (!dialog.open) addContentPage ? dialog.show() : dialog.showModal();
           return;
         }
         form.reset();
@@ -4080,7 +4101,7 @@
           membership:Array.from(form.querySelectorAll('[data-editor-member]'), option => option.checked)
         } : null;
         showIcon(iconValue);
-        dialog.showModal();
+        addContentPage ? dialog.show() : dialog.showModal();
         input('title').focus();
       }
       document.querySelectorAll('[data-review-zim-update]').forEach(button => {
@@ -4224,9 +4245,14 @@
           formFeedback.textContent = pending.message + ' Unable to check the current catalog. No new save was sent; try checking again or reload and review.';
         }
       }
-      document.getElementById('source-add').addEventListener('click', () => openForm('add'));
-      cancelSave.addEventListener('click', () => { if (!formPosting) dialog.close(); });
-      dialog.addEventListener('cancel', event => { if (formPosting) event.preventDefault(); });
+      cancelSave.addEventListener('click', () => {
+        if (formPosting) return;
+        if (addContentPage) window.location.assign('/admin/sources');
+        else dialog.close();
+      });
+      dialog.addEventListener('cancel', event => {
+        if (formPosting || addContentPage) event.preventDefault();
+      });
       form.addEventListener('invalid', event => {
         if (advanced.contains(event.target)) advanced.open = true;
       }, true);
@@ -4622,6 +4648,7 @@
           showFilteredAction();
         }
       }));
+      if (addContentPage) openForm('add');
     })();
   </script>
 
