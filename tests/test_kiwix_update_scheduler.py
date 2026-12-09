@@ -123,7 +123,7 @@ def test_sweep_attempts_every_enabled_source_with_bounded_parallelism(monkeypatc
         record("manual", update_method="manual"),
         record("trail", format="zip",
                source_url="https://prd-tnm.s3.amazonaws.com/StagedProducts/Tran/GPKG/TRAN_Massachusetts_State_GPKG.zip",
-               update_method="gis"),
+               update_method="gis", update_policy="notify"),
         record("uninstalled"),
     ]
     calls = set()
@@ -186,7 +186,7 @@ def test_only_metadata_adapters_are_called_and_manual_includes_periodic_opt_out(
         record("book", format="epub", source_url="https://publisher.org/book.epub"),
         record("trail", format="zip",
                source_url="https://prd-tnm.s3.amazonaws.com/StagedProducts/Tran/GPKG/TRAN_Massachusetts_State_GPKG.zip",
-               update_method="gis"),
+               update_method="gis", update_policy="notify"),
     ], manual=True)
     assert calls == {"offline": "kiwix", "guide": "head", "book": "head", "trail": "kiwix"}
     assert {item["state"] for item in result} == {"update_available", "representation_changed"}
