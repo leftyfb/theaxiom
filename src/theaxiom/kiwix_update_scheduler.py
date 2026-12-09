@@ -44,7 +44,7 @@ def _check_source(record, *, manual=False, unattended=None):
                                     trigger=trigger) as diagnostic:
         if config["format"] == "kolibri":
             outcome = kolibri_admin.check_update(kolibri_admin.configured(), record)
-        elif config["format"] in {"zim", "pmtiles"}:
+        elif config["format"] in {"zim", "pmtiles", "zip"}:
             options = {"expected_identity": unattended["installed"]} if unattended else {}
             outcome = kiwix_update_discovery.refresh_checked_source(
                 sid, force=manual or bool(unattended), installed_only=True, **options)
@@ -82,7 +82,7 @@ def check_records(records, *, manual=False):
             continue
         sid, config = record.get("source_id"), record.get("configuration")
         if (isinstance(sid, str) and isinstance(config, dict)
-                and config.get("format") in {"zim", "pdf", "epub", "pmtiles", "kolibri", "csv", "json"}):
+                and config.get("format") in {"zim", "pdf", "epub", "pmtiles", "zip", "kolibri", "csv", "json"}):
             selected = discovery.settings(config)
             if selected["periodic"] or (manual and selected["method"] != "manual"):
                 eligible[sid] = record

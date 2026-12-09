@@ -121,6 +121,9 @@ def test_sweep_attempts_every_enabled_source_with_bounded_parallelism(monkeypatc
     records += [
         record("opt-out", update_periodic="no"),
         record("manual", update_method="manual"),
+        record("trail", format="zip",
+               source_url="https://prd-tnm.s3.amazonaws.com/StagedProducts/Tran/GPKG/TRAN_Massachusetts_State_GPKG.zip",
+               update_method="gis"),
         record("uninstalled"),
     ]
     calls = set()
@@ -140,8 +143,8 @@ def test_sweep_attempts_every_enabled_source_with_bounded_parallelism(monkeypatc
 
     monkeypatch.setattr(scheduler, "_check_with_deadline", check)
     outcomes = scheduler.check_records(records)
-    assert calls == {"uninstalled", *(f"source-{i:02}" for i in range(43))}
-    assert len(outcomes) == 43
+    assert calls == {"uninstalled", "trail", *(f"source-{i:02}" for i in range(43))}
+    assert len(outcomes) == 44
     assert outcomes[0] == {"source_id": "source-00", "state": "unable_to_determine",
                            "evidence": "Publisher metadata check exceeded the per-source deadline."}
     assert all(row["state"] == "up_to_date" for row in outcomes[1:])
@@ -181,8 +184,11 @@ def test_only_metadata_adapters_are_called_and_manual_includes_periodic_opt_out(
         record("upload-only", format="pdf"),
         record("guide", format="pdf", source_url="https://publisher.org/guide.pdf"),
         record("book", format="epub", source_url="https://publisher.org/book.epub"),
+        record("trail", format="zip",
+               source_url="https://prd-tnm.s3.amazonaws.com/StagedProducts/Tran/GPKG/TRAN_Massachusetts_State_GPKG.zip",
+               update_method="gis"),
     ], manual=True)
-    assert calls == {"offline": "kiwix", "guide": "head", "book": "head"}
+    assert calls == {"offline": "kiwix", "guide": "head", "book": "head", "trail": "kiwix"}
     assert {item["state"] for item in result} == {"update_available", "representation_changed"}
 
 
