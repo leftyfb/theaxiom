@@ -2785,7 +2785,7 @@ def exercise_batch_update_journey(browser, viewport):
         expect(publish).to_be_disabled()
         assert not calls and not checks and not pause_calls
         tools = page.locator("#update-review-tools")
-        expect(tools.locator("summary")).to_have_text("Check settings and filters")
+        expect(tools.locator(":scope > summary")).to_have_text("Check settings and filters")
         assert not tools.evaluate("(node) => node.open")
         tools.locator("summary").click()
         expect(page.locator("#updates-schedule")).to_be_visible()
