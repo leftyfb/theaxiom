@@ -145,7 +145,7 @@ def test_kolibri_identity_uses_acknowledged_native_manifest_read_only(tmp_path, 
     record = {"source_id": source_id, "configuration": {
         "format": "kolibri", "kolibri_channel_id": channel_id}}
     assert update_audit._installed_identity(record) == (manifest, "5", None)
-    assert list(root.iterdir()) == [jobs, root / "publications.json"]
+    assert {path.name for path in root.iterdir()} == {"jobs", "publications.json"}
 
 
 def test_kolibri_identity_fails_closed_during_pending_publication(tmp_path, monkeypatch):
@@ -161,7 +161,7 @@ def test_kolibri_identity_fails_closed_during_pending_publication(tmp_path, monk
         "source_id": "kolibri", "state": "completed", "verified": True,
         "installed": {"selection": {"channel_id": channel_id, "version": 5,
         "metadata_sha256": "b" * 64}, "manifest_sha256": manifest}}))
-    (root / "publication-pending").write_text("pending\\n")
+    (root / "publication-pending").write_text("pending")
     monkeypatch.setenv("THEAXIOM_KOLIBRI_PUBLICATIONS", str(root))
     monkeypatch.setenv("THEAXIOM_KOLIBRI_DATABASE", str(tmp_path / "db.sqlite3"))
     record = {"source_id": "kolibri", "configuration": {
