@@ -5664,7 +5664,9 @@
             if (update.state === 'older_candidate') label = 'Publisher lists an older edition';
             if (update.state === 'no_newer_edition_listed') label = 'No newer edition found';
           } else if (discovery.method === 'manual') {
-            state = 'current'; label = 'Manual discovery · not checked automatically';
+            state = 'unknown'; label = 'Manual check required · no automatic endpoint';
+          } else if (update.state === 'unable_to_determine') {
+            state = 'unknown'; label = 'Update check inconclusive';
           } else if (replacement.state === 'prepared') label = 'Update prepared · review source';
           return [{sid, title:source.profile.title, operation, digest, state, label:label || stateLabels[state],
             key:sid + ':' + operation + ':' + digest, job, replacement, disabled,
