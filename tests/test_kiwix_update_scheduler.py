@@ -203,6 +203,7 @@ def test_periodic_kolibri_discovery_uses_native_adapter_and_respects_opt_out(mon
 
     monkeypatch.setattr(scheduler.kolibri_admin, "configured", lambda: manager)
     monkeypatch.setattr(scheduler.kolibri_admin, "check_update", check_update)
+    monkeypatch.setattr(scheduler, "_check_with_deadline", scheduler._check_source)
     channel = "a" * 32
     outcomes = scheduler.check_records([
         record("education", format="kolibri", kolibri_channel_id=channel,
