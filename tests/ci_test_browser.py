@@ -2816,7 +2816,7 @@ def exercise_batch_update_journey(browser, viewport):
         sources[1]["automatic_update"]["policy"] = "disabled"
         sources[1]["discovery"]["periodic"] = False
         expect(review.get_by_text("Second archive", exact=True)).to_have_count(0, timeout=12000)
-        expect(download).to_have_text("Download OSM World update")
+        expect(review.get_by_role("button", name="Download OSM World update")).to_be_visible()
         filters.select_option("disabled")
         expect(review.get_by_text("Historical update available", exact=False)).to_be_visible()
         expect(download).to_be_disabled()
