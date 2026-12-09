@@ -2489,8 +2489,8 @@ def exercise_admin_navigation(browser, viewport, artifacts):
         quick = page.get_by_role("navigation", name="Quick administration")
         steps = [
             ("Sources", "sources", "Maps", "maps"),
-            ("Maps", "maps", "Organization & ordering", "organization"),
-            ("Organization & ordering", "organization", "Updates", "updates"),
+            ("Maps", "maps", "Organize & order", "organization"),
+            ("Organize & order", "organization", "Updates", "updates"),
             ("Updates", "updates", "Settings", "settings"),
             ("Settings", "settings", "Sources", "sources"),
         ]
@@ -2498,7 +2498,7 @@ def exercise_admin_navigation(browser, viewport, artifacts):
             expect(toolbar).to_be_visible()
             expect(page.locator(".site-header")).to_be_hidden()
             expect(page.locator(".admin-nav")).to_be_hidden()
-            if current in ("Sources", "Maps", "Organization & ordering", "Updates"):
+            if current in ("Sources", "Maps", "Organize & order", "Updates"):
                 artifacts.mkdir(parents=True, exist_ok=True)
                 page.screenshot(path=str(artifacts / f"admin-layout-{'mobile' if mobile else 'desktop'}-{slug}.png"),
                                 full_page=True)
@@ -2519,28 +2519,24 @@ def exercise_admin_navigation(browser, viewport, artifacts):
                 expect(page.locator(".map-overlay-manager")).to_have_attribute("open", "")
                 expect(page.locator("[data-overlay-region] option")).to_have_count(1 + 56)
                 expect(page.get_by_text("Elevation downloads are not available.")).to_be_visible()
-            if current == "Organization & ordering":
+            if current == "Organize & order":
                 expect(page.locator("#manage-kind")).to_be_attached()
                 expect(page.locator("#library-layout")).to_be_visible()
                 expect(page.locator("#manage-members")).to_be_attached()
                 expect(page.locator(".organization-section-title")).to_have_text("Homepage layout")
             if current == "Settings":
                 expect(page.locator(".settings-jump")).to_have_count(0)
-                if mobile:
-                    toolbar.get_by_text("Settings ▾").click()
-                    settings_sections = toolbar.get_by_role("navigation", name="Settings sections")
-                else:
+                expect(page.locator(".mobile-settings-subnav")).to_have_count(0)
+                if not mobile:
                     settings_sections = sidebar.get_by_role("navigation", name="Settings sections")
-                expect(settings_sections).to_be_visible()
-                for label, href in (
-                    ("Overview", "#library-overview-title"),
-                    ("Update schedule", "#update-schedule-title"),
-                    ("Storage", "#storage-settings"),
-                    ("Administrator access", "#admin-password"),
-                ):
-                    expect(settings_sections.get_by_role("link", name=label, exact=True)).to_have_attribute("href", href)
-                if mobile:
-                    toolbar.get_by_text("Settings ▾").click()
+                    expect(settings_sections).to_be_visible()
+                    for label, href in (
+                        ("Overview", "#library-overview-title"),
+                        ("Update schedule", "#update-schedule-title"),
+                        ("Storage", "#storage-settings"),
+                        ("Administrator access", "#admin-password"),
+                    ):
+                        expect(settings_sections.get_by_role("link", name=label, exact=True)).to_have_attribute("href", href)
                 expect(page.locator("#password-form")).to_be_visible()
             if mobile:
                 expect(sidebar).to_be_hidden()

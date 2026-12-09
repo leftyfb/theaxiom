@@ -86,6 +86,8 @@ def test_page_specific_scripts_and_navigation():
     settings = render(admin_page="settings", password_change_enabled=True)
     assert 'href="/admin/sources" aria-current="page"' in sources
     assert 'href="/admin/settings" aria-current="page"' in settings
+    assert 'nav class="settings-subnav" aria-label="Settings sections"' in settings
+    assert "mobile-settings-subnav" not in settings
     for marker in ("acquisition-monitor-script", "source-catalog-script", "source-cards"):
         assert marker in sources and marker not in settings
     for marker in ("storage-settings-script", "admin-password-script", "storage-form"):
@@ -93,7 +95,7 @@ def test_page_specific_scripts_and_navigation():
     organization = render(admin_page="organization", password_change_enabled=True)
     assert "manage-kind" in organization
     assert 'id="manage-members"' in organization and 'id="library-layout"' in organization
-    assert "Organization &amp; ordering" in organization
+    assert "Organization &amp; homepage order" in organization
     assert 'href="/admin/appearance"' not in organization
     assert "storage-settings-script" not in organization
     assert "admin-password-script" not in organization

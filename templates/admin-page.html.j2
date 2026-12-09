@@ -608,9 +608,6 @@
       color:var(--muted); font-size:.82rem; font-weight:600; }
     .admin-sidebar .settings-subnav a:hover,
     .admin-sidebar .settings-subnav a:focus-visible { background:var(--accent); color:var(--green); }
-    .mobile-admin-toolbar .mobile-settings-subnav { display:grid; gap:.2rem; margin:.1rem .25rem .35rem .85rem;
-      padding-left:.65rem; border-left:1px solid var(--line); }
-    .mobile-admin-toolbar .mobile-settings-subnav .button { min-height:40px; justify-content:flex-start; }
     .settings-content { min-width:0; }
     .settings-layout .settings-panel { margin:0 0 1rem; scroll-margin-top:5rem; }
     .settings-layout .settings-panel > h2 { margin:.1rem 0 .4rem; font-size:1.2rem; }
@@ -749,7 +746,7 @@
       <a href="/admin/sources"{% if page == "sources" and not add_content_page and not maps_page %} aria-current="page"{% endif %}><span aria-hidden="true">▤</span>Sources</a>
       <a href="/admin/add-content"{% if add_content_page %} aria-current="page"{% endif %}><span aria-hidden="true">＋</span>Add content</a>
       <a href="/admin/maps"{% if maps_page %} aria-current="page"{% endif %}><span aria-hidden="true">⌖</span>Maps</a>
-      <a href="/admin/organization"{% if page in ("organization", "groupings", "appearance") %} aria-current="page"{% endif %}><span aria-hidden="true">▦</span>Organization &amp; ordering</a>
+      <a href="/admin/organization"{% if page in ("organization", "groupings", "appearance") %} aria-current="page"{% endif %}><span aria-hidden="true">▦</span>Organize &amp; order</a>
       <p class="sidebar-group">System</p>
       <a href="/admin/updates"{% if page == "updates" %} aria-current="page"{% endif %}><span aria-hidden="true">↻</span>Updates</a>
       <a href="/admin/activity"{% if page == "activity" %} aria-current="page"{% endif %}><span aria-hidden="true">◷</span>Activity</a>
@@ -763,19 +760,13 @@
     </aside>
   <main id="main-content"{% if page == "sources" or maps_page %} class="sources-admin"{% endif %}>
     {% set available_updates = (catalog|default({})).available_updates|default(0) %}
-    <nav class="admin-nav" aria-label="Administration"><a class="button" href="/admin/sources"{% if page == "sources" and not maps_page %} aria-current="page"{% endif %}>Sources</a><a class="button" href="/admin/maps"{% if maps_page %} aria-current="page"{% endif %}>Maps</a><a class="button" href="/admin/organization"{% if page in ("organization", "appearance") %} aria-current="page"{% endif %}>Organization &amp; ordering</a><a class="button" href="/admin/updates"{% if page == "updates" %} aria-current="page"{% endif %}>Updates</a><a class="button" href="/admin/activity"{% if page == "activity" %} aria-current="page"{% endif %}>Activity</a><a class="button" href="/admin/settings"{% if page == "settings" %} aria-current="page"{% endif %}>Settings</a></nav>
+    <nav class="admin-nav" aria-label="Administration"><a class="button" href="/admin/sources"{% if page == "sources" and not maps_page %} aria-current="page"{% endif %}>Sources</a><a class="button" href="/admin/maps"{% if maps_page %} aria-current="page"{% endif %}>Maps</a><a class="button" href="/admin/organization"{% if page in ("organization", "appearance") %} aria-current="page"{% endif %}>Organization &amp; homepage order</a><a class="button" href="/admin/updates"{% if page == "updates" %} aria-current="page"{% endif %}>Updates</a><a class="button" href="/admin/activity"{% if page == "activity" %} aria-current="page"{% endif %}>Activity</a><a class="button" href="/admin/settings"{% if page == "settings" %} aria-current="page"{% endif %}>Settings</a></nav>
     <nav class="mobile-admin-toolbar" aria-label="Administration tools">
       <a href="/" class="brand desktop-library-link">{{ product_name }}</a>
-      <details id="mobile-admin-navigation"><summary class="button">{{ 'Maps' if maps_page else 'Organization & ordering' if page in ('organization','appearance') else page|capitalize }} ▾</summary><div>
+      <details id="mobile-admin-navigation"><summary class="button">{{ 'Maps' if maps_page else 'Organize & order' if page in ('organization','appearance') else page|capitalize }} ▾</summary><div>
         <a class="button" href="/">Back to library</a>
-        {% for section,label in [('sources','Sources'),('maps','Maps'),('organization','Organization & ordering'),('updates','Updates'),('activity','Activity'),('settings','Settings')] %}
+        {% for section,label in [('sources','Sources'),('maps','Maps'),('organization','Organize & order'),('updates','Updates'),('activity','Activity'),('settings','Settings')] %}
         <a class="button" href="/admin/{{ section }}"{% if (section == 'maps' and maps_page) or (section == 'sources' and page == 'sources' and not maps_page) or (section == 'organization' and page in ('organization','appearance')) or (section == page and section not in ('maps','sources','organization')) %} aria-current="page"{% endif %}>{{ label }}</a>
-        {% if section == "settings" and page == "settings" %}<nav class="mobile-settings-subnav" aria-label="Settings sections">
-          <a class="button" href="#library-overview-title">Overview</a>
-          <a class="button" href="#update-schedule-title">Update schedule</a>
-          <a class="button" href="#storage-settings">Storage</a>
-          {% if password_change_enabled %}<a class="button" href="#admin-password">Administrator access</a>{% endif %}
-        </nav>{% endif %}
         {% endfor %}
       </div></details>
       {% if (page == "sources" or maps_page) and not add_content_page %}
@@ -891,7 +882,7 @@
     </div></div>
     {% elif page in ("organization", "appearance") %}
     <a class="button" href="/admin/sources">← Sources</a>
-    <h1>Organization &amp; ordering</h1>
+    <h1>Organization &amp; homepage order</h1>
     <p class="admin-page-description">Manage collections, categories and tags, then arrange how the library appears on the homepage.</p>
     <section class="group-panel" id="grouping-management" aria-label="Library organization">
       <select id="manage-kind" hidden aria-label="Organization type"><option value="categories">Categories</option><option value="collections">Collections</option><option value="tags">Tags</option></select>
@@ -1538,7 +1529,7 @@
     {% if not add_content_page %}<h1 class="sources-heading">{{ 'Maps' if maps_page else 'Sources' }}</h1>{% endif %}
     {% if maps_page %}
       <p class="admin-page-description">Manage offline map archives and local overlays. Trail regions can be searched below. Elevation downloads are not available.</p>
-      <section class="maps-overview" aria-label="Map resources"><h2>Map resources and overlays</h2><p>OpenStreetMap archives and their locally managed overlays are listed here.</p><p><strong>Available trail regions</strong> are shown in the USGS trail selector. Regions without catalog results can still be searched.</p></section>
+      <section class="maps-overview" aria-label="Map resources"><h2>Map resources and overlays</h2><p>OpenStreetMap archives and their locally managed overlays are listed here.</p><p><strong>Trail regions are listed in the USGS selector; search a region to see the packages currently returned by the catalog.</p></section>
     {% elif add_content_page %}<h1 class="add-content-heading">Add content</h1><p class="admin-page-description">Add a source profile or install a PDF or EPUB in your offline library.</p>{% else %}<p class="admin-page-description">Manage what your offline library can read.</p>{% endif %}
     <div class="admin-stats" aria-label="Source summary"{% if add_content_page or maps_page %} hidden{% endif %}>
       <div class="admin-stat"><span class="stat-label">Managed sources</span><strong>{{ managed_sources|length }}</strong><small>Across your library</small></div>
@@ -1572,7 +1563,7 @@
       <a class="button" id="source-add" href="/admin/add-content">Add content</a>
       <button class="button" type="button" id="source-guide-open">Content source guide</button>
       {% if not add_content_page and not maps_page and page == "sources" %}<button class="button" type="button" id="source-reorder-toggle" aria-pressed="false">Reorder sources</button>{% endif %}
-      <a class="button" id="source-organization" href="/admin/organization">Organization &amp; ordering</a>
+      <a class="button" id="source-organization" href="/admin/organization">Organize &amp; order</a>
       <div class="source-browse-tools">
         <input id="source-filter-search" type="search" aria-label="Search source names" placeholder="Search sources…" maxlength="512">
         <button class="button source-filter-toggle" type="button" id="source-filter-toggle" aria-label="Filter sources" title="Filter sources" aria-controls="source-filters-panel" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg> <span class="source-filter-label">Filters</span><span id="source-filter-active" hidden></span></button>
@@ -2037,7 +2028,7 @@
           <p class="source-note">Choose a trail region and manage its offline map coverage. Downloads continue in the background.</p>
           <div class="map-overlay-filters">
             <label>Layer <select data-overlay-role><option value="trails">USGS trails</option></select></label>
-            <label>Available trail region <select data-overlay-region><option value="">Choose a region</option></select></label>
+            <label>Trail region <select data-overlay-region><option value="">Choose a region</option></select></label>
             <label data-overlay-search-field>Filter products <input data-overlay-search type="search" placeholder="Product or region name"></label>
             <button class="button" type="button" data-overlay-find>Find products</button>
           </div>
