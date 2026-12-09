@@ -2214,9 +2214,9 @@ def exercise_source_order(browser, viewport):
             expect(page.locator(".source-order-controls").first).to_be_hidden()
             if viewport["width"] <= 640:
                 page.get_by_label("More admin tools").click()
-                toggle = page.get_by_role("button", name="Reorder sources")
+                toggle = page.locator("#mobile-reorder")
             else:
-                toggle = page.get_by_role("button", name="Reorder sources")
+                toggle = page.locator("#source-reorder-toggle")
             toggle.click()
             expect(toggle).to_have_attribute("aria-pressed", "true")
             expect(toggle).to_have_text("Done reordering")
