@@ -121,6 +121,54 @@ def test_inventory_classifies_manual_and_disabled_sources(tmp_path, monkeypatch)
 
 
 
+def test_kolibri_identity_uses_acknowledged_native_manifest_read_only(tmp_path, monkeypatch):
+    root = tmp_path / "kolibri-state"
+    jobs = root / "jobs"
+    jobs.mkdir(parents=True)
+    source_id = "kolibri"
+    channel_id = "c9d7f950ab6b5a1199e3d6c10d7f0103"
+    manifest = "a" * 64
+    metadata = "b" * 64
+    selection = {"channel_id": channel_id, "version": 5, "metadata_sha256": metadata}
+    (root / "publications.json").write_text(json.dumps({
+        "schema": 2,
+        "installed": {source_id: {"channel_id": channel_id, "version": 5,
+                                  "manifest_sha256": manifest}},
+        "published": {},
+    }))
+    (jobs / "kolibri.json").write_text(json.dumps({
+        "source_id": source_id, "state": "completed", "verified": True,
+        "installed": {"selection": selection, "manifest_sha256": manifest},
+    }))
+    monkeypatch.setenv("THEAXIOM_KOLIBRI_PUBLICATIONS", str(root))
+    monkeypatch.setenv("THEAXIOM_KOLIBRI_DATABASE", str(tmp_path / "db.sqlite3"))
+    record = {"source_id": source_id, "configuration": {
+        "format": "kolibri", "kolibri_channel_id": channel_id}}
+    assert update_audit._installed_identity(record) == (manifest, "5", None)
+    assert list(root.iterdir()) == [jobs, root / "publications.json"]
+
+
+def test_kolibri_identity_fails_closed_during_pending_publication(tmp_path, monkeypatch):
+    root = tmp_path / "kolibri-state"
+    jobs = root / "jobs"
+    jobs.mkdir(parents=True)
+    channel_id = "c9d7f950ab6b5a1199e3d6c10d7f0103"
+    manifest = "a" * 64
+    (root / "publications.json").write_text(json.dumps({
+        "schema": 2, "installed": {"kolibri": {"channel_id": channel_id, "version": 5,
+        "manifest_sha256": manifest}}, "published": {}}))
+    (jobs / "kolibri.json").write_text(json.dumps({
+        "source_id": "kolibri", "state": "completed", "verified": True,
+        "installed": {"selection": {"channel_id": channel_id, "version": 5,
+        "metadata_sha256": "b" * 64}, "manifest_sha256": manifest}}))
+    (root / "publication-pending").write_text("pending\\n")
+    monkeypatch.setenv("THEAXIOM_KOLIBRI_PUBLICATIONS", str(root))
+    monkeypatch.setenv("THEAXIOM_KOLIBRI_DATABASE", str(tmp_path / "db.sqlite3"))
+    record = {"source_id": "kolibri", "configuration": {
+        "format": "kolibri", "kolibri_channel_id": channel_id}}
+    assert update_audit._installed_identity(record) == (None, None, None)
+
+
 def test_compressed_report_blob_round_trips_full_inventory():
     result = {
         "generated_at": "2026-12-09T00:00:00+00:00",
