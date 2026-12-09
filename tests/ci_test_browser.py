@@ -2881,19 +2881,6 @@ def exercise_batch_update_journey(browser, viewport):
         expect(review.locator('[data-update-state="available"] .badge')).to_have_text("Update available")
         assert checks == ["all", {"source_id": "second", "revision": 1}]
         assert pause_calls == [True]
-        # Manual-only and failed metadata checks must stay out of the up-to-date state.
-        jobs.clear()
-        sources[1]["update_check"] = {
-            "state": "unable_to_determine", "evidence": "No automatic metadata discovery endpoint"}
-        sources[1]["discovery"]["method"] = "manual"
-        sources[1]["discovery"]["periodic"] = False
-        filters.select_option("all")
-        expect(review.locator('[data-update-state="unknown"] .badge')).to_have_text(
-            "Manual check required · no automatic endpoint")
-        expect(review.get_by_text("No automatic metadata discovery endpoint")).to_be_visible()
-        sources[1]["discovery"]["method"] = "head"
-        expect(review.locator('[data-update-state="unknown"] .badge')).to_have_text(
-            "Update check inconclusive")
 
         assert calls == [
             {"operation": "download-update", "revision": 1, "selection": {"first": digest}},
@@ -2954,6 +2941,20 @@ def exercise_batch_update_journey(browser, viewport):
         expect(updates_link).to_have_attribute("href", "/admin/updates")
         updates_link.click()
         expect(page).to_have_url("http://fixture.local/admin/updates")
+        # Manual-only and failed metadata checks must stay out of the up-to-date state.
+        jobs.clear()
+        sources[1]["replacement"] = None
+        sources[1]["update_check"] = {
+            "state": "unable_to_determine", "evidence": "No automatic metadata discovery endpoint"}
+        sources[1]["discovery"]["method"] = "manual"
+        sources[1]["discovery"]["periodic"] = False
+        filters.select_option("all")
+        expect(review.locator('[data-update-state="unknown"] .badge')).to_have_text(
+            "Manual check required · no automatic endpoint")
+        expect(review.get_by_text("No automatic metadata discovery endpoint")).to_be_visible()
+        sources[1]["discovery"]["method"] = "head"
+        expect(review.locator('[data-update-state="unknown"] .badge')).to_have_text(
+            "Update check inconclusive")
         assert len(calls) == 2
     finally:
         page.close()
