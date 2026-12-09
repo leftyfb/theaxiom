@@ -864,7 +864,7 @@ def exercise(browser, base, name, viewport, artifacts):
         add_source.focus()
         expect(add_source).to_be_focused()
         page.keyboard.press("Enter")
-        expect(page).to_have_url("http://fixture.local/admin/add-content")
+        expect(page).to_have_url(base + "/admin/add-content")
         expect(page.locator("h1.add-content-heading")).to_have_text("Add content")
         expect(page.locator("#source-dialog")).to_be_visible()
         assert not page.locator("#source-dialog").evaluate("(dialog) => dialog.matches(':modal')")
