@@ -105,7 +105,8 @@ def test_page_specific_scripts_and_navigation():
                                         profile("ma-trails", format="zip", map_overlay="trails"),
                                         profile("ordinary-pdf")], revision=0))
     assert 'href="/admin/maps" aria-current="page"' in maps
-    assert 'id="source-openstreetmap-world"' in maps and 'id="source-ma-trails"' in maps
+    assert 'id="source-openstreetmap-world"' in maps
+    assert 'data-overlay-region' in maps and 'id="source-ma-trails"' not in maps
     assert 'id="source-ordinary-pdf"' not in maps
     assert "Available trail regions" in maps and "Elevation downloads are not available" in maps
     assert 'class="map-overlay-manager" data-map-overlays open' in maps
@@ -280,12 +281,12 @@ def test_source_editor_group_membership_controls():
     assert "grouping changes may be incomplete" in page
 
 
-def test_standalone_groupings_page():
+def test_combined_organization_and_layout_page():
     groups = [{"kind":"tags","group_id":"winter","name":"Winter","source_ids":["fixture"]}]
     page = render(admin_page="organization", catalog=dict(sources=[],revision=1,groups=groups))
     assert 'href="/admin/sources"' in page
     assert 'id="manage-members"' in page
-    assert 'id="library-layout"' not in page
+    assert 'id="library-layout"' in page
     assert 'href="/admin/groupings"' not in page
     for marker in ('id="manage-kind"', 'id="manage-search"', 'id="manage-create"', 'id="manage-list"'):
         assert marker in page
