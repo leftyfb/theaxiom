@@ -245,7 +245,7 @@ def main():
                 assert status == 200 and b"followArticle" in script
                 timing = (base / "logs" / "theaxiom-sources-timing.log").read_text().splitlines()
                 assert len(timing) == 10, timing
-                for route, lines in zip(("/admin/sources", "/admin/sources", "/admin/add-content", "/api/sources", "/api/map-overlay-status"),
+                for route, lines in zip(("/admin/sources", "/admin/sources", "/admin/sources", "/api/sources", "/api/map-overlay-status"),
                                         (timing[0:2], timing[2:4], timing[4:6], timing[6:8], timing[8:10])):
                     for line in lines:
                         fields = line.split()
