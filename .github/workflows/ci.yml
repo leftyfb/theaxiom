@@ -16,6 +16,15 @@ jobs:
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","axiom-ci"]') }}
     timeout-minutes: 30
     steps:
+      # Either Tux job may start first; repair the shared worktree before checkout.
+      - name: Ensure workspace belongs to the runner
+        if: ${{ runner.environment == 'self-hosted' }}
+        run: |
+          docker run --rm --user 0 \
+            --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" \
+            --entrypoint chown \
+            mcr.microsoft.com/playwright/python:v1.65.3-noble \
+            -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE"
       - uses: actions/checkout@v7
       # GitHub's Python 3.12 builds require a newer CPU ISA than tux provides.
       - uses: actions/setup-python@v7
