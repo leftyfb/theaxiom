@@ -1,0 +1,118 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from theaxiom import update_audit
+
+
+def _record(source_id, *, fmt="zim", method="manual", policy="notify"):
+    return {
+        "source_id": source_id,
+        "profile": {"title": source_id.title(), "edition": "2026-08"},
+        "configuration": {
+            "format": fmt,
+            "source_url": "https://publisher.example/data" if fmt != "zim" else
+                "https://download.kiwix.org/zim/wikipedia/wikipedia_en_all_maxi_2026-08.zim",
+            "update_method": method,
+            "update_policy": policy,
+        },
+    }
+
+
+def _check_record(source_id, digest, checked_at, result):
+    return {
+        "source_id": source_id,
+        "installed_sha256": digest,
+        "checked_at": checked_at,
+        "result": result,
+    }
+
+
+def test_check_summary_reports_available_update_for_matching_install(tmp_path):
+    now = 1_800_000_000.0
+    digest = "a" * 64
+    root = tmp_path / "update-checks"
+    root.mkdir()
+    (root / "wikipedia-en.json").write_text(json.dumps(_check_record(
+        "wikipedia-en", digest, now - 10, {
+            "state": "update_available",
+            "evidence": "A newer publisher edition is listed",
+            "candidate_edition": "2026-12",
+            "candidate_url": "https://publisher.example/archive.zim?token=private",
+            "candidate_sha256": "b" * 64,
+            "candidate_bytes": 100,
+        })))
+    result = update_audit._check_summary("wikipedia-en", digest, root, now=now)
+    assert result["status"] == "update_available"
+    assert result["candidate_edition"] == "2026-12"
+    assert result["update_available"] is True
+    assert result["checked_at"] is not None
+
+
+def test_check_summary_marks_old_evidence_stale(tmp_path):
+    now = 1_800_000_000.0
+    digest = "a" * 64
+    root = tmp_path / "update-checks"
+    root.mkdir()
+    (root / "wikipedia-en.json").write_text(json.dumps(_check_record(
+        "wikipedia-en", digest, now - update_audit.MAX_CHECK_AGE - 1, {
+            "state": "up_to_date", "evidence": "No newer edition listed",
+        })))
+    result = update_audit._check_summary("wikipedia-en", digest, root, now=now)
+    assert result["status"] == "stale"
+    assert result["update_available"] is False
+
+
+def test_failed_current_check_retains_last_success_time_and_edition(tmp_path):
+    now = 1_800_000_000.0
+    digest = "a" * 64
+    root = tmp_path / "update-checks"
+    root.mkdir()
+    (root / "wikipedia-en.json").write_text(json.dumps(_check_record(
+        "wikipedia-en", digest, now - 10, {
+            "state": "unable_to_determine", "evidence": "Catalog parse failed",
+        })))
+    (root / "wikipedia-en.last-success.json").write_text(json.dumps(_check_record(
+        "wikipedia-en", digest, now - 100, {
+            "state": "update_available",
+            "evidence": "Newer edition",
+            "candidate_edition": "2026-12",
+            "candidate_url": "https://publisher.example/archive.zim",
+            "candidate_sha256": "b" * 64,
+            "candidate_bytes": 100,
+        })))
+    result = update_audit._check_summary("wikipedia-en", digest, root, now=now)
+    assert result["status"] == "unable_to_determine"
+    assert result["candidate_edition"] == "2026-12"
+    assert result["last_successful_check_at"] is not None
+    assert result["evidence"] == "Catalog parse failed"
+
+
+def test_endpoint_label_removes_credentials_query_and_fragment():
+    assert update_audit._endpoint_label(
+        "https://user:secret@publisher.example/path?token=private#fragment"
+    ) == "https://publisher.example/path"
+
+
+def test_inventory_classifies_manual_and_disabled_sources(tmp_path, monkeypatch):
+    now = 1_800_000_000.0
+    settings = tmp_path / "storage.json"
+    settings.write_text("{}")
+    catalog = tmp_path / "sources.json"
+    catalog.write_text(json.dumps({
+        "revision": 17,
+        "sources": [
+            _record("manual-data", fmt="csv", method="manual"),
+            _record("disabled-zim", method="kiwix", policy="disabled"),
+        ],
+    }))
+    monkeypatch.setenv("THEAXIOM_STORAGE_SETTINGS", str(settings))
+    monkeypatch.delenv("THEAXIOM_SOURCE_CATALOG", raising=False)
+    result = update_audit.inventory(now=now, catalog_path=catalog)
+    rows = {row["source_id"]: row for row in result["configured_sources"]}
+    assert result["catalog_revision"] == 17
+    assert rows["manual-data"]["status"] == "unsupported"
+    assert rows["manual-data"]["update_method"] == "manual"
+    assert rows["disabled-zim"]["status"] == "disabled"
+    assert result["network_requests"] == result["content_transfers"] == result["writes"] == 0
