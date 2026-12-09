@@ -367,7 +367,8 @@
     .add-content-page #main-content > .admin-nav, .add-content-page #main-content > .mobile-admin-toolbar,
     .add-content-page #source-overview, .add-content-page .sources-heading, .add-content-page .admin-stats { display:none !important; }
     .add-content-page #regular-sources > *:not(#source-dialog) { display:none !important; }
-    .add-content-page #source-dialog { position:static; inset:auto; display:block; width:min(64rem,100%); max-width:64rem;
+    .add-content-page #source-dialog:not([open]) { display:none !important; }
+    .add-content-page #source-dialog[open] { position:static; inset:auto; display:block; width:min(64rem,100%); max-width:64rem;
       max-height:none; overflow:visible; margin:0; padding:0; border:0; border-radius:0; box-shadow:none; background:transparent; }
     .add-content-page #source-dialog::backdrop { display:none; }
     .add-content-page #source-form { padding:0; }
