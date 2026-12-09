@@ -42,7 +42,7 @@ class Archive(BaseHTTPRequestHandler):
     def do_GET(self):
         self.requests.append(self.path)
         if (self.headers.get("X-Forwarded-Proto") == "https"
-                and self.path in ("/admin", "/admin/add-content", "/api/sources")
+                and self.path in ("/admin", "/admin/add-content", "/admin/maps", "/api/sources")
                 and self.headers.get("Authorization") != "Basic fixture"):
             self.send_response(401)
             self.send_header("Content-Length", "0")
@@ -126,7 +126,7 @@ def check_tls(nginx, base, site, front_port, conf):
                 time.sleep(0.1)
         else:
             raise RuntimeError("isolated TLS nginx failed to listen")
-        paths = ["/", "/admin", "/admin/add-content", "/admin/login?next=%2Fadmin%2Fsources",
+        paths = ["/", "/admin", "/admin/add-content", "/admin/maps", "/admin/login?next=%2Fadmin%2Fsources",
                  "/api/sources?x=1&x=%2F", "/favicon.svg", "/health",
                  "/zim/viewer", "/zim/content/" + NAME + "/index.html",
                  "/read/zim/example", "/kolibri/", "/_publication_zim"]
@@ -147,7 +147,7 @@ def check_tls(nginx, base, site, front_port, conf):
             assert status == 400 and location is None, (host, status, location)
         assert request(front_port, "/theaxiom-local-ca.crt?download=1") == (200, cert.read_bytes())
         assert request(tls_port, "/", tls=context) == (200, b"archive reached")
-        for path in ("/admin", "/admin/add-content", "/api/sources"):
+        for path in ("/admin", "/admin/add-content", "/admin/maps", "/api/sources"):
             assert request(tls_port, path, tls=context)[0] == 401
             assert request(tls_port, path, tls=context, headers={"Authorization": "Basic fixture"}) == (200, b"archive reached")
         status, location, _ = request(front_port, "/admin", host="library.local", details=True,
@@ -211,7 +211,7 @@ def main():
                         time.sleep(0.1)
                 else:
                     raise RuntimeError("isolated nginx failed to listen")
-                routes = ("/admin", "/admin/sources", "/admin/add-content", "/api/sources", "/api/map-overlay-status")
+                routes = ("/admin", "/admin/sources", "/admin/add-content", "/admin/maps", "/api/sources", "/api/map-overlay-status")
                 for route in routes:
                     for suffix in ("", "/"):
                         path = route + suffix + "?source=private-query-marker"
@@ -244,9 +244,9 @@ def main():
                 status, script = request(front_port, "/zim/axiom-navigation.js")
                 assert status == 200 and b"followArticle" in script
                 timing = (base / "logs" / "theaxiom-sources-timing.log").read_text().splitlines()
-                assert len(timing) == 10, timing
-                for route, lines in zip(("/admin/sources", "/admin/sources", "/admin/sources", "/api/sources", "/api/map-overlay-status"),
-                                        (timing[0:2], timing[2:4], timing[4:6], timing[6:8], timing[8:10])):
+                assert len(timing) == 12, timing
+                for route, lines in zip(("/admin/sources", "/admin/sources", "/admin/sources", "/admin/sources", "/api/sources", "/api/map-overlay-status"),
+                                        (timing[0:2], timing[2:4], timing[4:6], timing[6:8], timing[8:10], timing[10:12])):
                     for line in lines:
                         fields = line.split()
                         assert fields[1:4] == ["GET", "200", "route=" + route], line

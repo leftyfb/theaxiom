@@ -2212,8 +2212,14 @@ def exercise_source_order(browser, viewport):
         expect(page.locator(".publication-divider .source-card")).to_have_attribute("data-source-id", "third")
         def open_reorder_tools():
             expect(page.locator(".source-order-controls").first).to_be_hidden()
-            page.get_by_label("More admin tools").click()
-            page.get_by_role("button", name="Reorder sources").click()
+            if viewport["width"] <= 640:
+                page.get_by_label("More admin tools").click()
+                toggle = page.locator("#mobile-reorder")
+            else:
+                toggle = page.locator("#source-reorder-toggle")
+            toggle.click()
+            expect(toggle).to_have_attribute("aria-pressed", "true")
+            expect(toggle).to_have_text("Done reordering")
 
         open_reorder_tools()
         cards.first.locator("summary.source-header").click()
@@ -2236,8 +2242,7 @@ def exercise_source_order(browser, viewport):
         expect(page.get_by_role("button", name="Move Zulu up")).to_be_disabled()
         page.locator("#source-filter-search").clear()
         expect(cards.first).to_have_attribute("data-source-id", "second")
-        grips = page.locator(".source-order-controls:not([hidden]) [data-order-grip]")
-        grips.first.drag_to(grips.nth(1))
+        cards.first.locator("summary.source-header").drag_to(cards.nth(1).locator("summary.source-header"))
         expect(cards.first).to_have_attribute("data-source-id", "first")
         # Unpublished sources are now reorderable and retain their position across reload.
         unpublished = page.get_by_role("button", name="Move Archive up")
@@ -2302,7 +2307,7 @@ def exercise_compact_sources(browser, viewport):
         cards.first.locator("summary.source-header").click()
 
         toolbar.get_by_text("Sources ▾").click()
-        expect(toolbar.get_by_role("link", name="Appearance")).to_be_visible()
+        expect(toolbar.get_by_role("link", name="Organize & order")).to_be_visible()
         expect(toolbar.get_by_role("link", name="Settings")).to_be_visible()
         expect(toolbar.get_by_role("link", name="Back to library")).to_be_visible()
         toolbar.get_by_text("Sources ▾").click()
@@ -2471,8 +2476,9 @@ def exercise_admin_navigation(browser, viewport, artifacts):
             section = route.request.url.rstrip("/").rsplit("/", 1)[-1]
             add_content_page = section == "add-content"
             route.fulfill(content_type="text/html", body=render(
-                admin_page="sources" if add_content_page else section, add_content_page=add_content_page,
-                catalog=fixture_catalog, session_csrf_token="fixture", password_change_enabled=True))
+                admin_page="sources" if add_content_page else section, maps_page=section == "maps",
+                add_content_page=add_content_page, catalog=fixture_catalog,
+                session_csrf_token="fixture", password_change_enabled=True))
         page.route("http://fixture.local/admin/*", admin)
         page.route("http://fixture.local/api/sources", lambda route: route.fulfill(json=fixture_catalog))
         page.route("http://fixture.local/api/**", lambda route: route.fulfill(json={}))
@@ -2481,14 +2487,20 @@ def exercise_admin_navigation(browser, viewport, artifacts):
         toolbar = page.get_by_role("navigation", name="Administration tools")
         sidebar = page.get_by_label("Administration sections")
         quick = page.get_by_role("navigation", name="Quick administration")
-        for current, next_page in (("Sources", "Updates"), ("Updates", "Settings"),
-                                   ("Settings", "Appearance"), ("Appearance", "Sources")):
+        steps = [
+            ("Sources", "sources", "Maps", "maps"),
+            ("Maps", "maps", "Organize & order", "organization"),
+            ("Organize & order", "organization", "Updates", "updates"),
+            ("Updates", "updates", "Settings", "settings"),
+            ("Settings", "settings", "Sources", "sources"),
+        ]
+        for current, slug, next_page, next_slug in steps:
             expect(toolbar).to_be_visible()
             expect(page.locator(".site-header")).to_be_hidden()
             expect(page.locator(".admin-nav")).to_be_hidden()
-            if current in ("Sources", "Settings"):
+            if current in ("Sources", "Maps", "Organize & order", "Updates"):
                 artifacts.mkdir(parents=True, exist_ok=True)
-                page.screenshot(path=str(artifacts / f"admin-layout-{'mobile' if mobile else 'desktop'}-{current.lower()}.png"),
+                page.screenshot(path=str(artifacts / f"admin-layout-{'mobile' if mobile else 'desktop'}-{slug}.png"),
                                 full_page=True)
             if current == "Sources":
                 add_link = quick.get_by_role("link", name="Add", exact=True) if mobile else sidebar.get_by_role("link", name="Add content")
@@ -2500,23 +2512,31 @@ def exercise_admin_navigation(browser, viewport, artifacts):
                 expect(page.locator("#source-icon-preview")).to_be_hidden()
                 page.locator("#source-cancel").click()
                 expect(page).to_have_url("http://fixture.local/admin/sources")
+            if current == "Maps":
+                expect(page.locator("h1.sources-heading")).to_have_text("Maps")
+                expect(page.locator(".maps-overview")).to_be_visible()
+                expect(page.locator("#source-regional-map")).to_be_visible()
+                expect(page.locator(".map-overlay-manager")).to_have_attribute("open", "")
+                expect(page.locator("[data-overlay-region] option")).to_have_count(1 + 56)
+                expect(page.get_by_text("Elevation downloads are not available.")).to_be_visible()
+            if current == "Organize & order":
+                expect(page.locator("#manage-kind")).to_be_attached()
+                expect(page.locator("#library-layout")).to_be_visible()
+                expect(page.locator("#manage-members")).to_be_attached()
+                expect(page.locator(".organization-section-title")).to_have_text("Homepage layout")
             if current == "Settings":
                 expect(page.locator(".settings-jump")).to_have_count(0)
-                if mobile:
-                    toolbar.get_by_text("Settings ▾").click()
-                    settings_sections = toolbar.get_by_role("navigation", name="Settings sections")
-                else:
+                expect(page.locator(".mobile-settings-subnav")).to_have_count(0)
+                if not mobile:
                     settings_sections = sidebar.get_by_role("navigation", name="Settings sections")
-                expect(settings_sections).to_be_visible()
-                for label, href in (
-                    ("Overview", "#library-overview-title"),
-                    ("Update schedule", "#update-schedule-title"),
-                    ("Storage", "#storage-settings"),
-                    ("Administrator access", "#admin-password"),
-                ):
-                    expect(settings_sections.get_by_role("link", name=label, exact=True)).to_have_attribute("href", href)
-                if mobile:
-                    toolbar.get_by_text("Settings ▾").click()
+                    expect(settings_sections).to_be_visible()
+                    for label, href in (
+                        ("Overview", "#library-overview-title"),
+                        ("Update schedule", "#update-schedule-title"),
+                        ("Storage", "#storage-settings"),
+                        ("Administrator access", "#admin-password"),
+                    ):
+                        expect(settings_sections.get_by_role("link", name=label, exact=True)).to_have_attribute("href", href)
                 expect(page.locator("#password-form")).to_be_visible()
             if mobile:
                 expect(sidebar).to_be_hidden()
@@ -2530,7 +2550,7 @@ def exercise_admin_navigation(browser, viewport, artifacts):
                 expect(quick).to_be_hidden()
                 expect(sidebar.get_by_role("link", name=current, exact=True)).to_have_attribute("aria-current", "page")
                 sidebar.get_by_role("link", name=next_page, exact=True).click()
-            expect(page).to_have_url("http://fixture.local/admin/" + next_page.lower())
+            expect(page).to_have_url("http://fixture.local/admin/" + next_slug)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2")
             assert toolbar.bounding_box()["y"] == 0
     finally:
@@ -2644,7 +2664,7 @@ def exercise_batch_update_journey(browser, viewport):
 
     page = browser.new_page(viewport=viewport)
     digest = "a" * 64
-    sources = [profile("first", "First archive", format="zim"),
+    sources = [profile("first", "OSM World", format="zim"),
                profile("second", "Second archive", format="zim")]
     state = "idle"
     jobs = []
@@ -2764,6 +2784,11 @@ def exercise_batch_update_journey(browser, viewport):
         expect(download).to_be_disabled()
         expect(publish).to_be_disabled()
         assert not calls and not checks and not pause_calls
+        tools = page.locator("#update-review-tools")
+        expect(tools.locator(":scope > summary")).to_have_text("Check settings and filters")
+        assert not tools.evaluate("(node) => node.open")
+        tools.locator(":scope > summary").click()
+        expect(page.locator("#updates-schedule")).to_be_visible()
         expect(page.locator("#updates-schedule")).to_contain_text("2026-11-28")
         expect(review.get_by_role("link", name="Update schedule settings")).to_have_attribute("href", "/admin/settings#update-schedule-title")
         assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 2")
@@ -2774,23 +2799,24 @@ def exercise_batch_update_journey(browser, viewport):
         filters.select_option("attention")
         sources[0]["replacement"] = {"state": "downloading", "downloaded_bytes": 512,
                                      "expected_bytes": 2048, "speed_bytes_per_second": 128, "eta_seconds": 12}
-        progress = review.get_by_role("progressbar", name="Download progress for First archive")
+        progress = review.get_by_role("progressbar", name="Download progress for OSM World")
         expect(progress).to_have_js_property("value", 25)
         expect(review.get_by_text("Downloading update · 25.0%", exact=False)).to_contain_text("128 B/s")
         sources[0]["replacement"] = {"state": "verifying", "downloaded_bytes": 2048,
                                      "expected_bytes": 2048, "checksum_bytes": 1024,
                                      "checksum_pass": 1, "checksum_passes": 1}
-        expect(review.get_by_role("progressbar", name="Verification progress for First archive")).to_have_js_property("value", 50)
+        expect(review.get_by_role("progressbar", name="Verification progress for OSM World")).to_have_js_property("value", 50)
         sources[0]["replacement"] = None
         expect(progress).to_have_count(0)
         expect(review.get_by_text("Verifying update", exact=False)).to_have_count(0)
         check_all.click()
         expect(download).to_have_text("Download 2 updates")
+        expect(review.locator('[data-update-item-action="first"]')).to_be_visible()
         # Disabling a source immediately excludes retained discovery from attention and selection.
         sources[1]["automatic_update"]["policy"] = "disabled"
         sources[1]["discovery"]["periodic"] = False
         expect(review.get_by_text("Second archive", exact=True)).to_have_count(0, timeout=12000)
-        expect(download).to_have_text("Download 1 update")
+        expect(review.locator('[data-update-item-action="first"]')).to_be_visible()
         filters.select_option("disabled")
         expect(review.get_by_text("Historical update available", exact=False)).to_be_visible()
         expect(download).to_be_disabled()
@@ -2819,8 +2845,8 @@ def exercise_batch_update_journey(browser, viewport):
         expect(review.get_by_text("Installed 2026-10 · Update 2026-11", exact=False)).to_have_count(2)
         expect(page.locator("#update-selection-size")).to_contain_text("4 KiB")
         # Filter selection is limited to visible rows and restored on clearing.
-        page.locator("#update-filter-search").fill("First")
-        expect(download).to_have_text("Download 1 update")
+        page.locator("#update-filter-search").fill("OSM")
+        expect(download).to_have_text("Download OSM World update")
         page.locator("#update-filter-search").fill("")
         expect(download).to_have_text("Download 2 updates")
         filters.select_option("staged")
@@ -2829,9 +2855,9 @@ def exercise_batch_update_journey(browser, viewport):
         filters.select_option("attention")
         expect(download).to_have_text("Download 2 updates")
         review.get_by_role("checkbox", name="Second archive").uncheck()
-        expect(download).to_have_text("Download 1 update")
-        download.click()
-        expect(publish).to_have_text("Publish 1 update")
+        expect(download).to_have_text("Download OSM World update")
+        review.locator('[data-update-item-action="first"]').click()
+        expect(publish).to_have_text("Publish verified OSM World update")
         expect(review.locator('[data-update-state="staged"] .badge')).to_have_text("Verified / staged")
         expect(review.get_by_text("Download completed")).to_be_visible()
         publish.click()

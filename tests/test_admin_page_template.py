@@ -86,34 +86,48 @@ def test_page_specific_scripts_and_navigation():
     settings = render(admin_page="settings", password_change_enabled=True)
     assert 'href="/admin/sources" aria-current="page"' in sources
     assert 'href="/admin/settings" aria-current="page"' in settings
+    assert 'nav class="settings-subnav" aria-label="Settings sections"' in settings
+    assert "mobile-settings-subnav" not in settings
     for marker in ("acquisition-monitor-script", "source-catalog-script", "source-cards"):
         assert marker in sources and marker not in settings
     for marker in ("storage-settings-script", "admin-password-script", "storage-form"):
         assert marker in settings and marker not in sources
-    groupings = render(admin_page="organization", password_change_enabled=True)
-    assert "manage-kind" in groupings
-    appearance = render(admin_page="appearance", password_change_enabled=True)
-    assert 'href="/admin/appearance" aria-current="page"' in appearance
-    assert 'id="library-layout"' in appearance and 'id="manage-members"' not in appearance
-    assert "storage-settings-script" not in groupings
-    assert "admin-password-script" not in groupings
-    assert "source-catalog-script" not in groupings
+    organization = render(admin_page="organization", password_change_enabled=True)
+    assert "manage-kind" in organization
+    assert 'id="manage-members"' in organization and 'id="library-layout"' in organization
+    assert "Organization &amp; homepage order" in organization
+    assert 'href="/admin/appearance"' not in organization
+    assert "storage-settings-script" not in organization
+    assert "admin-password-script" not in organization
+    assert "source-catalog-script" not in organization
+    maps = render(admin_page="maps", maps_page=True, password_change_enabled=True,
+                  catalog=dict(sources=[profile("openstreetmap-world", format="pmtiles"),
+                                        profile("ma-trails", format="zip", map_overlay="trails"),
+                                        profile("ordinary-pdf")], revision=0))
+    assert 'href="/admin/maps" aria-current="page"' in maps
+    assert 'id="source-openstreetmap-world"' in maps
+    assert 'data-overlay-region' in maps and 'id="source-ma-trails"' not in maps
+    assert 'id="source-ordinary-pdf"' not in maps
+    assert "Trail regions are listed in the USGS selector" in maps and "Elevation downloads are not available" in maps
+    assert 'class="map-overlay-manager" data-map-overlays open' in maps
     updates = render(admin_page="updates", password_change_enabled=True)
     assert 'href="/admin/updates" aria-current="page"' in updates
     assert 'id="review-updates-link"' not in sources
-    for page in (sources, settings, groupings, appearance, updates, render(admin_page="activity")):
+    for page in (sources, settings, organization, maps, updates, render(admin_page="activity")):
         assert page.count('data-header-updates type="button" hidden') == 2
         assert 'id="update-dialog"' in page
         assert 'id="header-update-dialog-script"' in page
         assert 'data-update-nav-count' not in page
-    for page in (sources, settings, groupings):
+    for page in (sources, settings, organization, maps):
         assert 'href="/admin/updates"' in page
         assert 'id="update-review-script"' not in page
     for marker in ("update-review-script", "download-updates", "publish-updates",
-                   "update-filter-state", "updates-pause"):
+                   "update-filter-state", "updates-pause", "Check settings and filters"):
         assert marker in updates
     for marker in ("source-cards", "acquisition-monitor-script", "storage-form", "source-catalog-script"):
         assert marker not in updates
+    assert 'id="source-reorder-toggle" aria-pressed="false"' in sources
+    assert 'id="source-reorder-toggle"' not in maps
 
 
 def test_update_header_summary_distinguishes_active_and_ready():
@@ -267,12 +281,12 @@ def test_source_editor_group_membership_controls():
     assert "grouping changes may be incomplete" in page
 
 
-def test_standalone_groupings_page():
+def test_combined_organization_and_layout_page():
     groups = [{"kind":"tags","group_id":"winter","name":"Winter","source_ids":["fixture"]}]
     page = render(admin_page="organization", catalog=dict(sources=[],revision=1,groups=groups))
     assert 'href="/admin/sources"' in page
     assert 'id="manage-members"' in page
-    assert 'id="library-layout"' not in page
+    assert 'id="library-layout"' in page
     assert 'href="/admin/groupings"' not in page
     for marker in ('id="manage-kind"', 'id="manage-search"', 'id="manage-create"', 'id="manage-list"'):
         assert marker in page
