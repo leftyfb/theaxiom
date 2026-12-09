@@ -2787,7 +2787,7 @@ def exercise_batch_update_journey(browser, viewport):
         tools = page.locator("#update-review-tools")
         expect(tools.locator(":scope > summary")).to_have_text("Check settings and filters")
         assert not tools.evaluate("(node) => node.open")
-        tools.locator("summary").click()
+        tools.locator(":scope > summary").click()
         expect(page.locator("#updates-schedule")).to_be_visible()
         expect(page.locator("#updates-schedule")).to_contain_text("2026-11-28")
         expect(review.get_by_role("link", name="Update schedule settings")).to_have_attribute("href", "/admin/settings#update-schedule-title")
