@@ -108,7 +108,7 @@ def test_page_specific_scripts_and_navigation():
     assert 'id="source-openstreetmap-world"' in maps
     assert 'data-overlay-region' in maps and 'id="source-ma-trails"' not in maps
     assert 'id="source-ordinary-pdf"' not in maps
-    assert "Available trail regions" in maps and "Elevation downloads are not available" in maps
+    assert "Trail regions are listed in the USGS selector" in maps and "Elevation downloads are not available" in maps
     assert 'class="map-overlay-manager" data-map-overlays open' in maps
     updates = render(admin_page="updates", password_change_enabled=True)
     assert 'href="/admin/updates" aria-current="page"' in updates
