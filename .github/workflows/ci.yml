@@ -139,11 +139,12 @@ jobs:
           path: ${{ runner.temp }}/axiom-browser/admin-layout-*.png
           if-no-files-found: ignore
 
-  # The pinned image includes the matching WebKit build and OS libraries.
-  # Tux keeps the Docker image between trusted main-branch runs; PR code stays
-  # on GitHub-hosted runners and uses the same isolated container environment.
+  # WebKit runs on tux for trusted main-branch pushes and dispatches only.
+  # Pull requests skip this job so WebKit never runs on GitHub-hosted runners;
+  # untrusted PR code also stays off the persistent self-hosted runner.
   webkit:
-    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04' || fromJSON('["self-hosted","Linux","X64","axiom-ci"]') }}
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: [self-hosted, Linux, X64, axiom-ci]
     container:
       image: mcr.microsoft.com/playwright/python:v1.65.3-noble
       options: --init
