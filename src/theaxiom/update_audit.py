@@ -58,7 +58,7 @@ def _endpoint_label(value: str) -> str:
     try:
         parsed = urlsplit(value)
         host = parsed.hostname
-        if parsed.scheme != "https" or not host or parsed.username or parsed.password or parsed.port:
+        if parsed.scheme != "https" or not host or parsed.port:
             return "invalid or unavailable"
         return f"https://{host}{parsed.path}"
     except ValueError:
