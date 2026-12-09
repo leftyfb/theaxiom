@@ -184,7 +184,7 @@ jobs:
             --volume "$RUNNER_TEMP:$RUNNER_TEMP" \
             --workdir "$GITHUB_WORKSPACE" \
             mcr.microsoft.com/playwright/python:v1.65.3-noble \
-            bash -euc 'python -m pip install --user -e ".[dev]" "playwright==1.65.3" && python tests/ci_test_browser.py'
+            bash -euc 'python -m pip install --user --ignore-installed -e ".[dev]" "playwright==1.65.3" && python tests/ci_test_browser.py'
 
   report:
     needs: [tests, chromium, webkit]
