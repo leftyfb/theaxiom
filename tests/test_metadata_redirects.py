@@ -3,7 +3,7 @@ from email.message import Message
 
 import pytest
 
-from theaxiom import pdf_transport
+from theaxiom import pdf_transport, structured_update_discovery
 
 SOURCE = "https://static.openfoodfacts.org/data/en.openfoodfacts.org.products.csv.gz"
 MIRROR = "https://openfoodfacts-ds.s3.eu-west-3.amazonaws.com/en.openfoodfacts.org.products.csv.gz"
@@ -64,6 +64,28 @@ def test_open_food_facts_redirect_is_metadata_only_and_keeps_source_identity(mon
     assert result["status"] == 200
     assert result["etag"] == '"dataset-v1"'
     assert result["validator_kind"] == "strong"
+
+
+def test_redirect_policy_failure_is_visible_in_installed_source_evidence(monkeypatch):
+    config = {"format": "csv", "source_url": SOURCE, "update_method": "head",
+              "update_policy": "notify"}
+    artifact = {"sha256": "a" * 64}
+    job = {"source_id": "open-food-facts", "state": "completed", "verified": True,
+           "configuration": config, "artifact": artifact, "etag": '"dataset-v0"'}
+    monkeypatch.setattr(structured_update_discovery.zim_jobs, "read", lambda sid: job)
+    monkeypatch.setattr(structured_update_discovery.zim_jobs, "matches", lambda j, c: True)
+    monkeypatch.setattr(structured_update_discovery.zim_jobs, "installed", lambda j, c: artifact)
+    monkeypatch.setattr(structured_update_discovery.update_check_store,
+                        "pending_recheck_token", lambda sid: None)
+
+    def denied(*args, **kwargs):
+        raise pdf_transport.MetadataRedirectError("Publisher metadata redirect host is not authorized")
+
+    result = structured_update_discovery.check_installed_structured(
+        {"source_id": "open-food-facts", "configuration": config},
+        probe=denied, persist=False)
+    assert result["state"] == "unable_to_determine"
+    assert result["evidence"] == "Publisher metadata redirect host is not authorized"
 
 
 def test_cross_host_redirect_requires_explicit_publisher_policy(monkeypatch):
