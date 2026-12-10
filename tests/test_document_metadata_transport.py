@@ -181,3 +181,43 @@ def test_metadata_failure_evidence_is_sanitized():
     except pdf_transport.DownloadError as exc:
         assert pdf_transport.metadata_failure_evidence(exc) == "Publisher metadata request timed out"
     assert "secret" not in pdf_transport.metadata_failure_evidence(ValueError("secret URL"))
+
+
+def test_metadata_address_fallback_preserves_host_and_deadline(monkeypatch):
+    from urllib.parse import urlsplit
+    first = (socket.AF_INET, 1, 6, ("8.8.8.8", 443))
+    second = (socket.AF_INET6, 1, 6, ("2606:4700:4700::1111", 443, 0, 0))
+    calls = []
+    def request(url, parsed, address, deadline, method, headers):
+        calls.append((parsed.hostname, address, deadline, method, headers))
+        if address == first:
+            try:
+                raise TimeoutError("connection timed out")
+            except TimeoutError as exc:
+                raise pdf_transport.DownloadError("connection failed") from exc
+        return {"status": 200, "reachable": True}
+    monkeypatch.setattr(pdf_transport, "_public_addresses", lambda host: [first, second])
+    monkeypatch.setattr(pdf_transport, "_document_metadata_request", request)
+    result = pdf_transport.probe_document_metadata("https://publisher.org/guide.pdf")
+    assert result["reachable"]
+    assert [call[1] for call in calls] == [first, second]
+    assert all(call[0] == "publisher.org" and call[3] == "HEAD" for call in calls)
+    assert calls[0][2] <= calls[1][2]
+
+
+def test_metadata_address_fallback_does_not_retry_tls_failure(monkeypatch):
+    import ssl
+    calls = []
+    def request(*args):
+        calls.append(args)
+        try:
+            raise ssl.SSLCertVerificationError("bad certificate")
+        except ssl.SSLError as exc:
+            raise pdf_transport.DownloadError("TLS failed") from exc
+    monkeypatch.setattr(pdf_transport, "_public_addresses", lambda host: [
+        (socket.AF_INET, 1, 6, ("8.8.8.8", 443)),
+        (socket.AF_INET, 1, 6, ("1.1.1.1", 443))])
+    monkeypatch.setattr(pdf_transport, "_document_metadata_request", request)
+    with pytest.raises(pdf_transport.DownloadError):
+        pdf_transport.probe_document_metadata("https://publisher.org/guide.pdf")
+    assert len(calls) == 1
