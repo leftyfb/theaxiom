@@ -41,6 +41,10 @@ class DownloadError(ValueError):
         self.http_status = http_status
 
 
+class MetadataRedirectError(ValueError):
+    """A publisher redirect violated the explicit metadata redirect policy."""
+
+
 class ResumeRangeRejected(DownloadError):
     """Publisher cannot serve the requested continuation; no bytes were appended."""
 
@@ -403,7 +407,9 @@ def download(source_id, url, *, expected_size=None, expected_sha256=None, captur
 
 def _metadata_redirect_url(current_url, location, allowed_hosts):
     if not isinstance(location, str) or not location or len(location) > 4096:
-        raise ValueError("Publisher metadata redirect has an invalid Location")
+        raise MetadataRedirectError("Publisher metadata redirect has an invalid Location")
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in location):
+        raise MetadataRedirectError("Publisher metadata redirect has an invalid Location")
     target = urljoin(current_url, location)
     try:
         parsed = urlsplit(target)
@@ -418,10 +424,10 @@ def _metadata_redirect_url(current_url, location, allowed_hosts):
         if (parsed.scheme != "https" or not valid_host or parsed.username or parsed.password
                 or parsed.port not in (None, 443) or parsed.fragment
                 or not valid_path or not valid_query or parsed.netloc.lower() != host):
-            raise ValueError("Publisher metadata redirect target failed HTTPS URL validation")
+            raise MetadataRedirectError("Publisher metadata redirect target failed HTTPS URL validation")
         current_host = urlsplit(current_url).hostname
         if host != current_host and host not in allowed_hosts:
-            raise ValueError("Publisher metadata redirect host is not authorized")
+            raise MetadataRedirectError("Publisher metadata redirect host is not authorized")
         return target, host
     except ValueError as exc:
         if str(exc).startswith("Publisher metadata"):
@@ -472,10 +478,10 @@ def probe_document_metadata(url, *, if_none_match=None, total_seconds=15,
         if location is None:
             break
         if redirects >= MAX_METADATA_REDIRECTS:
-            raise ValueError("Publisher metadata redirect limit exceeded")
+            raise MetadataRedirectError("Publisher metadata redirect limit exceeded")
         target, target_host = _metadata_redirect_url(current, location, allowed_redirect_hosts)
         if target in visited:
-            raise ValueError("Publisher metadata redirect loop detected")
+            raise MetadataRedirectError("Publisher metadata redirect loop detected")
         visited.add(target)
         if target_host != parsed.hostname:
             # Conditional validators are representation-specific. Do not send
@@ -507,7 +513,7 @@ def _document_metadata_request(url, parsed, address, deadline, method, headers):
             if response.status in (301, 302, 303, 307, 308):
                 locations = response.headers.get_all("Location", [])
                 if len(locations) != 1:
-                    raise ValueError("Publisher metadata redirect has ambiguous Location")
+                    raise MetadataRedirectError("Publisher metadata redirect has ambiguous Location")
                 return {"source_url": url, "reachable": False, "status": response.status,
                         "etag": "", "last_modified": "", "content_length": "",
                         "redirect_location": locations[0], "error": "metadata redirect"}
