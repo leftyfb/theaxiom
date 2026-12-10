@@ -191,7 +191,8 @@ def probe_endpoint(selected):
             evidence = ("HTTPS HEAD returned a strong ETag" if response["etag"]
                         else "HTTPS HEAD succeeded without a strong ETag")
             return dict(result, state="reachable", evidence=evidence)
-    except (ValueError, OSError, KeyError, TypeError):
-        return dict(result, state="failed",
-                    evidence="Endpoint failed HTTPS, public address, response, or timeout checks")
+    except (ValueError, OSError, KeyError, TypeError) as exc:
+        evidence = (pdf_transport.metadata_failure_evidence(exc) if method == "head"
+                    else "Endpoint failed HTTPS, public address, response, or timeout checks")
+        return dict(result, state="failed", evidence=evidence)
     return dict(result, state="unsupported", evidence="Manual discovery has no metadata endpoint")

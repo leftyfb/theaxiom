@@ -435,6 +435,47 @@ def _metadata_redirect_url(current_url, location, allowed_hosts):
         raise ValueError("Publisher metadata redirect target failed HTTPS URL validation") from exc
 
 
+def metadata_failure_evidence(exc):
+    """Return fixed, non-sensitive diagnostic text, never raw network errors."""
+    safe = {
+        "Metadata check requires a plain HTTPS source URL",
+        "Conditional HEAD requires a strong, safe ETag",
+        "Invalid metadata check deadline",
+        "Invalid metadata redirect host policy",
+        "Publisher metadata redirect has an invalid Location",
+        "Publisher metadata redirect target failed HTTPS URL validation",
+        "Publisher metadata redirect host is not authorized",
+        "Publisher metadata redirect limit exceeded",
+        "Publisher metadata redirect loop detected",
+        "PDF host resolves to a non-public or unsupported address",
+        "PDF host has no usable public address",
+        "Encoded metadata response refused",
+        "Unexpected transfer framing on metadata response",
+        "Ambiguous metadata response headers",
+        "Invalid document metadata length",
+        "Unexpected document probe range",
+        "Unsolicited conditional response",
+    }
+    cause = exc
+    for _ in range(4):
+        if isinstance(cause, ValueError) and str(cause) in safe:
+            return str(cause)
+        if isinstance(cause, socket.gaierror):
+            return "Publisher DNS lookup failed"
+        if isinstance(cause, ssl.SSLError):
+            return "Publisher TLS validation or handshake failed"
+        if isinstance(cause, TimeoutError):
+            return "Publisher metadata request timed out"
+        if isinstance(cause, http.client.HTTPException):
+            return "Invalid publisher HTTP response"
+        if cause.__cause__ is None:
+            break
+        cause = cause.__cause__
+    if isinstance(cause, OSError):
+        return "Publisher network connection failed"
+    return "Publisher metadata request failed HTTPS, public address, response, or timeout checks"
+
+
 def probe_document_metadata(url, *, if_none_match=None, total_seconds=15,
                             allowed_redirect_hosts=None):
     """Read representation headers through a bounded, explicitly trusted HTTPS redirect chain.

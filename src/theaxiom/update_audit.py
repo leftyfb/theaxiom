@@ -481,7 +481,10 @@ def probe_source(source_id: str, *, catalog_path: Path | None = None):
         raise ValueError("source has no enabled HEAD metadata discovery")
     # probe_document_metadata follows only the publisher's validated, bounded
     # HTTPS redirect policy and reads headers only. No update cache is changed.
-    response = pdf_transport.probe_document_metadata(selected["endpoint"])
+    try:
+        response = pdf_transport.probe_document_metadata(selected["endpoint"])
+    except (OSError, ValueError) as exc:
+        raise ValueError(pdf_transport.metadata_failure_evidence(exc)) from None
     return {
         "source_id": source_id,
         "method": "head",

@@ -68,8 +68,8 @@ def check_installed_document(record, *, probe=None, persist=True, installed_only
                                                else "Publisher metadata unavailable.")
             elif not response.get("reachable") and type(status) is int:
                 result["evidence"] = f"Publisher HEAD returned HTTP {status}; update status is unknown."
-        except (OSError, ValueError):
-            result = dict(UNKNOWN, evidence="Publisher metadata request failed HTTPS, public address, response, or timeout checks")
+        except (OSError, ValueError) as exc:
+            result = dict(UNKNOWN, evidence=pdf_transport.metadata_failure_evidence(exc))
         if persist:
             update_check_store.save(sid, cache_id, result, **({"recheck_token": recheck_token} if recheck_token is not None else {}))
         return result
