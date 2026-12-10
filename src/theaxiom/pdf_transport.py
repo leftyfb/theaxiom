@@ -479,6 +479,12 @@ def probe_document_metadata(url, *, if_none_match=None, total_seconds=15,
             break
         if redirects >= MAX_METADATA_REDIRECTS:
             raise MetadataRedirectError("Publisher metadata redirect limit exceeded")
+        if not allowed_redirect_hosts:
+            # Preserve the historical fail-closed behavior for sources that
+            # have no publisher-specific cross-origin redirect policy.
+            result.pop("redirect_location", None)
+            result["error"] = "metadata unavailable"
+            break
         target, target_host = _metadata_redirect_url(current, location, allowed_redirect_hosts)
         if target in visited:
             raise MetadataRedirectError("Publisher metadata redirect loop detected")
