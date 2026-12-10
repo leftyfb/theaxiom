@@ -2948,6 +2948,8 @@ def exercise_batch_update_journey(browser, viewport):
             "state": "unable_to_determine", "evidence": "No automatic metadata discovery endpoint"}
         sources[1]["discovery"]["method"] = "manual"
         sources[1]["discovery"]["periodic"] = False
+        tools.locator(":scope > summary").click()
+        expect(filters).to_be_visible()
         filters.select_option("all")
         expect(review.locator('[data-update-state="unknown"] .badge')).to_have_text(
             "Manual check required · no automatic endpoint")
