@@ -1625,7 +1625,7 @@
               <option value="archive">Internet Archive editions (ZIM)</option>
               <option value="builds">Protomaps map builds (PMTiles)</option>
               <option value="gis">Regional GIS archive (USGS)</option>
-              <option value="head">HTTPS HEAD / ETag (PDF, EPUB)</option>
+              <option value="head">HTTPS HEAD / ETag (PDF, EPUB, CSV, JSON)</option>
               <option value="kolibri">Kolibri channel</option>
               <option value="manual">Manual / unsupported</option>
             </select>
@@ -3889,10 +3889,9 @@
         for (const option of method.options) {
           option.disabled = (['kiwix', 'archive'].includes(option.value) && format.value !== 'zim') ||
             (option.value === 'kolibri' && format.value !== 'kolibri') ||
-            (option.value === 'head' && !['pdf', 'epub'].includes(format.value)) || (option.value === 'builds' && format.value !== 'pmtiles') || (option.value === 'gis' && format.value !== 'zip');
+            (option.value === 'head' && !['pdf', 'epub', 'csv', 'json'].includes(format.value)) || (option.value === 'builds' && format.value !== 'pmtiles') || (option.value === 'gis' && format.value !== 'zip');
         }
         if (method.selectedOptions[0]?.disabled) method.value = '';
-        if (structured) method.value = 'manual';
         const manual = method.value === 'manual';
         const policy = input('update_policy');
         const downloadUrl = input('source_url').value.trim();
@@ -3903,6 +3902,7 @@
         const supportsUnattended = !manual && (['zim', 'pmtiles'].includes(format.value) || supportsDocuments || supportsGIS);
         for (const option of policy.options) {
           if (['automatic', 'scheduled'].includes(option.value)) option.disabled = !supportsUnattended;
+          if (option.value === 'notify') option.disabled = manual;
           if (option.value === 'recommend') option.disabled = !isDocument;
         }
         if (form.dataset.operation === 'add' && !policyTouched) policy.value = isDocument ? 'recommend' : 'disabled';

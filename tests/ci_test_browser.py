@@ -880,6 +880,27 @@ def exercise(browser, base, name, viewport, artifacts):
         page.locator("#catalog-format").select_option("pdf")
         page.locator("#catalog-url").fill("https://publisher.org/download.pdf")
         expect(page.locator("#catalog-update-policy")).to_have_value("recommend")
+        # Structured sources support metadata notifications, not unattended
+        # replacements. Selecting Notify must not force Manual/Disabled.
+        for kind in ("json", "csv"):
+            page.locator("#catalog-format").select_option(kind)
+            page.locator("#catalog-url").fill("https://publisher.org/api/export")
+            page.locator("#catalog-update-method").select_option("head")
+            page.locator("#catalog-update-policy").select_option("disabled")
+            page.locator("#catalog-update-policy").select_option("notify")
+            expect(page.locator("#catalog-update-policy")).to_have_value("notify")
+            expect(page.locator("#catalog-update-method")).to_have_value("head")
+            expect(page.locator("#test-update-endpoint")).to_be_enabled()
+            expect(page.locator('#catalog-update-policy option[value="automatic"]')).to_be_disabled()
+            expect(page.locator('#catalog-update-policy option[value="scheduled"]')).to_be_disabled()
+            page.locator("#catalog-update-method").select_option("manual")
+            expect(page.locator("#catalog-update-policy")).to_have_value("disabled")
+            expect(page.locator('#catalog-update-policy option[value="notify"]')).to_be_disabled()
+            page.locator("#catalog-update-method").select_option("head")
+            page.locator("#catalog-update-policy").select_option("notify")
+            expect(page.locator("#catalog-update-policy")).to_have_value("notify")
+        page.locator("#catalog-format").select_option("pdf")
+        page.locator("#catalog-url").fill("https://publisher.org/download.pdf")
         page.locator("#catalog-update-method").select_option("head")
         page.locator("#catalog-update-endpoint").fill("https://publisher.org/metadata")
         assert page.locator("#catalog-update-policy option").evaluate_all("(options) => options.map(o => o.value)") == ["notify", "recommend", "automatic", "scheduled", "disabled"]
