@@ -87,22 +87,13 @@ def _kolibri_installed_identity(record):
         registry = kolibri_publication.configured_registry()
         if registry is None:
             return None, None, None
-        try:
-            registry.pending.lstat()
-        except FileNotFoundError:
-            pass
-        else:
-            return None, None, None
-        state = _read_json(registry.state, MAX_STATE_BYTES)
-        if (not state or state.get("schema") != 2
-                or not isinstance(state.get("installed"), dict)
-                or not isinstance(state.get("published"), dict)):
-            return None, None, None
         sid = record["source_id"]
         config = record.get("configuration")
         if not isinstance(config, dict):
             return None, None, None
-        identity = state["installed"].get(sid)
+        # Registry.acknowledged validates both legacy and current registry
+        # formats against the read-only native database and pending marker.
+        identity = registry.acknowledged().get(sid)
         if (not isinstance(identity, dict)
                 or identity.get("channel_id") != config.get("kolibri_channel_id")
                 or type(identity.get("version")) is not int or identity["version"] < 0
