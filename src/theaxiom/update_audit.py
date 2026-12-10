@@ -15,6 +15,8 @@ import os
 from pathlib import Path
 import re
 import stat
+import subprocess
+from contextlib import contextmanager
 import time
 from urllib.parse import urlsplit
 import zlib
@@ -390,6 +392,72 @@ def compressed_report(result):
 
 
 
+
+KOLIBRI_ENV_KEYS = (
+    "THEAXIOM_KOLIBRI_PUBLICATIONS", "THEAXIOM_KOLIBRI_DATABASE",
+    "THEAXIOM_KOLIBRI_EXECUTABLE", "THEAXIOM_KOLIBRI_HOME",
+)
+
+
+@contextmanager
+def live_service_kolibri_environment(*, proc_root: Path = Path("/proc"), service_pid=None):
+    """Use only the four effective Kolibri paths from the live service process."""
+    if service_pid is None:
+        result = subprocess.run(
+            ["systemctl", "show", "theaxiom.service", "-p", "MainPID", "--value"],
+            capture_output=True, text=True, check=True, timeout=5)
+        service_pid = result.stdout.strip()
+    if not isinstance(service_pid, str) or not re.fullmatch(r"[1-9][0-9]{0,9}", service_pid):
+        raise ValueError("live Axiom service PID unavailable")
+    proc = proc_root / service_pid
+    if proc.stat().st_uid != os.getuid():
+        raise ValueError("live Axiom service identity mismatch")
+    def read_command():
+        with (proc / "cmdline").open("rb") as stream:
+            raw = stream.read(4097)
+        if len(raw) > 4096 or not raw.endswith(bytes([0])):
+            raise ValueError("live Axiom service command unavailable")
+        return raw.split(bytes([0]))
+
+    cmdline = read_command()
+    if (not cmdline or cmdline[0] != b"/opt/theaxiom/app/.venv/bin/python"
+            or cmdline[1:3] != [b"-m", b"theaxiom.admin_api"]):
+        raise ValueError("live Axiom service command mismatch")
+    with (proc / "environ").open("rb") as stream:
+        raw = stream.read(256 * 1024 + 1)
+    if len(raw) > 256 * 1024 or not raw.endswith(bytes([0])):
+        raise ValueError("live Axiom service environment unavailable")
+    allowed = {key.encode() for key in KOLIBRI_ENV_KEYS}
+    values = {}
+    for entry in raw.split(bytes([0])):
+        key, separator, value = entry.partition(b"=")
+        if not separator or key not in allowed:
+            continue
+        if key in values or len(value) > 4096:
+            raise ValueError("invalid live Kolibri setting")
+        decoded = value.decode("utf-8")
+        if not decoded.startswith("/") or any(ord(char) < 32 for char in decoded):
+            raise ValueError("invalid live Kolibri setting")
+        values[key] = decoded
+    # Detect a service restart during the read; never combine stale evidence.
+    if (proc.stat().st_uid != os.getuid()
+            or read_command()[:3] != cmdline[:3]):
+        raise ValueError("live Axiom service changed during audit")
+    previous = {key: os.environ.get(key) for key in KOLIBRI_ENV_KEYS}
+    try:
+        for key in KOLIBRI_ENV_KEYS:
+            if key.encode() in values:
+                os.environ[key] = values[key.encode()]
+            else:
+                os.environ.pop(key, None)
+        yield
+    finally:
+        for key, old in previous.items():
+            if old is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = old
+
 def probe_source(source_id: str, *, catalog_path: Path | None = None):
     """Probe configured publisher metadata without reading content or writing state."""
     if not re.fullmatch(r"[a-z][a-z0-9-]{0,63}", source_id):
@@ -430,11 +498,19 @@ def main(argv=None):
     parser.add_argument("--json", action="store_true", help="emit full JSON")
     parser.add_argument("--report-blob", action="store_true",
                         help="emit compressed full JSON with summary for bounded logs")
+    parser.add_argument("--live-service-kolibri-env", action="store_true",
+                        help="read effective Kolibri paths from the running service")
     parser.add_argument("--probe-source", metavar="SOURCE_ID",
                         help="perform one bounded HEAD metadata check of a configured source")
     args = parser.parse_args(argv)
     try:
-        result = probe_source(args.probe_source) if args.probe_source else inventory()
+        if args.live_service_kolibri_env and args.probe_source:
+            raise ValueError("live-service audit cannot run a publisher probe")
+        if args.live_service_kolibri_env:
+            with live_service_kolibri_environment():
+                result = inventory()
+        else:
+            result = probe_source(args.probe_source) if args.probe_source else inventory()
     except (OSError, ValueError) as exc:
         parser.exit(1, f"update audit unavailable: {exc}\n")
     output = compressed_report(result) if args.report_blob and not args.probe_source else result

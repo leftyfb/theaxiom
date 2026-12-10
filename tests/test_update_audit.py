@@ -268,3 +268,43 @@ def test_probe_source_rejects_disabled_or_manual_sources(tmp_path, monkeypatch):
         with pytest.raises(ValueError):
             update_audit.probe_source("open-food-facts", catalog_path=catalog)
     assert called == []
+
+
+def test_live_kolibri_environment_uses_running_service_settings_and_restores(tmp_path, monkeypatch):
+    import os
+    proc = tmp_path / "123"
+    proc.mkdir()
+    (proc / "cmdline").write_bytes(b"/opt/theaxiom/app/.venv/bin/python\0-m\0theaxiom.admin_api\0")
+    (proc / "environ").write_bytes(
+        b"THEAXIOM_KOLIBRI_PUBLICATIONS=/private/publications\0"
+        b"THEAXIOM_KOLIBRI_DATABASE=/private/db.sqlite3\0"
+        b"THEAXIOM_KOLIBRI_EXECUTABLE=/usr/bin/kolibri\0"
+        b"THEAXIOM_KOLIBRI_HOME=/private/home\0SECRET=redacted\0")
+    monkeypatch.setenv("THEAXIOM_KOLIBRI_DATABASE", "/stale/database")
+    with update_audit.live_service_kolibri_environment(proc_root=tmp_path, service_pid="123"):
+        assert os.environ["THEAXIOM_KOLIBRI_DATABASE"] == "/private/db.sqlite3"
+        assert os.environ["THEAXIOM_KOLIBRI_HOME"] == "/private/home"
+        assert "SECRET" not in os.environ
+    assert os.environ["THEAXIOM_KOLIBRI_DATABASE"] == "/stale/database"
+    assert "THEAXIOM_KOLIBRI_HOME" not in os.environ
+
+
+def test_live_kolibri_environment_rejects_wrong_service_command(tmp_path):
+    import pytest
+    proc = tmp_path / "123"
+    proc.mkdir()
+    (proc / "cmdline").write_bytes(b"/usr/bin/python3\0-m\0other.module\0")
+    (proc / "environ").write_bytes(b"THEAXIOM_KOLIBRI_HOME=/private/home\0")
+    with pytest.raises(ValueError, match="command mismatch"):
+        with update_audit.live_service_kolibri_environment(proc_root=tmp_path, service_pid="123"):
+            pass
+
+
+def test_live_kolibri_environment_rejects_oversized_command(tmp_path):
+    import pytest
+    proc = tmp_path / "123"
+    proc.mkdir()
+    (proc / "cmdline").write_bytes(b"x" * 4097)
+    with pytest.raises(ValueError, match="command unavailable"):
+        with update_audit.live_service_kolibri_environment(proc_root=tmp_path, service_pid="123"):
+            pass
