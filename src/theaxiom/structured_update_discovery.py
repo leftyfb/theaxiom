@@ -51,6 +51,8 @@ def check_installed_structured(record, *, probe=None, persist=True, installed_on
                                           (response["head_status"], response.get("status"))) + result["evidence"]
                 elif not response.get("reachable") and type(response.get("status")) is int:
                     result["evidence"] = "Publisher metadata unavailable (HTTP %s)" % response["status"]
+            except pdf_transport.MetadataRedirectError as exc:
+                result = dict(UNKNOWN, evidence=str(exc))
             except (OSError, ValueError):
                 result = dict(UNKNOWN, evidence="Publisher metadata request failed validation or timed out")
         if persist:
