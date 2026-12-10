@@ -329,7 +329,9 @@ def test_inventory_uses_discovery_specific_cache_identity(tmp_path, monkeypatch)
     digest = "a" * 64
     rows = [_record("small-export", fmt="json", method="content"),
             _record("alternate-metadata", fmt="csv", method="head")]
-    rows[1]["configuration"]["update_endpoint"] = "https://publisher.example/metadata"
+    for row in rows:
+        row["configuration"]["source_url"] = "https://publisher.org/data"
+    rows[1]["configuration"]["update_endpoint"] = "https://publisher.org/metadata"
     catalog = tmp_path / "sources.json"
     catalog.write_text(json.dumps({"sources": rows}))
     monkeypatch.setenv("THEAXIOM_STORAGE_SETTINGS", str(tmp_path / "storage.json"))
