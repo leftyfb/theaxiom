@@ -314,11 +314,49 @@ def start():
     return shutdown
 
 
+
+def check_one_configured(source_id):
+    """Run the normal bounded metadata check for one configured structured source."""
+    if not isinstance(source_id, str) or not catalog_store.ID_RE.fullmatch(source_id):
+        raise ValueError("Invalid source ID")
+    path = _catalog_path()
+    if not path.is_file() or path.is_symlink():
+        raise ValueError("Source catalog unavailable")
+    with check_lock() as locked:
+        if not locked:
+            raise ValueError("Another metadata check is running")
+        rows = catalog_store.CatalogStore(path).get(initialize=False)["sources"]
+        matches = [row for row in rows if row["source_id"] == source_id]
+        if len(matches) != 1:
+            raise ValueError("Configured source is missing or duplicated")
+        record = matches[0]
+        config = record["configuration"]
+        selected = discovery.settings(config)
+        if (config.get("format") not in {"csv", "json"} or selected["method"] != "head"
+                or discovery.policy(config, selected["method"])[0] == "disabled"):
+            raise ValueError("Source is not eligible for a structured metadata check")
+        outcome = _check_with_deadline(record, manual=True)
+        if not isinstance(outcome, dict) or outcome.get("state") not in update_check_store.STATES:
+            raise ValueError("Publisher metadata check returned no valid result")
+        return {"source_id": source_id, "state": outcome["state"],
+                "content_transfers": 0, "writes": "update-check-cache"}
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
+    mode.add_argument("--check-source", metavar="SOURCE_ID",
+                      help="refresh one configured structured source metadata check")
     args = parser.parse_args(argv)
     job_logging.configure()
+    if args.check_source:
+        try:
+            result = check_one_configured(args.check_source)
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+            print("Configured source metadata check unavailable", file=sys.stderr)
+            return 2
+        print(json.dumps(result, sort_keys=True))
+        return 0
     if args.worker:
         payload = json.load(sys.stdin)
         print(json.dumps(_check_source(payload["record"], manual=payload["manual"],
