@@ -393,7 +393,7 @@ class Jobs:
                 self.verify(sid, artifact)
                 job.pop("reviewed", None)
                 job.pop("partial", None)
-                self._write(sid, dict(job, state="completed", active=False,
+                self._write(sid, dict(job, state="completed", verified=True, active=False,
                     downloaded_bytes=selection.media_bytes, speed_bytes_per_second=0, phase="", **transfer_counts,
                     **{"candidate" if update else "installed": artifact}))
             except BaseException as exc:

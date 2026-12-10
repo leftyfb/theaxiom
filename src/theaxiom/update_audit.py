@@ -112,7 +112,8 @@ def _kolibri_installed_identity(record):
         artifact = job.get("installed") if job else None
         selection = artifact.get("selection") if isinstance(artifact, dict) else None
         if (not job or job.get("source_id") != sid or job.get("state") != "completed"
-                or job.get("verified") is not True or not isinstance(selection, dict)
+                or (job.get("verified") is not None and job.get("verified") is not True)
+                or job.get("active") is True or not isinstance(selection, dict)
                 or selection.get("channel_id") != identity["channel_id"]
                 or selection.get("version") != identity["version"]
                 or artifact.get("manifest_sha256") != identity["manifest_sha256"]
