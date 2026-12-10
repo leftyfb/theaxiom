@@ -412,7 +412,14 @@ def live_service_kolibri_environment(*, proc_root: Path = Path("/proc"), service
     proc = proc_root / service_pid
     if proc.stat().st_uid != os.getuid():
         raise ValueError("live Axiom service identity mismatch")
-    cmdline = (proc / "cmdline").read_bytes()[:4096].split(bytes([0]))
+    def read_command():
+        with (proc / "cmdline").open("rb") as stream:
+            raw = stream.read(4097)
+        if len(raw) > 4096 or not raw.endswith(bytes([0])):
+            raise ValueError("live Axiom service command unavailable")
+        return raw.split(bytes([0]))
+
+    cmdline = read_command()
     if (not cmdline or cmdline[0] != b"/opt/theaxiom/app/.venv/bin/python"
             or cmdline[1:3] != [b"-m", b"theaxiom.admin_api"]):
         raise ValueError("live Axiom service command mismatch")
@@ -434,7 +441,7 @@ def live_service_kolibri_environment(*, proc_root: Path = Path("/proc"), service
         values[key] = decoded
     # Detect a service restart during the read; never combine stale evidence.
     if (proc.stat().st_uid != os.getuid()
-            or (proc / "cmdline").read_bytes()[:4096].split(bytes([0]))[:3] != cmdline[:3]):
+            or read_command()[:3] != cmdline[:3]):
         raise ValueError("live Axiom service changed during audit")
     previous = {key: os.environ.get(key) for key in KOLIBRI_ENV_KEYS}
     try:
