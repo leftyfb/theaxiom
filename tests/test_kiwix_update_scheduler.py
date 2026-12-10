@@ -309,6 +309,11 @@ def test_single_structured_metadata_refresh_respects_disabled_policy(tmp_path, m
     monkeypatch.setattr(scheduler, "_catalog_path", lambda: path)
     monkeypatch.setattr(scheduler.catalog_store, "CatalogStore",
                         lambda ignored: type("Store", (), {"get": lambda self, initialize=False: {"sources": [source]}})())
+    from contextlib import contextmanager
+    @contextmanager
+    def available_lock():
+        yield True
+    monkeypatch.setattr(scheduler, "check_lock", available_lock)
     calls = []
     monkeypatch.setattr(scheduler, "_check_with_deadline", lambda *a, **k: calls.append(True))
     with pytest.raises(ValueError, match="not eligible"):
