@@ -183,6 +183,44 @@ def test_kolibri_identity_fails_closed_during_pending_publication(tmp_path, monk
     assert update_audit._installed_identity(record) == (None, None, None)
 
 
+def test_kolibri_identity_diagnostics_distinguish_registry_states(tmp_path, monkeypatch):
+    class Registry:
+        def __init__(self):
+            self.root = tmp_path
+            self.pending = tmp_path / "publication-pending"
+            self.installed = {}
+            self.published = {}
+            self.acknowledged_records = {}
+
+        def read_state(self):
+            return self.installed, self.published
+
+        def acknowledged(self):
+            return self.acknowledged_records
+
+    record = {"source_id": "kolibri", "configuration": {
+        "format": "kolibri", "kolibri_channel_id": "c9d7f950ab6b5a1199e3d6c10d7f0103"}}
+    monkeypatch.setattr(update_audit.kolibri_publication, "configured_registry", lambda: None)
+    assert update_audit._kolibri_identity_evidence(record) == "native publication registry is not configured"
+
+    registry = Registry()
+    monkeypatch.setattr(update_audit.kolibri_publication, "configured_registry", lambda: registry)
+    registry.pending.write_text("pending")
+    assert update_audit._kolibri_identity_evidence(record) == "native publication is pending recovery"
+    registry.pending.unlink()
+    assert update_audit._kolibri_identity_evidence(record) == "no installed registry identity exists for this source"
+
+    identity = {"channel_id": record["configuration"]["kolibri_channel_id"],
+                "version": 5, "manifest_sha256": "a" * 64}
+    registry.installed = {"kolibri": identity}
+    assert update_audit._kolibri_identity_evidence(record) == "installed channel is not acknowledged as published"
+    registry.published = {"kolibri": identity}
+    assert update_audit._kolibri_identity_evidence(record) == "published registry identity does not match acknowledged native database state"
+    registry.acknowledged_records = {"kolibri": identity}
+    (tmp_path / "jobs").mkdir()
+    assert update_audit._kolibri_identity_evidence(record) == "completed native job ledger is missing or invalid"
+
+
 def test_compressed_report_blob_round_trips_full_inventory():
     result = {
         "generated_at": "2026-12-09T00:00:00+00:00",

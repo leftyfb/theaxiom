@@ -115,6 +115,52 @@ def _kolibri_installed_identity(record):
         return None, None, None
 
 
+def _kolibri_identity_evidence(record):
+    """Explain why a configured Kolibri source has no trusted installed identity."""
+    try:
+        registry = kolibri_publication.configured_registry()
+        if registry is None:
+            return "native publication registry is not configured"
+        sid = record.get("source_id")
+        config = record.get("configuration")
+        if not isinstance(config, dict):
+            return "configured Kolibri source identity is invalid"
+        try:
+            registry.pending.lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            return "native publication is pending recovery"
+        installed, published = registry.read_state()
+        identity = installed.get(sid)
+        if not isinstance(identity, dict):
+            return "no installed registry identity exists for this source"
+        if identity.get("channel_id") != config.get("kolibri_channel_id"):
+            return "installed registry channel does not match the configured source"
+        if published.get(sid) != identity:
+            return "installed channel is not acknowledged as published"
+        if registry.acknowledged().get(sid) != identity:
+            return "published registry identity does not match acknowledged native database state"
+        job = _read_json(registry.root / "jobs" / f"{sid}.json", MAX_STATE_BYTES)
+        if not job:
+            return "completed native job ledger is missing or invalid"
+        if job.get("source_id") != sid or job.get("state") != "completed":
+            return "native job ledger does not record a completed install"
+        if (job.get("verified") is not None and job.get("verified") is not True) or job.get("active") is True:
+            return "native job ledger is explicitly unverified or active"
+        artifact = job.get("installed")
+        selection = artifact.get("selection") if isinstance(artifact, dict) else None
+        if (not isinstance(selection, dict)
+                or selection.get("channel_id") != identity.get("channel_id")
+                or selection.get("version") != identity.get("version")
+                or artifact.get("manifest_sha256") != identity.get("manifest_sha256")
+                or not DIGEST.fullmatch(str(selection.get("metadata_sha256", "")))):
+            return "completed native job ledger does not match the published manifest"
+        return "no trusted installed Kolibri identity is available"
+    except (OSError, ValueError, KeyError, TypeError):
+        return "native publication registry or job evidence is malformed or unavailable"
+
+
 def _installed_identity(record):
     """Use persisted, completed evidence only; never call recovery/status paths."""
     sid = record.get("source_id")
@@ -276,6 +322,8 @@ def inventory(*, now=None, catalog_path: Path | None = None):
                 }
             else:
                 check = _check_summary(sid, digest, check_root, now=present)
+                if kind == "kolibri" and digest is None:
+                    check["evidence"] = _kolibri_identity_evidence(record)
                 status = check["status"]
         except (ValueError, TypeError, KeyError):
             discovery = {"method": "invalid", "endpoint": ""}
