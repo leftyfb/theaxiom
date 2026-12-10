@@ -92,7 +92,7 @@ def settings(config):
     periodic = config.get("update_periodic", "")
     archive = archives.internet_archive_identity(download) if isinstance(download, str) else None
     map_build = archives.protomaps_identity(download)
-    if method not in {"auto", "kiwix", "head", "archive", "builds", "kolibri", "manual", "gis"} or periodic not in {"", "yes", "no"}:
+    if method not in {"auto", "kiwix", "head", "archive", "builds", "kolibri", "manual", "gis", "content"} or periodic not in {"", "yes", "no"}:
         raise ValueError("Invalid update discovery settings")
     if method == "auto":
         if kind == "zim" and (not download or urlsplit(download).hostname in kiwix_opds.DOWNLOAD_HOSTS):
@@ -113,7 +113,8 @@ def settings(config):
     else:
         resolved = method
     if ((resolved == "kiwix" and kind != "zim")
-            or (resolved == "head" and kind not in {"pdf", "epub", "csv", "json"})):
+            or (resolved == "head" and kind not in {"pdf", "epub", "csv", "json"})
+            or (resolved == "content" and kind not in {"csv", "json"})):
         raise ValueError("Discovery method is incompatible with the source format")
     if resolved == "kiwix":
         if endpoint and endpoint != OPDS:
@@ -140,6 +141,10 @@ def settings(config):
         if kind != "zip" or not tnm_catalog.official_archive_url(download) or endpoint not in ("", download):
             raise ValueError("GIS discovery requires the exact official archive URL")
         endpoint = download
+    elif resolved == "content":
+        if not pdf_source.valid_source_url(download) or endpoint not in ("", download):
+            raise ValueError("Content comparison requires the exact configured HTTPS URL")
+        endpoint = download
     elif resolved == "head":
         endpoint = endpoint or download
         if not pdf_source.valid_source_url(endpoint):
@@ -162,6 +167,8 @@ def migrate_periodic(config):
 def cache_identity(config, digest):
     selected = settings(config)
     endpoint = selected["endpoint"]
+    if selected["method"] == "content":
+        return sha256(f"{digest}\0content\0{endpoint}".encode()).hexdigest()
     if selected["method"] == "head" and endpoint != config.get("source_url"):
         return sha256(f"{digest}\0{endpoint}".encode()).hexdigest()
     return digest
@@ -184,7 +191,7 @@ def probe_endpoint(selected):
             if metadata["metadata"]["identifier"] != endpoint.rsplit("/", 1)[-1] or not isinstance(metadata["files"], list):
                 raise ValueError("Archive metadata identity mismatch")
             return dict(result, state="reachable", evidence="Internet Archive item returned valid metadata")
-        if method == "head":
+        if method in {"head", "content"}:
             response = pdf_transport.probe_document_metadata(endpoint)
             if not response["reachable"]:
                 return dict(result, state="failed", evidence=f'Publisher returned HTTP {response["status"]}')
@@ -192,7 +199,7 @@ def probe_endpoint(selected):
                         else "HTTPS HEAD succeeded without a strong ETag")
             return dict(result, state="reachable", evidence=evidence)
     except (ValueError, OSError, KeyError, TypeError) as exc:
-        evidence = (pdf_transport.metadata_failure_evidence(exc) if method == "head"
+        evidence = (pdf_transport.metadata_failure_evidence(exc) if method in {"head", "content"}
                     else "Endpoint failed HTTPS, public address, response, or timeout checks")
         return dict(result, state="failed", evidence=evidence)
     return dict(result, state="unsupported", evidence="Manual discovery has no metadata endpoint")

@@ -53,8 +53,7 @@ On 2026-11-27 the export contained 24,813 records (10,308,065 bytes; SHA-256
 `135828c4deb505cecb311272e325b51c4c140a6d24d088b812f711b3c4025d5c`).
 The default deliberately does not pin that mutable snapshot. The source
 includes nominal band labels based on frequency in Hz; these do not establish
-local transmission authorization. The endpoint did not advertise an ETag or
-Last-Modified validator, so discovery is manual. See the publisher's
+local transmission authorization. The endpoint did not advertise a strong ETag. An administrator may explicitly select bounded content comparison and Notify for this small export. See the publisher's
 [application-use permission](https://hearham.com/repeaters) and
 [terms](https://hearham.com/terms). No dataset is bundled or downloaded
 automatically.
@@ -86,3 +85,7 @@ exercise the declared schemas but are not a substitute for live verification.
 No automatic acquisition, publication, image download, or claims of food
 safety/medical fitness are made. A food composition reference is not
 validated food-safety or food-preservation guidance.
+
+### Bounded structured content comparison
+
+For small verified CSV/JSON archives, explicitly select Compare content and Notify. Each check may transfer up to 16 MiB from the exact configured HTTPS URL, with a 30-second transport deadline and the existing per-source worker deadline. It streams a SHA-256 digest without saving the publisher response or modifying the installed archive. A differing digest indicates changed representation, not independently verified newer data. Larger installed archives, disabled policies and mismatched endpoints are rejected before transfer. HEAD remains metadata-only; no unattended replacement is enabled. Endpoint testing remains metadata-only.
