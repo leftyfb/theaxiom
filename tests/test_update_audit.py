@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
+import sqlite3
 import zlib
 from pathlib import Path
 
@@ -129,28 +130,37 @@ def test_kolibri_identity_uses_acknowledged_native_manifest_read_only(tmp_path, 
     channel_id = "c9d7f950ab6b5a1199e3d6c10d7f0103"
     manifest = "a" * 64
     metadata = "b" * 64
+    identity = {"channel_id": channel_id, "version": 5, "manifest_sha256": manifest}
     selection = {"channel_id": channel_id, "version": 5, "metadata_sha256": metadata}
-    (root / "publications.json").write_text(json.dumps({
-        "schema": 2,
-        "installed": {source_id: {"channel_id": channel_id, "version": 5,
-                                  "manifest_sha256": manifest}},
-        "published": {},
+    registry_path = root / "publications.json"
+    registry_path.write_text(json.dumps({
+        "schema": 2, "installed": {source_id: identity},
+        "published": {source_id: identity},
     }))
+    database = tmp_path / "db.sqlite3"
+    with sqlite3.connect(database) as connection:
+        connection.execute("CREATE TABLE content_channelmetadata (id TEXT, version INTEGER)")
+        connection.execute("CREATE TABLE content_contentnode (channel_id TEXT, available INTEGER)")
+        connection.execute("INSERT INTO content_channelmetadata VALUES (?, ?)", (channel_id, 5))
     (jobs / "kolibri.json").write_text(json.dumps({
         "source_id": source_id, "state": "completed",
         "installed": {"selection": selection, "manifest_sha256": manifest},
     }))
     monkeypatch.setenv("THEAXIOM_KOLIBRI_PUBLICATIONS", str(root))
-    monkeypatch.setenv("THEAXIOM_KOLIBRI_DATABASE", str(tmp_path / "db.sqlite3"))
+    monkeypatch.setenv("THEAXIOM_KOLIBRI_DATABASE", str(database))
     record = {"source_id": source_id, "configuration": {
         "format": "kolibri", "kolibri_channel_id": channel_id}}
     assert update_audit._installed_identity(record) == (manifest, "5", None)
+
+    # The registry still accepts the legacy published-only representation.
+    registry_path.write_text(json.dumps({source_id: identity}))
+    assert update_audit._installed_identity(record) == (manifest, "5", None)
+
     job_path = jobs / "kolibri.json"
     legacy_job = json.loads(job_path.read_text())
     job_path.write_text(json.dumps(dict(legacy_job, verified=False)))
     assert update_audit._installed_identity(record) == (None, None, None)
     assert {path.name for path in root.iterdir()} == {"jobs", "publications.json"}
-
 
 def test_kolibri_identity_fails_closed_during_pending_publication(tmp_path, monkeypatch):
     root = tmp_path / "kolibri-state"
