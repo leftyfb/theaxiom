@@ -137,7 +137,7 @@ def test_kolibri_identity_uses_acknowledged_native_manifest_read_only(tmp_path, 
         "published": {},
     }))
     (jobs / "kolibri.json").write_text(json.dumps({
-        "source_id": source_id, "state": "completed", "verified": True,
+        "source_id": source_id, "state": "completed",
         "installed": {"selection": selection, "manifest_sha256": manifest},
     }))
     monkeypatch.setenv("THEAXIOM_KOLIBRI_PUBLICATIONS", str(root))
@@ -145,6 +145,10 @@ def test_kolibri_identity_uses_acknowledged_native_manifest_read_only(tmp_path, 
     record = {"source_id": source_id, "configuration": {
         "format": "kolibri", "kolibri_channel_id": channel_id}}
     assert update_audit._installed_identity(record) == (manifest, "5", None)
+    job_path = jobs / "kolibri.json"
+    legacy_job = json.loads(job_path.read_text())
+    job_path.write_text(json.dumps(dict(legacy_job, verified=False)))
+    assert update_audit._installed_identity(record) == (None, None, None)
     assert {path.name for path in root.iterdir()} == {"jobs", "publications.json"}
 
 
