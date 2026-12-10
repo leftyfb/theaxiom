@@ -512,8 +512,10 @@ def _document_metadata_request(url, parsed, address, deadline, method, headers):
             _remaining(deadline)
             if response.status in (301, 302, 303, 307, 308):
                 locations = response.headers.get_all("Location", [])
-                if len(locations) != 1:
-                    raise MetadataRedirectError("Publisher metadata redirect has ambiguous Location")
+                if len(locations) != 1 or not locations[0]:
+                    return {"source_url": url, "reachable": False, "status": response.status,
+                            "etag": "", "last_modified": "", "content_length": "",
+                            "error": "metadata unavailable"}
                 return {"source_url": url, "reachable": False, "status": response.status,
                         "etag": "", "last_modified": "", "content_length": "",
                         "redirect_location": locations[0], "error": "metadata redirect"}
