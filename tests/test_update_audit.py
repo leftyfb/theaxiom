@@ -243,14 +243,14 @@ def test_compressed_report_blob_round_trips_full_inventory():
 def test_probe_source_uses_only_metadata_and_does_not_write(tmp_path, monkeypatch):
     catalog = tmp_path / "sources.json"
     record = _record("open-food-facts", fmt="csv", method="head")
-    record["configuration"]["source_url"] = "https://publisher.example/data.csv.gz"
+    record["configuration"]["source_url"] = "https://publisher.org/data.csv.gz"
     catalog.write_text(json.dumps({"sources": [record]}))
     calls = []
     monkeypatch.setattr(update_audit.pdf_transport, "probe_document_metadata",
                         lambda url: (calls.append(url) or
                                      {"reachable": True, "status": 200, "etag": '"strong"'}))
     result = update_audit.probe_source("open-food-facts", catalog_path=catalog)
-    assert calls == ["https://publisher.example/data.csv.gz"]
+    assert calls == ["https://publisher.org/data.csv.gz"]
     assert result["reachable"] and result["strong_etag"]
     assert result["content_transfers"] == result["writes"] == 0
     assert list(tmp_path.iterdir()) == [catalog]
