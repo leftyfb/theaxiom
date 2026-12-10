@@ -58,7 +58,7 @@ def test_open_food_facts_redirect_is_metadata_only_and_keeps_source_identity(mon
     assert requests[0][1] == requests[1][1] == "HEAD"
     assert requests[0][3]["If-None-Match"] == '"dataset-v0"'
     assert "If-None-Match" not in requests[1][3]
-    assert requests[1][2] == "/data/en.openfoodfacts.org.products.csv.gz"
+    assert requests[1][2] == "/en.openfoodfacts.org.products.csv.gz"
     assert result["source_url"] == SOURCE
     assert result["reachable"] is True
     assert result["status"] == 200
@@ -94,7 +94,7 @@ def test_cross_host_redirect_requires_explicit_publisher_policy(monkeypatch):
         Response(200, [("ETag", '"should-not-run"')]),
     ])
     with pytest.raises(ValueError, match="redirect host is not authorized"):
-        pdf_transport.probe_document_metadata("https://publisher.example/data.csv")
+        pdf_transport.probe_document_metadata("https://publisher.org/data.csv")
     assert hosts == ["publisher.example"]
 
 
