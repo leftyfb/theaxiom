@@ -76,3 +76,38 @@ def test_changed_validator_is_not_version_proof():
          "status": 200, "etag": '"new"'})
     assert result["state"] == "representation_changed"
     assert "candidate_sha256" not in result
+
+
+def test_content_comparison_is_opt_in_and_bounded(monkeypatch):
+    row = record("json")
+    row["configuration"]["update_method"] = "content"
+    job = {"state": "completed", "verified": True, "configuration": row["configuration"],
+           "artifact": {"sha256": "a" * 64, "bytes": 1024}}
+    module = structured_update_discovery
+    monkeypatch.setattr(module.zim_jobs, "read", lambda sid: job)
+    monkeypatch.setattr(module.zim_jobs, "matches", lambda j, c: True)
+    monkeypatch.setattr(module.zim_jobs, "installed", lambda j, c: j["artifact"])
+    seen = []
+    def compare(url):
+        seen.append(url)
+        return "b" * 64
+    result = module.check_installed_structured(row, content_digest=compare, persist=False)
+    assert result["state"] == "representation_changed"
+    assert "candidate_token" not in result
+    assert module.check_installed_structured(row, content_digest=lambda url: "a" * 64,
+                                             persist=False)["state"] == "representation_unchanged"
+    job["artifact"]["bytes"] = module.MAX_CONTENT_BYTES + 1
+    assert module.check_installed_structured(row, content_digest=compare, persist=False)["state"] == "unable_to_determine"
+    job["artifact"]["bytes"] = 1024
+    row["configuration"]["update_policy"] = "disabled"
+    assert module.check_installed_structured(row, content_digest=compare, persist=False)["state"] == "unable_to_determine"
+    assert len(seen) == 1
+
+
+def test_content_configuration_requires_exact_url_and_notify():
+    config = {**record()["configuration"], "update_method": "content"}
+    assert update_discovery_config.settings(config)["method"] == "content"
+    assert update_discovery_config.cache_identity(config, "a" * 64) != "a" * 64
+    for changes in ({"update_endpoint": "https://example.org/other"}, {"format": "pdf"}, {"update_policy": "automatic"}):
+        with pytest.raises(ValueError):
+            update_discovery_config.settings({**config, **changes})

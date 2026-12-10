@@ -6,6 +6,7 @@ authorization to transfer. The existing archive and publication stay intact.
 from __future__ import annotations
 
 import re
+from hashlib import sha256
 
 from . import (freshness_probe, pdf_transport, update_check_store,
                update_diagnostics, update_discovery_config, zim_jobs)
@@ -14,7 +15,28 @@ UNKNOWN = {"state": "unable_to_determine",
            "evidence": "no comparable installed structured archive origin"}
 
 
-def check_installed_structured(record, *, probe=None, persist=True, installed_only=False):
+MAX_CONTENT_BYTES = 16 * 1024 * 1024
+CONTENT_TIMEOUT = 30
+
+
+def _content_digest(url):
+    """Hash a bounded publisher response without saving or publishing it."""
+    digest = sha256()
+    count = 0
+    with pdf_transport.open_pdf(url, format_name="zim", limit=MAX_CONTENT_BYTES,
+                                total_seconds=CONTENT_TIMEOUT,
+                                media_type="application/json, text/csv") as stream:
+        while chunk := stream.read(min(65536, MAX_CONTENT_BYTES - count + 1)):
+            count += len(chunk)
+            if count > MAX_CONTENT_BYTES:
+                raise ValueError("Content comparison exceeds transfer limit")
+            digest.update(chunk)
+    if not count:
+        raise ValueError("Empty publisher response")
+    return digest.hexdigest()
+
+
+def check_installed_structured(record, *, probe=None, content_digest=None, persist=True, installed_only=False):
     if not isinstance(record, dict) or not isinstance(record.get("configuration"), dict):
         return dict(UNKNOWN)
     sid, config = record.get("source_id"), record["configuration"]
@@ -22,7 +44,7 @@ def check_installed_structured(record, *, probe=None, persist=True, installed_on
         return dict(UNKNOWN)
     try:
         selected = update_discovery_config.settings(config)
-        if selected["method"] != "head":
+        if selected["method"] not in {"head", "content"}:
             return dict(UNKNOWN)
         job = zim_jobs.read(sid)
         if (not job or job.get("state") != "completed" or job.get("verified") is not True
@@ -34,7 +56,23 @@ def check_installed_structured(record, *, probe=None, persist=True, installed_on
         cache_id = update_discovery_config.cache_identity(config, digest)
         recheck = update_check_store.pending_recheck_token(sid)
         etag = job.get("etag")
-        if (selected["endpoint"] != url or not isinstance(etag, str)
+        if selected["method"] == "content":
+            if (not selected["periodic"] or selected["endpoint"] != url
+                    or type(artifact.get("bytes")) is not int
+                    or not 0 < artifact["bytes"] <= MAX_CONTENT_BYTES
+                    or not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)):
+                result = dict(UNKNOWN, evidence="Content comparison requires an enabled exact-URL verified archive within 16 MiB")
+            else:
+                try:
+                    candidate = (content_digest or _content_digest)(url)
+                    if not isinstance(candidate, str) or not re.fullmatch(r"[a-f0-9]{64}", candidate):
+                        raise ValueError("Invalid publisher digest")
+                    result = {"state": "representation_unchanged" if candidate == digest else "representation_changed",
+                              "evidence": "Bounded publisher content SHA-256 matches installed archive" if candidate == digest else
+                              "Bounded publisher content SHA-256 differs; newer edition not independently verified"}
+                except (OSError, ValueError):
+                    result = dict(UNKNOWN, evidence="Publisher content comparison failed or exceeded 16 MiB")
+        elif (selected["endpoint"] != url or not isinstance(etag, str)
                 or re.fullmatch(r'"[\x21\x23-\x7e]{1,200}"', etag) is None):
             result = dict(UNKNOWN, evidence="No strong capture-time ETag for the exact installed archive URL")
         else:
