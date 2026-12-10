@@ -21,6 +21,12 @@ TOTAL_SECONDS = 25
 CATALOG_TOTAL_SECONDS = 180
 CATALOG_IDLE_SECONDS = 30
 MAX_REDIRECTS = 3
+MAX_METADATA_REDIRECTS = 3
+METADATA_REDIRECT_HOST_POLICIES = {
+    "static.openfoodfacts.org": frozenset({
+        "openfoodfacts-ds.s3.eu-west-3.amazonaws.com",
+    }),
+}
 RETRY_DELAYS = (1, 2, 4)
 MAX_RETRY_AFTER = 30
 STRONG_ETAG = re.compile(r'"[\x21\x23-\x7e]{1,200}"')
@@ -395,39 +401,97 @@ def download(source_id, url, *, expected_size=None, expected_sha256=None, captur
         return (artifact, stream.etag) if capture_validator else artifact
 
 
-def probe_document_metadata(url, *, if_none_match=None, total_seconds=15):
-    """Read document headers without consuming a response body.
+def _metadata_redirect_url(current_url, location, allowed_hosts):
+    if not isinstance(location, str) or not location or len(location) > 4096:
+        raise ValueError("Publisher metadata redirect has an invalid Location")
+    target = urljoin(current_url, location)
+    try:
+        parsed = urlsplit(target)
+        host = parsed.hostname or ""
+        valid_host = (len(host) <= 253 and "." in host
+                      and all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+                              for label in host.split(".")))
+        valid_path = (parsed.path.startswith("/") and len(parsed.path) <= 2048
+                      and not any(part in {".", ".."} for part in parsed.path.split("/")))
+        valid_query = (len(parsed.query) <= 2048
+                       and not any(ord(ch) < 32 or ord(ch) == 127 for ch in parsed.query))
+        if (parsed.scheme != "https" or not valid_host or parsed.username or parsed.password
+                or parsed.port not in (None, 443) or parsed.fragment
+                or not valid_path or not valid_query or parsed.netloc.lower() != host):
+            raise ValueError("Publisher metadata redirect target failed HTTPS URL validation")
+        current_host = urlsplit(current_url).hostname
+        if host != current_host and host not in allowed_hosts:
+            raise ValueError("Publisher metadata redirect host is not authorized")
+        return target, host
+    except ValueError as exc:
+        if str(exc).startswith("Publisher metadata"):
+            raise
+        raise ValueError("Publisher metadata redirect target failed HTTPS URL validation") from exc
 
-    Reuse the same pinned TLS/public DNS protections as document acquisition.
-    Redirects are deliberately refused: following publisher-provided URLs
-    requires separate trust review. No response metadata verifies local bytes
-    or authorizes an update.
+
+def probe_document_metadata(url, *, if_none_match=None, total_seconds=15,
+                            allowed_redirect_hosts=None):
+    """Read representation headers through a bounded, explicitly trusted HTTPS redirect chain.
+
+    Every hop is independently validated and DNS-pinned. Only the configured
+    publisher host's explicit redirect policy can authorize a cross-origin
+    target. No response body is read and metadata never authorizes an update.
     """
     if not isinstance(url, str) or not pdf_source.valid_source_url(url):
         raise ValueError("Metadata check requires a plain HTTPS source URL")
     if (if_none_match is not None and
             (not isinstance(if_none_match, str)
-             or re.fullmatch(r'"[\x21\x23-\x7e]{1,200}"', if_none_match) is None)):
+             or re.fullmatch(r'"[\\x21\\x23-\\x7e]{1,200}"', if_none_match) is None)):
         raise ValueError("Conditional HEAD requires a strong, safe ETag")
     if (type(total_seconds) not in (float, int)
             or not 0 < total_seconds <= TOTAL_SECONDS):
         raise ValueError("Invalid metadata check deadline")
-    parsed = urlsplit(url)
+    initial_host = urlsplit(url).hostname
+    if allowed_redirect_hosts is None:
+        allowed_redirect_hosts = METADATA_REDIRECT_HOST_POLICIES.get(initial_host, frozenset())
+    if (not isinstance(allowed_redirect_hosts, (set, frozenset))
+            or any(not isinstance(host, str) or not re.fullmatch(
+                r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+",
+                host) for host in allowed_redirect_hosts)):
+        raise ValueError("Invalid metadata redirect host policy")
+    allowed_redirect_hosts = frozenset(allowed_redirect_hosts)
     deadline = time.monotonic() + total_seconds
-    addresses = _public_addresses(parsed.hostname)
-    _remaining(deadline)
     headers = {"Accept-Encoding": "identity", "Connection": "close",
                "User-Agent": "The-Axiom document metadata check"}
     if if_none_match is not None:
         headers["If-None-Match"] = if_none_match
-    result = _document_metadata_request(url, parsed, addresses[0], deadline, "HEAD", headers)
-    if if_none_match and result["status"] in (403, 405, 501):
-        # A publisher may serve GET while declining HEAD. Keep the same URL,
-        # pinned address, validator and time budget. Never read the response body.
+    current = url
+    visited = {current}
+    redirects = 0
+    while True:
+        parsed = urlsplit(current)
+        addresses = _public_addresses(parsed.hostname)
+        _remaining(deadline)
+        result = _document_metadata_request(current, parsed, addresses[0], deadline, "HEAD", headers)
+        location = result.pop("redirect_location", None)
+        if location is None:
+            break
+        if redirects >= MAX_METADATA_REDIRECTS:
+            raise ValueError("Publisher metadata redirect limit exceeded")
+        target, target_host = _metadata_redirect_url(current, location, allowed_redirect_hosts)
+        if target in visited:
+            raise ValueError("Publisher metadata redirect loop detected")
+        visited.add(target)
+        if target_host != parsed.hostname:
+            # Conditional validators are representation-specific. Do not send
+            # even safe origin-bound headers across a host boundary.
+            headers = {key: value for key, value in headers.items() if key != "If-None-Match"}
+        current = target
+        redirects += 1
+    if ("If-None-Match" in headers and result.get("status") in (403, 405, 501)):
         head_status = result["status"]
+        parsed = urlsplit(current)
+        addresses = _public_addresses(parsed.hostname)
         result = _document_metadata_request(
-            url, parsed, addresses[0], deadline, "GET", dict(headers, Range="bytes=0-0"))
+            current, parsed, addresses[0], deadline, "GET",
+            dict(headers, Range="bytes=0-0"))
         result["head_status"] = head_status
+    result["source_url"] = url
     return result
 
 
@@ -435,12 +499,18 @@ def _document_metadata_request(url, parsed, address, deadline, method, headers):
     _remaining(deadline)
     connection = _PinnedHTTPS(parsed.hostname, address, deadline)
     try:
-        connection.request(method, parsed.path, headers=headers)
+        path = parsed.path + ("?" + parsed.query if parsed.query else "")
+        connection.request(method, path, headers=headers)
         response = connection.getresponse()
         try:
             _remaining(deadline)
-            # Never follow even an HTTPS redirect: the configured publisher
-            # and its exact URL are part of the installed source identity.
+            if response.status in (301, 302, 303, 307, 308):
+                locations = response.headers.get_all("Location", [])
+                if len(locations) != 1:
+                    raise ValueError("Publisher metadata redirect has ambiguous Location")
+                return {"source_url": url, "reachable": False, "status": response.status,
+                        "etag": "", "last_modified": "", "content_length": "",
+                        "redirect_location": locations[0], "error": "metadata redirect"}
             expected = (200, 304) if method == "HEAD" else (206, 304)
             if response.status not in expected:
                 return {"source_url": url, "reachable": False,
@@ -457,10 +527,10 @@ def _document_metadata_request(url, parsed, address, deadline, method, headers):
             if max(len(etags), len(modified), len(lengths)) > 1:
                 raise ValueError("Ambiguous metadata response headers")
             etag = (etags[0] if etags and
-                    re.fullmatch(r'"[\x21\x23-\x7e]{1,200}"', etags[0])
+                    re.fullmatch(r'"[\\x21\\x23-\\x7e]{1,200}"', etags[0])
                     else "")
             last_modified = (modified[0] if modified and
-                             re.fullmatch(r"[\x20-\x7e]{1,200}", modified[0])
+                             re.fullmatch(r"[\\x20-\\x7e]{1,200}", modified[0])
                              else "")
             size = ""
             if lengths:
