@@ -94,7 +94,9 @@ def test_cross_host_redirect_requires_explicit_publisher_policy(monkeypatch):
         Response(200, [("ETag", '"should-not-run"')]),
     ])
     with pytest.raises(ValueError, match="redirect host is not authorized"):
-        pdf_transport.probe_document_metadata("https://publisher.org/data.csv")
+        pdf_transport.probe_document_metadata(
+            "https://publisher.org/data.csv",
+            allowed_redirect_hosts={"trusted.publisher.net"})
     assert hosts == ["publisher.org"]
 
 
