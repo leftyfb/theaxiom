@@ -168,3 +168,16 @@ def test_denied_head_refuses_a_malformed_partial_response(monkeypatch):
         pdf_transport.probe_document_metadata("https://publisher.org/guide.pdf",
                                               if_none_match='"release-1"')
     assert ranged.closed
+
+
+def test_metadata_failure_evidence_is_sanitized():
+    assert pdf_transport.metadata_failure_evidence(socket.gaierror("secret host")) == "Publisher DNS lookup failed"
+    assert pdf_transport.metadata_failure_evidence(ValueError("Unexpected transfer framing on metadata response")) == "Unexpected transfer framing on metadata response"
+    try:
+        try:
+            raise TimeoutError("private URL")
+        except TimeoutError as exc:
+            raise pdf_transport.DownloadError("connection failed") from exc
+    except pdf_transport.DownloadError as exc:
+        assert pdf_transport.metadata_failure_evidence(exc) == "Publisher metadata request timed out"
+    assert "secret" not in pdf_transport.metadata_failure_evidence(ValueError("secret URL"))

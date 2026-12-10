@@ -308,3 +308,16 @@ def test_live_kolibri_environment_rejects_oversized_command(tmp_path):
     with pytest.raises(ValueError, match="command unavailable"):
         with update_audit.live_service_kolibri_environment(proc_root=tmp_path, service_pid="123"):
             pass
+
+
+def test_probe_source_sanitizes_transport_failure(tmp_path, monkeypatch):
+    import pytest
+    catalog = tmp_path / "sources.json"
+    record = _record("guide", fmt="pdf", method="head")
+    record["configuration"]["source_url"] = "https://publisher.org/guide.pdf"
+    catalog.write_text(json.dumps({"sources": [record]}))
+    def denied(url):
+        raise ValueError("Unexpected transfer framing on metadata response")
+    monkeypatch.setattr(update_audit.pdf_transport, "probe_document_metadata", denied)
+    with pytest.raises(ValueError, match="Unexpected transfer framing"):
+        update_audit.probe_source("guide", catalog_path=catalog)
