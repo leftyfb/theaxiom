@@ -321,3 +321,30 @@ def test_probe_source_sanitizes_transport_failure(tmp_path, monkeypatch):
     monkeypatch.setattr(update_audit.pdf_transport, "probe_document_metadata", denied)
     with pytest.raises(ValueError, match="Unexpected transfer framing"):
         update_audit.probe_source("guide", catalog_path=catalog)
+
+
+def test_inventory_uses_discovery_specific_cache_identity(tmp_path, monkeypatch):
+    from theaxiom import update_discovery_config
+    now = 1_800_000_000.0
+    digest = "a" * 64
+    rows = [_record("small-export", fmt="json", method="content"),
+            _record("alternate-metadata", fmt="csv", method="head")]
+    rows[1]["configuration"]["update_endpoint"] = "https://publisher.example/metadata"
+    catalog = tmp_path / "sources.json"
+    catalog.write_text(json.dumps({"sources": rows}))
+    monkeypatch.setenv("THEAXIOM_STORAGE_SETTINGS", str(tmp_path / "storage.json"))
+    monkeypatch.setattr(update_audit, "_installed_identity", lambda record: (digest, "snapshot", 1024))
+    root = tmp_path / "update-checks"
+    root.mkdir()
+    for row in rows:
+        sid = row["source_id"]
+        cache_id = update_discovery_config.cache_identity(row["configuration"], digest)
+        assert cache_id != digest
+        (root / f"{sid}.json").write_text(json.dumps(_check_record(
+            sid, cache_id, now - 10, {"state": "representation_changed", "evidence": "Publisher changed"})))
+    result = update_audit.inventory(now=now, catalog_path=catalog)
+    for row in result["configured_sources"]:
+        assert row["installed"]
+        assert row["status"] == "representation_changed"
+        assert row["checked_at"] is not None
+        assert not row["update_available"]

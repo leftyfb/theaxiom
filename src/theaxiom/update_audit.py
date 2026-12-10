@@ -324,7 +324,9 @@ def inventory(*, now=None, catalog_path: Path | None = None):
                     "candidate_edition": None, "update_available": False,
                 }
             else:
-                check = _check_summary(sid, digest, check_root, now=present)
+                cache_id = (update_discovery_config.cache_identity(config, digest)
+                            if digest and kind != "kolibri" else digest)
+                check = _check_summary(sid, cache_id, check_root, now=present)
                 if kind == "kolibri" and digest is None:
                     check["evidence"] = _kolibri_identity_evidence(record)
                 status = check["status"]
