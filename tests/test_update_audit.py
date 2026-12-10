@@ -301,6 +301,7 @@ def test_live_kolibri_environment_rejects_wrong_service_command(tmp_path):
 
 
 def test_live_kolibri_environment_rejects_oversized_command(tmp_path):
+    import pytest
     proc = tmp_path / "123"
     proc.mkdir()
     (proc / "cmdline").write_bytes(b"x" * 4097)
