@@ -238,3 +238,31 @@ def test_compressed_report_blob_round_trips_full_inventory():
     assert output["configured_source_count"] == 1
     decoded = json.loads(zlib.decompress(base64.b64decode(output["report_zlib_base64"])))
     assert decoded == result
+
+
+def test_probe_source_uses_only_metadata_and_does_not_write(tmp_path, monkeypatch):
+    catalog = tmp_path / "sources.json"
+    catalog.write_text(json.dumps({"sources": [_record("open-food-facts", fmt="csv", method="head")]}))
+    calls = []
+    monkeypatch.setattr(update_audit.pdf_transport, "probe_document_metadata",
+                        lambda url: (calls.append(url) or
+                                     {"reachable": True, "status": 200, "etag": '"strong"'}))
+    result = update_audit.probe_source("open-food-facts", catalog_path=catalog)
+    assert calls == ["https://publisher.example/data"]
+    assert result["reachable"] and result["strong_etag"]
+    assert result["content_transfers"] == result["writes"] == 0
+    assert list(tmp_path.iterdir()) == [catalog]
+
+
+def test_probe_source_rejects_disabled_or_manual_sources(tmp_path, monkeypatch):
+    import pytest
+    catalog = tmp_path / "sources.json"
+    called = []
+    monkeypatch.setattr(update_audit.pdf_transport, "probe_document_metadata",
+                        lambda url: called.append(url))
+    for method, policy in (("head", "disabled"), ("manual", "notify")):
+        catalog.write_text(json.dumps({"sources": [
+            _record("open-food-facts", fmt="csv", method=method, policy=policy)]}))
+        with pytest.raises(ValueError):
+            update_audit.probe_source("open-food-facts", catalog_path=catalog)
+    assert called == []
