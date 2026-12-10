@@ -1,5 +1,5 @@
 {
-  "version": 30,
+  "version": 31,
   "sources": [
     {
       "source_id": "wikipedia-en",
@@ -549,8 +549,9 @@
         "license": "NCHFP Put It Up! Terms for Use and Disclaimer permit copying for not-for-profit personal and educational use; retain original author, NCHFP, University of Georgia and Clemson Cooperative Extension attribution. Other redistribution requires permission.",
         "update_method": "head",
         "update_endpoint": "https://newt.fcs.uga.edu/nchfp/putitup/Method%204%20-%20Freezing%202015rev.pdf",
-        "update_policy": "notify"
+        "update_policy": "disabled"
       },
+      "update_policy_change": {"introduced_in": 31, "previous": "notify"},
       "icon_update": {
         "introduced_in": 21,
         "previous_sha256": "4facec71a471726c707b06fa45ae05d49fd73f1a8ee27c12cd6f09dda5f5b2b2",
@@ -583,8 +584,9 @@
         "license": "NCHFP Put It Up! Terms for Use and Disclaimer permit copying for not-for-profit personal and educational use; retain original author, NCHFP, University of Georgia and Clemson Cooperative Extension attribution. Other redistribution requires permission.",
         "update_method": "head",
         "update_endpoint": "https://newt.fcs.uga.edu/nchfp/putitup/Method%205%20-%20Drying%202015rev.pdf",
-        "update_policy": "notify"
+        "update_policy": "disabled"
       },
+      "update_policy_change": {"introduced_in": 31, "previous": "notify"},
       "icon_update": {
         "introduced_in": 21,
         "previous_sha256": "b6ba594acc4588f7e623b15e84ced740b5291e139717f62291f18d929b084c2f",
