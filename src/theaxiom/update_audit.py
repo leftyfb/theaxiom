@@ -22,6 +22,7 @@ import zlib
 from . import (
     document_replacement,
     kiwix_update_discovery,
+    kolibri_publication,
     source_catalog,
     storage_settings,
     update_discovery_config,
@@ -80,6 +81,48 @@ def _timestamp(value):
     return datetime.fromtimestamp(value, timezone.utc).isoformat()
 
 
+def _kolibri_installed_identity(record):
+    """Read only a completed native install bound to the acknowledged registry."""
+    try:
+        registry = kolibri_publication.configured_registry()
+        if registry is None:
+            return None, None, None
+        try:
+            registry.pending.lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            return None, None, None
+        state = _read_json(registry.state, MAX_STATE_BYTES)
+        if (not state or state.get("schema") != 2
+                or not isinstance(state.get("installed"), dict)
+                or not isinstance(state.get("published"), dict)):
+            return None, None, None
+        sid = record["source_id"]
+        config = record.get("configuration")
+        if not isinstance(config, dict):
+            return None, None, None
+        identity = state["installed"].get(sid)
+        if (not isinstance(identity, dict)
+                or identity.get("channel_id") != config.get("kolibri_channel_id")
+                or type(identity.get("version")) is not int or identity["version"] < 0
+                or not DIGEST.fullmatch(str(identity.get("manifest_sha256", "")))):
+            return None, None, None
+        job = _read_json(registry.root / "jobs" / f"{sid}.json", MAX_STATE_BYTES)
+        artifact = job.get("installed") if job else None
+        selection = artifact.get("selection") if isinstance(artifact, dict) else None
+        if (not job or job.get("source_id") != sid or job.get("state") != "completed"
+                or job.get("verified") is not True or not isinstance(selection, dict)
+                or selection.get("channel_id") != identity["channel_id"]
+                or selection.get("version") != identity["version"]
+                or artifact.get("manifest_sha256") != identity["manifest_sha256"]
+                or not DIGEST.fullmatch(str(selection.get("metadata_sha256", "")))):
+            return None, None, None
+        return identity["manifest_sha256"], str(identity["version"]), None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None, None, None
+
+
 def _installed_identity(record):
     """Use persisted, completed evidence only; never call recovery/status paths."""
     sid = record.get("source_id")
@@ -99,6 +142,8 @@ def _installed_identity(record):
         if pin and DIGEST.fullmatch(str(pin.get("sha256", ""))):
             return pin["sha256"], edition, pin.get("bytes")
         return None, edition, None
+    if kind == "kolibri":
+        return _kolibri_installed_identity(record)
     try:
         job = zim_jobs.read(sid)
     except (OSError, ValueError, KeyError, TypeError):

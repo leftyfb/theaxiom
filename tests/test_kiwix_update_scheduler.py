@@ -192,6 +192,29 @@ def test_only_metadata_adapters_are_called_and_manual_includes_periodic_opt_out(
     assert {item["state"] for item in result} == {"update_available", "representation_changed"}
 
 
+def test_periodic_kolibri_discovery_uses_native_adapter_and_respects_opt_out(monkeypatch):
+    calls = []
+    manager = object()
+
+    def check_update(received_manager, row):
+        assert received_manager is manager
+        calls.append(row["source_id"])
+        return {"state": "up_to_date"}
+
+    monkeypatch.setattr(scheduler.kolibri_admin, "configured", lambda: manager)
+    monkeypatch.setattr(scheduler.kolibri_admin, "check_update", check_update)
+    monkeypatch.setattr(scheduler, "_check_with_deadline", scheduler._check_source)
+    channel = "a" * 32
+    outcomes = scheduler.check_records([
+        record("education", format="kolibri", kolibri_channel_id=channel,
+               update_policy="notify", update_periodic="yes"),
+        record("disabled-education", format="kolibri", kolibri_channel_id=channel,
+               update_policy="disabled"),
+    ])
+    assert calls == ["education"]
+    assert outcomes == [{"source_id": "education", "state": "up_to_date"}]
+
+
 def test_missing_catalog_does_not_initialize_or_write(tmp_path, monkeypatch):
     monkeypatch.delenv("THEAXIOM_SOURCE_CATALOG", raising=False)
     monkeypatch.setattr(storage_settings, "SETTINGS_PATH", tmp_path / "storage.json")
