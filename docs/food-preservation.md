@@ -33,3 +33,7 @@ The USDA [official index](https://nchfp.uga.edu/resources/entry/about-the-usda-g
 ## Search and acceptance (#46)
 
 The generic document index extracts local text by PDF page, supports title/description and page-level text results, and links to the published reader with a page fragment. Reader preserves recipes, warnings, illustrations and tables as authored; search snippets are not standalone safety instructions and table extraction can lose column alignment. No OCR; image-only pages are not full-text searchable. See tests for synthetic offline fixtures (no actual safety recipe instructions). After approval validate the actual files by querying representative methods, recipe titles and warnings, following page links, verifying full tables and images offline, and verifying exclusion after unpublish. Keep #25 open.
+
+## Update policy follow-up (#260)
+
+The two 2015 Put It Up! Freezing and Drying modules default to disabled update discovery. Production metadata requests repeatedly timed out; the newer curriculum requires access through the official educator page, and a reliable public automated edition feed was not established. Retain the installed documents and manually review authorized newer editions. The versioned catalog policy change affects only matching legacy records with the previous notify policy; other settings and installed identity remain intact. USDA canning guides retain their existing policies.

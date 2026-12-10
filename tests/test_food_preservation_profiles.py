@@ -43,7 +43,7 @@ def test_preservation_profiles_are_independent_and_opt_in(tmp_path):
         else:
             assert config["update_method"] == "head"
             assert config["update_endpoint"] == config["source_url"]
-            assert config["update_policy"] == "notify"
+            assert config["update_policy"] == ("disabled" if sid.startswith("nchfp-") else "notify")
 
 
 @pytest.mark.parametrize("sid, marker, query", [
@@ -113,3 +113,40 @@ def test_offline_preservation_result_and_publication_gate(pdf_app, disk, monkeyp
     lookup(query, 404)
     lookup(title, 404)
     request(path, status=403)
+
+
+def test_nchfp_default_policy_upgrade_preserves_other_configuration(tmp_path):
+    import json
+    from copy import deepcopy
+    store = catalog_store.CatalogStore(tmp_path / "sources.json")
+    store.get()
+    saved = json.loads(store.path.read_bytes())
+    saved["seed_version"] = 30
+    rows = {r["source_id"]: r for r in saved["sources"]}
+    for sid in ("nchfp-freezing", "nchfp-drying"):
+        rows[sid]["configuration"]["update_policy"] = "notify"
+        rows[sid]["configuration"]["sha256"] = "a" * 64
+        rows[sid]["configuration"]["expected_size_bytes"] = "123"
+    expected = deepcopy(saved["sources"])
+    for row in expected:
+        if row["source_id"] in ("nchfp-freezing", "nchfp-drying"):
+            row["configuration"]["update_policy"] = "disabled"
+    store.path.write_text(json.dumps(saved))
+    upgraded = store.get()
+    assert upgraded["sources"] == expected
+    assert upgraded["groups"] == saved["groups"]
+    assert store.get() == upgraded
+
+
+def test_nchfp_policy_upgrade_does_not_override_custom_settings(tmp_path):
+    import json
+    store = catalog_store.CatalogStore(tmp_path / "sources.json")
+    store.get()
+    saved = json.loads(store.path.read_bytes())
+    saved["seed_version"] = 30
+    rows = {r["source_id"]: r for r in saved["sources"]}
+    rows["nchfp-freezing"]["configuration"]["update_policy"] = "automatic"
+    rows["nchfp-drying"]["configuration"].update(
+        update_policy="notify", update_endpoint="https://example.org/custom.pdf")
+    store.path.write_text(json.dumps(saved))
+    assert store.get()["sources"] == saved["sources"]

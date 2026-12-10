@@ -177,6 +177,21 @@ class CatalogStore:
             entry = source_catalog.artwork_default(record, defaults)
             if entry is None:
                 continue
+            # Apply a versioned policy default only to the exact shipped
+            # source and endpoint using the former default. Preserve custom
+            # endpoints, other policies, installed pins and deleted records.
+            policy_change = entry.get("update_policy_change", {})
+            setup = entry.get("setup", {})
+            config = record["configuration"]
+            if (previous < policy_change.get("introduced_in", 0) <= version
+                    and record["source_id"] == entry["source_id"]
+                    and config.get("format") == setup.get("format")
+                    and config.get("source_url") == setup.get("source_url")
+                    and config.get("update_method") == setup.get("update_method")
+                    and config.get("update_endpoint") == setup.get("update_endpoint")
+                    and config.get("update_policy") == policy_change.get("previous")):
+                config["update_policy"] = setup["update_policy"]
+                changed = True
             # Update only explicitly eligible shipped hashes, once per release.
             # Matching artwork does not change the persistent source identity.
             icon_update = entry.get("icon_update", {})
