@@ -23,6 +23,7 @@ from . import (
     document_replacement,
     kiwix_update_discovery,
     kolibri_publication,
+    pdf_transport,
     source_catalog,
     storage_settings,
     update_discovery_config,
@@ -388,17 +389,55 @@ def compressed_report(result):
     }
 
 
+
+def probe_source(source_id: str, *, catalog_path: Path | None = None):
+    """Probe configured publisher metadata without reading content or writing state."""
+    if not re.fullmatch(r"[a-z][a-z0-9-]{0,63}", source_id):
+        raise ValueError("invalid source ID")
+    settings_path = Path(os.environ.get("THEAXIOM_STORAGE_SETTINGS", storage_settings.SETTINGS_PATH))
+    target = catalog_path or Path(os.environ.get(
+        "THEAXIOM_SOURCE_CATALOG", settings_path.with_name("sources.json")))
+    catalog = _read_json(target, MAX_CATALOG_BYTES)
+    if not catalog or not isinstance(catalog.get("sources"), list):
+        raise ValueError("configured source catalog is unavailable or invalid")
+    matches = [row for row in catalog["sources"]
+               if isinstance(row, dict) and row.get("source_id") == source_id]
+    if len(matches) != 1:
+        raise ValueError("source is missing or duplicated")
+    config = matches[0].get("configuration")
+    if not isinstance(config, dict):
+        raise ValueError("invalid source configuration")
+    selected = update_discovery_config.settings(config)
+    policy, _, _ = update_discovery_config.policy(config, selected["method"])
+    if selected["method"] != "head" or policy == "disabled":
+        raise ValueError("source has no enabled HEAD metadata discovery")
+    # probe_document_metadata follows only the publisher's validated, bounded
+    # HTTPS redirect policy and reads headers only. No update cache is changed.
+    response = pdf_transport.probe_document_metadata(selected["endpoint"])
+    return {
+        "source_id": source_id,
+        "method": "head",
+        "reachable": response["reachable"],
+        "status": response["status"],
+        "strong_etag": bool(response.get("etag")),
+        "network_requests": "bounded_metadata_only",
+        "content_transfers": 0,
+        "writes": 0,
+    }
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", action="store_true", help="emit full JSON")
     parser.add_argument("--report-blob", action="store_true",
                         help="emit compressed full JSON with summary for bounded logs")
+    parser.add_argument("--probe-source", metavar="SOURCE_ID",
+                        help="perform one bounded HEAD metadata check of a configured source")
     args = parser.parse_args(argv)
     try:
-        result = inventory()
+        result = probe_source(args.probe_source) if args.probe_source else inventory()
     except (OSError, ValueError) as exc:
         parser.exit(1, f"update audit unavailable: {exc}\n")
-    output = compressed_report(result) if args.report_blob else result
+    output = compressed_report(result) if args.report_blob and not args.probe_source else result
     print(json.dumps(output, sort_keys=True,
                      separators=(",", ":") if args.report_blob else None,
                      indent=None if args.report_blob else 2))
