@@ -272,3 +272,50 @@ def test_schedule_change_during_sweep_does_not_mark_new_schedule_complete(tmp_pa
     update_schedule.save({"interval_days": 2, "start_time": "05:00"}, now)
     update_schedule.complete(current, due)
     assert update_schedule.current()["completed"] is None
+
+
+def test_single_structured_metadata_refresh_uses_normal_check_and_lock(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+    import json
+    source = record("open-food-facts", format="csv",
+                    source_url="https://static.openfoodfacts.org/data/en.openfoodfacts.org.products.csv.gz",
+                    update_method="head", update_policy="notify")
+    path = tmp_path / "sources.json"
+    path.write_text(json.dumps({"sources": [source]}))
+    monkeypatch.setattr(scheduler, "_catalog_path", lambda: path)
+    monkeypatch.setattr(scheduler.catalog_store, "CatalogStore",
+                        lambda ignored: type("Store", (), {"get": lambda self, initialize=False: {"sources": [source]}})())
+    @contextmanager
+    def available_lock():
+        yield True
+    monkeypatch.setattr(scheduler, "check_lock", available_lock)
+    checked = []
+    monkeypatch.setattr(scheduler, "_check_with_deadline",
+                        lambda row, *, manual: (checked.append((row["source_id"], manual))
+                                                or {"state": "representation_changed"}))
+    result = scheduler.check_one_configured("open-food-facts")
+    assert checked == [("open-food-facts", True)]
+    assert result == {"source_id": "open-food-facts", "state": "representation_changed",
+                      "content_transfers": 0, "writes": "update-check-cache"}
+
+
+def test_single_structured_metadata_refresh_respects_disabled_policy(tmp_path, monkeypatch):
+    import json
+    source = record("open-food-facts", format="csv",
+                    source_url="https://static.openfoodfacts.org/data/en.openfoodfacts.org.products.csv.gz",
+                    update_method="head", update_policy="disabled")
+    path = tmp_path / "sources.json"
+    path.write_text(json.dumps({"sources": [source]}))
+    monkeypatch.setattr(scheduler, "_catalog_path", lambda: path)
+    monkeypatch.setattr(scheduler.catalog_store, "CatalogStore",
+                        lambda ignored: type("Store", (), {"get": lambda self, initialize=False: {"sources": [source]}})())
+    from contextlib import contextmanager
+    @contextmanager
+    def available_lock():
+        yield True
+    monkeypatch.setattr(scheduler, "check_lock", available_lock)
+    calls = []
+    monkeypatch.setattr(scheduler, "_check_with_deadline", lambda *a, **k: calls.append(True))
+    with pytest.raises(ValueError, match="not eligible"):
+        scheduler.check_one_configured("open-food-facts")
+    assert calls == []
