@@ -514,7 +514,7 @@ def probe_document_metadata(url, *, if_none_match=None, total_seconds=15,
         parsed = urlsplit(current)
         addresses = _public_addresses(parsed.hostname)
         _remaining(deadline)
-        result = _document_metadata_request(current, parsed, addresses[0], deadline, "HEAD", headers)
+        result = _metadata_request_addresses(current, parsed, addresses, deadline, "HEAD", headers)
         location = result.pop("redirect_location", None)
         if location is None:
             break
@@ -540,12 +540,44 @@ def probe_document_metadata(url, *, if_none_match=None, total_seconds=15,
         head_status = result["status"]
         parsed = urlsplit(current)
         addresses = _public_addresses(parsed.hostname)
-        result = _document_metadata_request(
-            current, parsed, addresses[0], deadline, "GET",
+        result = _metadata_request_addresses(
+            current, parsed, addresses, deadline, "GET",
             dict(headers, Range="bytes=0-0"))
         result["head_status"] = head_status
     result["source_url"] = url
     return result
+
+
+def _metadata_request_addresses(url, parsed, addresses, deadline, method, headers):
+    """Try a bounded set of validated DNS addresses within the original deadline.
+
+    Only connection/timeout failures permit another address. TLS certificate,
+    HTTP framing and policy failures remain fail-closed. Never read a body.
+    """
+    candidates = list(dict.fromkeys(addresses))
+    # Prefer a different address family for the second attempt, if available.
+    if len(candidates) > 1:
+        alternate = next((i for i, address in enumerate(candidates)
+                          if address[0] != candidates[0][0]), None)
+        if alternate is not None:
+            candidates.insert(1, candidates.pop(alternate))
+    for index, address in enumerate(candidates[:3]):
+        try:
+            remaining = _remaining(deadline)
+            # Reserve time for an alternative address rather than spending
+            # the entire budget on a single unreachable publisher address.
+            attempt_deadline = (time.monotonic() + min(remaining, 5)
+                                if index + 1 < min(len(candidates), 3)
+                                else deadline)
+            return _document_metadata_request(url, parsed, address,
+                                              attempt_deadline, method, headers)
+        except DownloadError as exc:
+            cause = exc.__cause__
+            if (index + 1 >= min(len(candidates), 3)
+                    or not isinstance(cause, OSError)
+                    or isinstance(cause, (ssl.SSLError, socket.gaierror))):
+                raise
+    raise AssertionError("No validated metadata address")
 
 
 def _document_metadata_request(url, parsed, address, deadline, method, headers):
