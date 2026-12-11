@@ -140,3 +140,28 @@ def test_changed_head_with_exact_size_offers_reviewable_snapshot(monkeypatch):
     assert zim_source.candidate(row["configuration"] | fields)[1] == 2048
     with pytest.raises(ValueError):
         admin_api._reviewed_structured_snapshot(row, "c" * 64)
+
+
+def test_activated_pinned_snapshot_can_check_again_without_transfer(monkeypatch):
+    row = record()
+    row["configuration"].update(map_etag='"published"', expected_size_bytes="2048")
+    job = {"state": "completed", "verified": True, "configuration": row["configuration"],
+           "artifact": {"sha256": "a" * 64, "bytes": 2048}}
+    module = structured_update_discovery
+    monkeypatch.setattr(module.zim_jobs, "read", lambda sid: job)
+    monkeypatch.setattr(module.zim_jobs, "matches", lambda j, c: True)
+    monkeypatch.setattr(module.zim_jobs, "installed", lambda j, c: j["artifact"])
+    seen = []
+    def probe(url, *, if_none_match):
+        seen.append(if_none_match)
+        return {"source_url": url, "status": 200, "reachable": True,
+                "etag": '"published"', "content_length": "2048"}
+    result = module.check_installed_structured(row, probe=probe, persist=False)
+    assert result["state"] == "representation_unchanged"
+    assert seen == ['"published"']
+    job["etag"] = '"conflicting"'
+    assert module.check_installed_structured(row, probe=probe, persist=False)["state"] == "unable_to_determine"
+    assert len(seen) == 1
+    job.pop("etag")
+    job["configuration"] = {**job["configuration"], "map_etag": 'W/"weak"'}
+    assert module.installed_etag(job) is None
