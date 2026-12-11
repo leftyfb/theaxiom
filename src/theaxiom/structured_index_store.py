@@ -5,9 +5,12 @@ caller must hold the existing source acquisition/publication locks and
 supply a verified archive descriptor and the exact installed projection.
 """
 from contextlib import contextmanager
+import json
+import logging
 import os
 from pathlib import Path
 import stat
+import time
 from uuid import uuid4
 
 from . import pdf_source, structured_index
@@ -73,15 +76,32 @@ def open_installed(library_fd, mount_id, source_id, digest, projection, *, deadl
 
 def prepare(archive, library_fd, mount_id, source_id, digest, projection, *,
             available, check_mount, stopped=lambda: False,
-            progress=lambda rows, selected_bytes: None, phase=lambda name: None):
+            progress=lambda rows, selected_bytes: None, phase=lambda name: None, timings=None):
     """Build and atomically retain a private derived index for one edition.
 
     available() returns bytes above the configured reserve, after the staged
     archive is accounted for. The same check is repeated during preparation;
     the SQLite page ceiling additionally bounds the new file's size.
     """
+    started = time.perf_counter()
+    profile = dict(mount_checks=0, mount_check_seconds=0.0,
+                   capacity_checks=0, capacity_check_seconds=0.0)
+
+    def guarded_mount():
+        begin = time.perf_counter()
+        check_mount()
+        profile["mount_checks"] += 1
+        profile["mount_check_seconds"] += time.perf_counter() - begin
+
+    def guarded_available():
+        begin = time.perf_counter()
+        size = available()
+        profile["capacity_checks"] += 1
+        profile["capacity_check_seconds"] += time.perf_counter() - begin
+        return size
+
     name, binding = _identity(source_id, digest, projection)
-    check_mount()
+    guarded_mount()
     if stopped():
         raise structured_index.Cancelled("Index preparation cancelled")
     with directory(library_fd, mount_id, writing=True) as root:
@@ -91,38 +111,46 @@ def prepare(archive, library_fd, mount_id, source_id, digest, projection, *,
                 return structured_index.metadata(db)["count"]
         except FileNotFoundError:
             pass
-        limit = min(available(), structured_index.MAX_INDEX_BYTES)
+        limit = min(guarded_available(), structured_index.MAX_INDEX_BYTES)
         if limit < MIN_INDEX_BYTES:
             raise ValueError("Insufficient storage above reserve for structured index")
         temp = ".prepare-" + uuid4().hex
         path = Path("/proc/self/fd") / str(root) / temp
 
         def report(rows, selected_bytes):
-            check_mount()
+            guarded_mount()
             if stopped():
                 raise structured_index.Cancelled("Index preparation cancelled")
-            if available() < 0:
+            if guarded_available() < 0:
                 raise ValueError("Structured index would exceed storage reserve")
             progress(rows, selected_bytes)
 
         try:
             count = structured_index.build_index(
                 archive, path, **projection, archive_digest=digest,
-                index_limit=limit, stop=stopped, progress=report, phase=phase)
-            check_mount()
+                index_limit=limit, stop=stopped, progress=report, phase=phase, timings=profile)
+            guarded_mount()
             if stopped():
                 raise structured_index.Cancelled("Index preparation cancelled")
-            if available() < 0:
+            if guarded_available() < 0:
                 raise ValueError("Structured index would exceed storage reserve")
             phase("retaining")
-            with _open(root, mount_id, temp, binding):
-                pass
+            retain_start = time.perf_counter()
+            with _open(root, mount_id, temp, binding) as db:
+                index_bytes = db.execute("PRAGMA page_count").fetchone()[0] * db.execute("PRAGMA page_size").fetchone()[0]
             # Never replace a retained edition or an existing index. The
             # acquisition lock serializes preparation for this source.
             os.link(temp, name, src_dir_fd=root, dst_dir_fd=root,
                     follow_symlinks=False)
             os.unlink(temp, dir_fd=root)
             os.fsync(root)
+            profile.update(retain_seconds=time.perf_counter() - retain_start,
+                           total_seconds=time.perf_counter() - started, index_bytes=index_bytes)
+            if timings is not None:
+                timings.update(profile)
+            logging.getLogger(__name__).info("structured_index_timing %s", json.dumps(
+                {"source_id": source_id, **{k: round(v, 6) if isinstance(v, float) else v
+                                           for k, v in profile.items()}}, sort_keys=True))
             return count
         finally:
             try:

@@ -133,3 +133,25 @@ removes only the matching staged inode. Later discovery recognizes that verified
 representation without changing the original acquisition ETag. A new or changed
 representation still requires normal review and verification. ZIP comparisons
 are not yet supported. Unattended structured update policies remain disabled.
+
+
+### Managed writer timing breakdown
+
+Successful new index builds emit one `structured_index_timing` journal record
+with counts, index bytes, elapsed seconds for decoding/projection, records and
+FTS insertion, finalization, sync and retention, plus mount and capacity-check
+counts and elapsed time. The latter are subsets of the progress and total times;
+do not add overlapping fields. No publisher data or paths are logged. Reused
+indexes are not new builds. Existing storage guard frequency and index budgets
+remain unchanged.
+
+Use `--profile --rows 500000 --repeats 2` with the benchmark command above to
+compare direct versus managed index preparation on the same deterministic input
+and filesystem, reversing run order. The managed test performs real mount and
+free-space checks at the existing batch cadence on its private scratch directory;
+it does not read production configuration, invoke the live worker, or access the
+published library. Both modes retain search signature and integrity checks.
+Scratch needs at least 2 GiB above a 256 MiB reserve. The reported CPU, wall and
+phase measurements distinguish parsing, FTS writes, sync and storage checks;
+repeat on the same hardware with a dedicated network-storage scratch directory
+before attributing production latency to NFS. No production tuning is enabled.

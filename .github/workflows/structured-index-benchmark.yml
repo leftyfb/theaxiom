@@ -18,7 +18,7 @@ jobs:
       - name: Benchmark synthetic structured data on local storage
         run: |
           set -euo pipefail
-          PYTHONPATH=src python3 scripts/benchmark_structured_index.py --directory "$RUNNER_TEMP" --rows 100000 --repeats 2 | tee "$RUNNER_TEMP/structured-index-benchmark.jsonl"
+          PYTHONPATH=src python3 scripts/benchmark_structured_index.py --directory "$RUNNER_TEMP" --rows 500000 --repeats 2 --profile | tee "$RUNNER_TEMP/structured-index-benchmark.jsonl"
       - uses: actions/upload-artifact@v7
         with:
           name: structured-index-benchmark

@@ -13,12 +13,12 @@ DIGEST = "a" * 64
 
 
 def prepare(tmp_path, *, available=lambda: 32 * 1024**2, stopped=lambda: False,
-            projection=PROJECTION):
+            projection=PROJECTION, timings=None):
     fd = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
     try:
         return store.prepare(io.BytesIO(gzip.compress(b"id,name\n1,Apple\n2,Bread\n")),
             fd, pdf_source._mount_id(fd), "dataset", DIGEST, projection,
-            available=available, check_mount=lambda: None, stopped=stopped)
+            available=available, check_mount=lambda: None, stopped=stopped, timings=timings)
     finally:
         os.close(fd)
 
@@ -90,3 +90,24 @@ def test_remove_exact_index_and_repeated_cleanup_is_safe(tmp_path):
     finally:
         os.close(fd)
     assert list((tmp_path / store.DIRECTORY).iterdir()) == []
+
+
+def test_index_timing_reports_actual_storage_guard_calls(tmp_path, caplog):
+    import logging
+    calls = []
+    timings = {}
+    with caplog.at_level(logging.INFO, logger=store.__name__):
+        assert prepare(tmp_path, available=lambda: calls.append(1) or 32 * 1024**2,
+                       timings=timings) == 2
+    assert timings["rows"] == 2
+    assert timings["primary_batches"] == 1
+    assert timings["capacity_checks"] == len(calls)
+    assert timings["mount_checks"] > 0
+    assert timings["index_bytes"] > 0
+    for key in ("read_project_seconds", "records_insert_seconds", "fts_insert_seconds",
+                "progress_seconds", "finalize_seconds", "sync_seconds", "mount_check_seconds",
+                "capacity_check_seconds", "retain_seconds"):
+        assert 0 <= timings[key] <= timings["total_seconds"]
+    assert "structured_index_timing" in caplog.text
+    assert "Apple" not in caplog.text
+    assert "Bread" not in caplog.text

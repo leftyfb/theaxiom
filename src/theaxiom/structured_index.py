@@ -338,13 +338,16 @@ def build_index(archive, destination, *, columns, title, delimiter=",",
                 compression="none", member="", relations=(), stop=lambda: False,
                 progress=lambda rows, expanded: None, phase=lambda name: None,
                 expanded_limit=MAX_EXPANDED_BYTES, index_limit=MAX_INDEX_BYTES,
-                row_limit=MAX_ROWS, archive_digest=""):
+                row_limit=MAX_ROWS, archive_digest="", timings=None):
     """Import a seekable verified archive into a new, bounded local SQLite file.
 
     No SQL identifiers are derived from publisher field names. Input and
     output limits are independent; failures remove only our new staging file.
     Progress counts imported rows and selected UTF-8 field bytes (not wire bytes).
     """
+    started = time.perf_counter()
+    profile = dict(read_project_seconds=0.0, records_insert_seconds=0.0,
+                   fts_insert_seconds=0.0, progress_seconds=0.0, primary_batches=0)
     columns = _options(columns, title, delimiter, compression, member)
     if archive_digest and not re.fullmatch(r"[a-f0-9]{64}", archive_digest):
         raise ValueError("Invalid archive SHA-256")
@@ -388,6 +391,22 @@ def build_index(archive, destination, *, columns, title, delimiter=",",
         count = expanded = 0
         batch = []
         phase("rows")
+        reading_since = time.perf_counter()
+        profile["setup_seconds"] = reading_since - started
+
+        def flush_primary(*, report):
+            nonlocal reading_since
+            profile["read_project_seconds"] += time.perf_counter() - reading_since
+            if batch:
+                _insert(db, batch, timings=profile)
+                profile["primary_batches"] += 1
+                batch.clear()
+            if report:
+                begin = time.perf_counter()
+                progress(count, expanded)
+                profile["progress_seconds"] += time.perf_counter() - begin
+            reading_since = time.perf_counter()
+
         with _text_stream(archive, compression=compression, member=member,
                           expanded_limit=expanded_limit, stop=stop) as stream:
             reader = csv.reader(stream, delimiter=delimiter, strict=True)
@@ -413,22 +432,30 @@ def build_index(archive, destination, *, columns, title, delimiter=",",
                 batch.append((count, json.dumps(cells, ensure_ascii=False),
                               "\n".join(c.casefold() for c in cells)))
                 if len(batch) >= BATCH_ROWS:
-                    _insert(db, batch)
-                    batch.clear()
-                    progress(count, expanded)
-            _insert(db, batch)
+                    flush_primary(report=True)
+            flush_primary(report=False)
+        profile["read_project_seconds"] += time.perf_counter() - reading_since
         if not count:
             raise ValueError("No indexed data records")
         if stop():
             raise Cancelled("Index preparation cancelled")
         if specs:
             phase("relations")
-        progress(count, expanded)
-        _import_relations(db, archive, specs, expanded_limit, row_limit, stop,
-                          lambda n, size: progress(count + n, expanded + size))
+        def report_relations(n, size):
+            begin = time.perf_counter()
+            progress(count + n, expanded + size)
+            profile["progress_seconds"] += time.perf_counter() - begin
+
+        report_relations(0, 0)
+        relation_start = time.perf_counter()
+        relation_progress = profile["progress_seconds"]
+        _import_relations(db, archive, specs, expanded_limit, row_limit, stop, report_relations)
+        profile["relations_seconds"] = max(0.0, time.perf_counter() - relation_start
+                                            - (profile["progress_seconds"] - relation_progress))
         if stop():
             raise Cancelled("Index preparation cancelled")
         phase("finalizing")
+        finalize_start = time.perf_counter()
         db.executemany("INSERT INTO metadata VALUES (?, ?)", [
             ("columns", json.dumps(columns)), ("title", title), ("count", str(count)),
             ("relations", json.dumps(specs)),
@@ -439,11 +466,17 @@ def build_index(archive, destination, *, columns, title, delimiter=",",
         db.commit()
         db.close()
         db = None
+        profile["finalize_seconds"] = time.perf_counter() - finalize_start
         phase("syncing")
+        sync_start = time.perf_counter()
         with destination.open("rb") as handle:
             os.fsync(handle.fileno())
+        profile["sync_seconds"] = time.perf_counter() - sync_start
         if not specs:
-            progress(count, expanded)
+            report_relations(0, 0)
+        if timings is not None:
+            timings.update(profile, build_seconds=time.perf_counter() - started,
+                           rows=count, selected_bytes=expanded)
         return count
     except BaseException:
         if db is not None:
@@ -452,9 +485,13 @@ def build_index(archive, destination, *, columns, title, delimiter=",",
         raise
 
 
-def _insert(db, batch):
+def _insert(db, batch, *, timings):
+    started = time.perf_counter()
     db.executemany("INSERT INTO records VALUES (?, ?)", ((i, cells) for i, cells, _ in batch))
+    records_done = time.perf_counter()
     db.executemany("INSERT INTO lookup(rowid, text) VALUES (?, ?)", ((i, value) for i, _, value in batch))
+    timings["records_insert_seconds"] += records_done - started
+    timings["fts_insert_seconds"] += time.perf_counter() - records_done
 
 
 @contextmanager
