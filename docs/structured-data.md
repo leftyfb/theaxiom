@@ -110,3 +110,12 @@ sample signature; SQLite quick_check and equal sample results are mandatory.
 Runs use deterministic synthetic product-like rows, not publisher archives.
 Results are not evidence of production NFS throughput or complete search
 equivalence. Production defaults are unchanged pending measurements.
+
+
+The first benchmark (run 48791954163) measured 13,243 rows/s at the existing
+500-row / 32 MiB baseline. Increasing batch size or cache changed throughput
+by less than 1% except the combined configuration, which was slower. Keep
+those defaults. The next experiment compares 4, 8, 16 and 32 KiB SQLite page
+sizes at the existing batch and cache sizes. The production page size remains
+4 KiB. Index progress reports distinct preparation, rows, relationships,
+finalization, syncing and promotion phases; no guessed row total or ETA.

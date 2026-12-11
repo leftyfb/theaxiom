@@ -17,7 +17,7 @@ import time
 from theaxiom import structured_index as index
 
 FIELDS = ("code", "name", "brand", "ingredients", "categories")
-CONFIGS = ((500, 32768), (2000, 32768), (500, 131072), (2000, 131072))
+CONFIGS = ((500, 32768, 4096), (500, 32768, 8192), (500, 32768, 16384), (500, 32768, 32768))
 
 
 def generate(path, rows):
@@ -33,8 +33,8 @@ def generate(path, rows):
             raw.write(("\t".join(line) + "\n").encode())
 
 
-def worker(archive, dest, batch, cache):
-    index.BATCH_ROWS, index.CACHE_KIB = batch, cache
+def worker(archive, dest, batch, cache, page_size):
+    index.BATCH_ROWS, index.CACHE_KIB, index.PAGE_SIZE = batch, cache, page_size
     start = time.monotonic()
     with archive.open("rb") as source:
         rows = index.build_index(source, dest, columns=FIELDS, title="name",
@@ -49,7 +49,7 @@ def worker(archive, dest, batch, cache):
         integrity = db.execute("PRAGMA quick_check").fetchone()[0]
     if integrity != "ok":
         raise RuntimeError("Index integrity check failed")
-    print(json.dumps(dict(batch_rows=batch, cache_kib=cache, rows=rows,
+    print(json.dumps(dict(batch_rows=batch, cache_kib=cache, page_size=page_size, rows=rows,
                           seconds=round(elapsed, 3), rows_per_second=round(rows / elapsed),
                           cpu_seconds=round(usage.ru_utime + usage.ru_stime, 3),
                           peak_rss_kib=usage.ru_maxrss, index_bytes=dest.stat().st_size,
@@ -61,11 +61,11 @@ def main():
     parser.add_argument("--directory", type=Path, default=Path(tempfile.gettempdir()))
     parser.add_argument("--rows", type=int, default=100000)
     parser.add_argument("--repeats", type=int, default=2)
-    parser.add_argument("--worker", nargs=4, metavar=("ARCHIVE", "DEST", "BATCH", "CACHE"))
+    parser.add_argument("--worker", nargs=5, metavar=("ARCHIVE", "DEST", "BATCH", "CACHE", "PAGE_SIZE"))
     args = parser.parse_args()
     if args.worker:
-        archive, dest, batch, cache = args.worker
-        worker(Path(archive), Path(dest), int(batch), int(cache))
+        archive, dest, batch, cache, page_size = args.worker
+        worker(Path(archive), Path(dest), int(batch), int(cache), int(page_size))
         return
     if not 100 <= args.rows <= 1000000 or not 1 <= args.repeats <= 3:
         parser.error("rows must be 100–1000000 and repeats 1–3")
@@ -80,11 +80,11 @@ def main():
         for repeat in range(args.repeats):
             # Reverse order on alternate runs to reduce warm-cache order bias.
             configs = CONFIGS if repeat % 2 == 0 else reversed(CONFIGS)
-            for batch, cache in configs:
+            for batch, cache, page_size in configs:
                 dest = root / "index.sqlite"
                 result = json.loads(subprocess.check_output(
                     [sys.executable, __file__, "--worker", str(archive), str(dest),
-                     str(batch), str(cache)], text=True))
+                     str(batch), str(cache), str(page_size)], text=True))
                 dest.unlink()
                 if baseline is None:
                     baseline = result["signature"]

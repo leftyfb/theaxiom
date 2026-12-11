@@ -29,10 +29,12 @@ def archive(kind, data=DATA):
 def test_streaming_archive_index_and_search(tmp_path, kind):
     dest = tmp_path / "index.sqlite"
     progress = []
+    phases = []
     assert index.build_index(
         archive(kind), dest, columns=FIELDS, title="name", delimiter="\t",
         compression=kind, member="edition/foods.tsv" if kind == "zip" else "",
-        progress=lambda *args: progress.append(args)) == 3
+        progress=lambda *args: progress.append(args), phase=phases.append) == 3
+    assert phases == ["rows", "finalizing", "syncing"]
     assert progress[-1][0] == 3
     with index.open_index(dest) as db:
         assert index.metadata(db) == {"columns": FIELDS, "title": "name", "count": 3}

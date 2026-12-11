@@ -29,6 +29,7 @@ MAX_ROW_CHARS = 262_144
 MAX_ZIP_ENTRIES = 4096
 BATCH_ROWS = 500
 CACHE_KIB = 32768
+PAGE_SIZE = 4096
 SCHEMA_VERSION = 1
 
 
@@ -335,7 +336,7 @@ def index_filename(source_id, archive_digest, projection_digest):
 
 def build_index(archive, destination, *, columns, title, delimiter=",",
                 compression="none", member="", relations=(), stop=lambda: False,
-                progress=lambda rows, expanded: None,
+                progress=lambda rows, expanded: None, phase=lambda name: None,
                 expanded_limit=MAX_EXPANDED_BYTES, index_limit=MAX_INDEX_BYTES,
                 row_limit=MAX_ROWS, archive_digest=""):
     """Import a seekable verified archive into a new, bounded local SQLite file.
@@ -371,6 +372,7 @@ def build_index(archive, destination, *, columns, title, delimiter=",",
     db = None
     try:
         db = sqlite3.connect(destination)
+        db.execute("PRAGMA page_size=" + str(PAGE_SIZE))
         db.execute("PRAGMA journal_mode=OFF")
         db.execute("PRAGMA synchronous=OFF")
         db.execute("PRAGMA temp_store=FILE")
@@ -385,6 +387,7 @@ def build_index(archive, destination, *, columns, title, delimiter=",",
         db.execute("PRAGMA user_version=" + str(SCHEMA_VERSION))
         count = expanded = 0
         batch = []
+        phase("rows")
         with _text_stream(archive, compression=compression, member=member,
                           expanded_limit=expanded_limit, stop=stop) as stream:
             reader = csv.reader(stream, delimiter=delimiter, strict=True)
@@ -418,10 +421,14 @@ def build_index(archive, destination, *, columns, title, delimiter=",",
             raise ValueError("No indexed data records")
         if stop():
             raise Cancelled("Index preparation cancelled")
+        if specs:
+            phase("relations")
+        progress(count, expanded)
         _import_relations(db, archive, specs, expanded_limit, row_limit, stop,
                           lambda n, size: progress(count + n, expanded + size))
         if stop():
             raise Cancelled("Index preparation cancelled")
+        phase("finalizing")
         db.executemany("INSERT INTO metadata VALUES (?, ?)", [
             ("columns", json.dumps(columns)), ("title", title), ("count", str(count)),
             ("relations", json.dumps(specs)),
@@ -432,6 +439,7 @@ def build_index(archive, destination, *, columns, title, delimiter=",",
         db.commit()
         db.close()
         db = None
+        phase("syncing")
         with destination.open("rb") as handle:
             os.fsync(handle.fileno())
         if not specs:

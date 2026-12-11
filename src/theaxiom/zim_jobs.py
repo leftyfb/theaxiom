@@ -33,7 +33,7 @@ LOCK = threading.RLock()
 
 
 def _record_checksum(job, metadata):
-    for field in INDEX_FIELDS:
+    for field in (*INDEX_FIELDS, "index_phase"):
         job.pop(field, None)
     job.update({field: metadata[field] for field in CHECKSUM_FIELDS})
     job["checksum_sampled_at"] = time.time()
@@ -44,12 +44,15 @@ def _record_index(job, metadata):
         job.pop(field, None)
     job.setdefault("index_started_at", time.time())
     job.update(index_rows=metadata["index_rows"], index_selected_bytes=metadata["index_selected_bytes"])
+    if metadata.get("index_phase") in {"preparing", "rows", "relations", "finalizing", "syncing", "retaining", "reused", "promoting"}:
+        job["index_phase"] = metadata["index_phase"]
 
 
 def current_index(job):
     if job.get("state") == "verifying" and all(field in job for field in INDEX_FIELDS):
         return {"index_rows": job["index_rows"], "index_selected_bytes": job["index_selected_bytes"],
-                "index_elapsed_seconds": max(0, time.time() - job["index_started_at"])}
+                "index_elapsed_seconds": max(0, time.time() - job["index_started_at"]),
+                **({"index_phase": job["index_phase"]} if "index_phase" in job else {})}
     return {}
 
 

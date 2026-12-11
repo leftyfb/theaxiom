@@ -2015,7 +2015,8 @@ def test_range_rejection_restarts_once_without_appending(monkeypatch):
 def test_index_progress_replaces_checksum_sample():
     job = {"state": "verifying"}
     zim_jobs._record_checksum(job, dict(checksum_bytes=100, checksum_pass=1, checksum_passes=1))
-    zim_jobs._record_index(job, dict(index_rows=1000, index_selected_bytes=20000))
+    zim_jobs._record_index(job, dict(index_rows=1000, index_selected_bytes=20000, index_phase="finalizing"))
+    assert zim_jobs.current_index(job)["index_phase"] == "finalizing"
     assert zim_jobs.current_checksum(job) == {}
     assert zim_jobs.current_index(job)["index_rows"] == 1000
     assert zim_jobs.current_index(job | {"state": "completed"}) == {}

@@ -22,9 +22,14 @@
       function indexStatus(job) {
         if (job?.state !== 'verifying' || !Number.isFinite(job.index_rows)) return null;
         const elapsed = job.index_elapsed_seconds;
-        return 'Building search index · ' + job.index_rows.toLocaleString() + ' rows processed' +
-          (elapsed > 0 ? ' · ' + Math.round(job.index_rows / elapsed).toLocaleString() + ' rows/s · ' +
-            Math.floor(elapsed / 60) + ' min elapsed' : '');
+        const label = {preparing:'Preparing search index', rows:'Building search index',
+          relations:'Indexing related records', finalizing:'Finalizing search index',
+          syncing:'Saving search index', retaining:'Retaining verified search index',
+          reused:'Reusing existing search index', promoting:'Promoting verified archive'}[job.index_phase] || 'Building search index';
+        const rate = (!job.index_phase || ['rows','relations'].includes(job.index_phase)) && elapsed > 0 ?
+          ' · ' + Math.round(job.index_rows / elapsed).toLocaleString() + ' rows/s' : '';
+        return label + ' · ' + job.index_rows.toLocaleString() + ' rows processed' + rate +
+          (elapsed > 0 ? ' · ' + Math.floor(elapsed / 60) + ' min elapsed' : '');
       }
 
       function transferStatus(job, replacement = false) {

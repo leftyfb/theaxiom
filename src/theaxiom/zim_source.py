@@ -89,7 +89,8 @@ def check_header(header, size):
 
 
 def prepare_structured(stream, configuration, library, source_id, digest, *,
-                       available, check_mount, stopped=lambda: False, progress=lambda *_: None):
+                       available, check_mount, stopped=lambda: False, progress=lambda *_: None,
+                       phase=lambda name: None):
     from . import structured_index, structured_index_store
     import sqlite3
     projection = structured_source.indexed_projection(configuration)
@@ -99,7 +100,7 @@ def prepare_structured(stream, configuration, library, source_id, digest, *,
     try:
         structured_index_store.prepare(
             stream, library, pdf_source._mount_id(library), source_id, digest, projection,
-            available=available, check_mount=check_mount, stopped=stopped, progress=progress)
+            available=available, check_mount=check_mount, stopped=stopped, progress=progress, phase=phase)
     except structured_index.Cancelled as exc:
         raise TransferStopped() from exc
     except (sqlite3.Error, EOFError, UnicodeError, csv.Error, zipfile.BadZipFile) as exc:
@@ -473,17 +474,26 @@ def _verify_and_promote(fd, staging, library, name, source_id, url, count,
             digest = sha.hexdigest()
             if expected_digest and digest != expected_digest:
                 raise ValueError("ZIM SHA-256 differs from expected digest")
-            progress(count, count, {"verifying": True, "index_rows": 0, "index_selected_bytes": 0})
-            def report_index(rows, selected_bytes):
+            index_sample = {"index_rows": 0, "index_selected_bytes": 0, "index_phase": "preparing"}
+            def emit_index():
                 nonlocal last_report
-                now = time.monotonic()
-                if now - last_report >= 1:
-                    progress(count, count, {"verifying": True, "index_rows": rows,
-                                            "index_selected_bytes": selected_bytes})
-                    last_report = now
+                progress(count, count, {"verifying": True, **index_sample})
+                last_report = time.monotonic()
+
+            def report_index(rows, selected_bytes):
+                index_sample.update(index_rows=rows, index_selected_bytes=selected_bytes)
+                if time.monotonic() - last_report >= 1:
+                    emit_index()
+
+            def report_phase(name):
+                index_sample["index_phase"] = name
+                emit_index()
+
+            emit_index()
             prepare_structured(target, configuration, library, source_id, digest,
                                available=available, check_mount=check_mount,
-                               stopped=stopped, progress=report_index)
+                               stopped=stopped, progress=report_index, phase=report_phase)
+            report_phase("promoting")
         else:
             check_header(target.read(80), count)
         if kind == "zim":
