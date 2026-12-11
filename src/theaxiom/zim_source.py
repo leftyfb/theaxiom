@@ -235,7 +235,9 @@ def download(source_id, config, *, progress=lambda current, total: None):
     with pdf_transport.open_pdf(url, format_name="zim", limit=expected or byte_limit(config["format"], config),
                                 **({"media_type": structured_source.media_type(config)} if config["format"] in structured_source.FORMATS else {}),
                                 total_seconds=TOTAL_SECONDS,
-                                **({"required_etag": config["map_etag"]} if config.get("map_etag") else {})) as stream:
+                                **({"required_etag": config["map_etag"],
+                                    **({"reviewed_archive_redirects": True} if config["format"] in structured_source.FORMATS else {})}
+                                   if config.get("map_etag") else {})) as stream:
         return install_stream(source_id, config, stream, progress=progress)
 
 
@@ -345,7 +347,9 @@ def download_resumable(source_id, config, *, offset=0, validator=None,
                                 **({"media_type": structured_source.media_type(config)} if config["format"] in structured_source.FORMATS else {}),
                                         total_seconds=TOTAL_SECONDS, offset=offset,
                                         validator=validator,
-                                        **({"required_etag": config["map_etag"]} if config.get("map_etag") else {})) as stream:
+                                        **({"required_etag": config["map_etag"],
+                                    **({"reviewed_archive_redirects": True} if config["format"] in structured_source.FORMATS else {})}
+                                   if config.get("map_etag") else {})) as stream:
                 total = stream.total_size or expected
                 if expected and total and total != expected:
                     raise ValueError("Publisher ZIM size changed")
