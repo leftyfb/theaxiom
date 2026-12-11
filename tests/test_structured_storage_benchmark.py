@@ -73,3 +73,19 @@ def test_selective_trigrams_are_bounded_and_literal():
         assert len(expression.split(" AND ")) <= 6
         assert expression.startswith('"')
     assert bench.selective_match("aaa") == '"aaa"'
+
+
+
+def test_frequency_query_benchmark_matches_baseline(tmp_path):
+    archive = tmp_path / "fixture.tsv.gz"
+    dest = tmp_path / "compact.sqlite"
+    bench.generate(archive, 100)
+    with archive.open("rb") as source:
+        rows = bench.index.build_index(source, dest, columns=bench.FIELDS, title="name",
+                                       delimiter="\t", compression="gzip", fts_layout="stored-compact")
+    with bench.index.open_index(dest) as db:
+        signature, _, _ = bench.verify_queries(db, rows, "stored-compact")
+        result = bench.compare_frequency_queries(db, rows, signature)
+        assert result["catalog_terms"] > 0
+        assert result["catalog_seconds"] >= 0
+        assert result["match"].keys() == result["rare"].keys() == set(bench.BENCHMARK_QUERIES)

@@ -85,8 +85,10 @@ def worker(archive, dest, batch, cache, page_size, *, guarded=False, fts_layout=
     with index.open_index(dest) as db:
         signature, query_seconds, selective_seconds = verify_queries(db, rows, fts_layout)
         pattern_seconds = {}
+        frequency_seconds = {}
         if fts_layout == "stored-compact":
             pattern_seconds = compare_pattern_queries(db, rows, signature)
+            frequency_seconds = compare_frequency_queries(db, rows, signature)
     print(json.dumps(dict(batch_rows=batch, cache_kib=cache, page_size=page_size, rows=rows,
                           seconds=round(elapsed, 3), rows_per_second=round(rows / elapsed),
                           cpu_seconds=round(usage.ru_utime + usage.ru_stime, 3),
@@ -94,7 +96,7 @@ def worker(archive, dest, batch, cache, page_size, *, guarded=False, fts_layout=
                           signature=signature, sqlite=sqlite3.sqlite_version,
                           mode="managed" if guarded else "direct", filesystem=mount["type"],
                           fts_layout=fts_layout, query_seconds=query_seconds,
-                          selective_query_seconds=selective_seconds, pattern_query_seconds=pattern_seconds, timings={k: round(v, 6) if isinstance(v, float) else v for k, v in timings.items()})))
+                          selective_query_seconds=selective_seconds, pattern_query_seconds=pattern_seconds, frequency_query_seconds=frequency_seconds, timings={k: round(v, 6) if isinstance(v, float) else v for k, v in timings.items()})))
 
 
 BENCHMARK_QUERIES = (
@@ -156,6 +158,57 @@ def compare_pattern_queries(db, rows, baseline):
         if hashlib.sha256(json.dumps(samples, ensure_ascii=False).encode()).hexdigest() != baseline:
             raise ValueError("Pattern query results differ: " + strategy)
     return results
+
+
+def compare_frequency_queries(db, rows, baseline):
+    """Benchmark a disposable, in-memory term-frequency catalog.
+
+    The vocab scan is timed separately; no persistent schema or production
+    database is changed. Frequencies are hints only, never exclusion criteria.
+    A bounded catalog deliberately falls back to full MATCH on unknown terms.
+    """
+    started = time.perf_counter()
+    # An immutable, query-only reader cannot create a temp virtual table.
+    # Use a separate private in-memory connection attached read-only.
+    uri = db.execute("PRAGMA database_list").fetchone()[2]
+    catalog = sqlite3.connect(":memory:")
+    try:
+        catalog.execute("ATTACH DATABASE ? AS indexed", (Path(uri).absolute().as_uri() + "?mode=ro&immutable=1",))
+        catalog.execute("CREATE VIRTUAL TABLE temp.vocab USING fts5vocab(indexed, lookup, row)")
+        frequencies = {}
+        for term, count in catalog.execute("SELECT term, doc FROM vocab LIMIT 100001"):
+            if len(frequencies) >= 100000:
+                return {"skipped": "term catalog exceeds 100000 entries"}
+            frequencies[term] = count
+    finally:
+        catalog.close()
+    catalog_seconds = time.perf_counter() - started
+    original = index._compact_match
+    def rare_match(query):
+        tokens = list(dict.fromkeys(query[i:i+3] for i in range(len(query)-2)))
+        # Tokenizer normalization need not equal Python casefold. Unknown
+        # terms are retained in full MATCH, rather than treated as absent.
+        if len(tokens) <= 3 or any(token not in frequencies for token in tokens):
+            return original(query)
+        selected = sorted(tokens, key=lambda token: frequencies[token])[:3]
+        return " AND ".join('"' + token.replace('"', '""') + '"' for token in selected)
+    result = {"catalog_seconds": round(catalog_seconds, 6),
+              "catalog_terms": len(frequencies), "match": {}, "rare": {}}
+    signatures = {"match": [], "rare": []}
+    try:
+        for i, query in enumerate(BENCHMARK_QUERIES):
+            for strategy in (("match", "rare") if i % 2 == 0 else ("rare", "match")):
+                index._compact_match = rare_match if strategy == "rare" else original
+                start = time.perf_counter()
+                signatures[strategy].extend(index.page(db, query, offset=o) for o in (0, 20, 100))
+                result[strategy][query] = round(time.perf_counter() - start, 6)
+        for samples in signatures.values():
+            samples.extend(index.record(db, n) for n in (1, rows // 2, rows))
+            if hashlib.sha256(json.dumps(samples, ensure_ascii=False).encode()).hexdigest() != baseline:
+                raise ValueError("Frequency-selected query results differ")
+    finally:
+        index._compact_match = original
+    return result
 
 
 COPY_CHUNK = 4 * 1024**2
