@@ -373,7 +373,7 @@ def _update_header_summary(rows):
 def _header_update_status(catalog, *, archive_checks=None, document_checks=None):
     """Read bounded persisted update ledgers, without catalog presentation or discovery."""
     active = UPDATE_ACTIVE_LABELS.keys()
-    failed = {"failed", "interrupted", "cancelled", "paused", "rolled_back", "unavailable"}
+    failed = {"failed", "interrupted", "cancelled", "paused", "rolled_back", "unavailable", "equivalent"}
     latest = {job["source_id"]: job for job in acquisition_queue.latest_update_jobs()}
     rows = []
     for record in catalog["sources"]:
@@ -451,7 +451,7 @@ def _header_update_status(catalog, *, archive_checks=None, document_checks=None)
             "label": _update_status_label(state),
             "transfer": {key: replacement[key] for key in (
                 "state", "downloaded_bytes", "expected_bytes", "checksum_bytes", "checksum_pass",
-                "checksum_passes", "index_rows", "index_elapsed_seconds", "speed_bytes_per_second",
+                "checksum_passes", "index_rows", "index_phase", "index_elapsed_seconds", "speed_bytes_per_second",
                 "eta_seconds", "phase") if key in replacement},
             "error": replacement.get("error") or (job.get("detail") if state in failed else None),
         })
@@ -1379,11 +1379,15 @@ def _finish_equivalent_update(sid, config):
             return "running", ""
         catalog = SOURCE_CATALOG.get()
         record = next(row for row in catalog["sources"] if row["source_id"] == sid)
-        cache_id = update_discovery_config.cache_identity(record["configuration"], live["artifact"]["sha256"])
-        token = update_check_store.pending_recheck_token(sid)
-        update_check_store.save(sid, cache_id, dict(state="representation_unchanged",
-            evidence="Complete expanded content matches installed archive; index and publication retained"),
-            **({"recheck_token": token} if token is not None else {}))
+        selected = update_discovery_config.settings(record["configuration"])
+        if (selected["endpoint"] == live["configuration"]["source_url"]
+                and (selected["method"] == "head" and config.get("map_etag")
+                     or selected["method"] == "content" and config.get("sha256"))):
+            cache_id = update_discovery_config.cache_identity(record["configuration"], live["artifact"]["sha256"])
+            token = update_check_store.pending_recheck_token(sid)
+            update_check_store.save(sid, cache_id, dict(state="representation_unchanged",
+                evidence="Complete expanded content matches installed archive; index and publication retained"),
+                **({"recheck_token": token} if token is not None else {}))
         return "completed", "Dataset content unchanged; existing archive and index retained"
 
 
@@ -4667,7 +4671,17 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 elif operation == "zim-replacement-cancel":
                     result = zim_jobs.cancel_candidate_acquisition(sid, record["configuration"])
                 elif operation == "zim-replacement-download":
-                    result = zim_jobs.start_candidate_acquisition(sid, record["configuration"])
+                    candidate = zim_jobs.read_candidate(sid)
+                    if candidate and candidate["state"] == "equivalent":
+                        if any(row["source_id"] == sid and row["state"] in acquisition_queue.PENDING
+                               for row in acquisition_queue.status()):
+                            raise ValueError("Equivalent update is being finalized by the queue")
+                        state, detail = _finish_equivalent_update(sid, candidate["configuration"])
+                        if state != "completed":
+                            raise BlockingIOError("Replacement worker is still running")
+                        result = {"accepted": True, "source_id": sid, "state": "equivalent", "detail": detail}
+                    else:
+                        result = zim_jobs.start_candidate_acquisition(sid, record["configuration"])
                 elif operation == "zim-replacement-restart":
                     result = zim_jobs.start_candidate_acquisition(sid, record["configuration"], restart=True)
                 elif operation == "zim-replacement-activate":

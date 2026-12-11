@@ -5207,6 +5207,7 @@
             prepared: 'Update ready to download', downloading: 'Downloading update', retrying: 'Waiting to retry update',
             verifying: 'Verifying update', cancelling: 'Cancelling update download',
             verified: 'Update verified and ready to publish', activated: 'Update activated',
+            equivalent: 'Dataset unchanged · finish cleanup',
             rolled_back: 'Previous edition restored. Update files retained.', failed: 'Update download failed',
             cancelled: 'Update download cancelled', interrupted: 'Update download interrupted',
             unavailable: 'Update status unavailable'
@@ -5220,7 +5221,7 @@
             const op = button.dataset.zimReplacement;
             button.hidden = op === 'prepare' ? !source?.replacement_available || !!replacement ||
               source?.update_check?.state === 'update_available' :
-              op === 'download' ? !['prepared','failed','interrupted','cancelled'].includes(replacementState) :
+              op === 'download' ? !['prepared','failed','interrupted','cancelled','equivalent'].includes(replacementState) :
               op === 'restart' ? replacement?.can_restart !== true :
               op === 'cancel' ? !['downloading','retrying','verifying'].includes(replacementState) :
               op === 'activate' ? !(replacementState === 'verified' || (['pdf','epub'].includes(source?.adapter) && replacementState === 'rolled_back' && !!replacement?.sha256)) :
@@ -5230,11 +5231,11 @@
             // Replacement controls use their own durable state and backend
             // preconditions. A changed catalog URL makes the old acquisition
             // appear unmatched; it must not disable a safe replacement action.
-            if (op === 'download') button.textContent = ['failed','interrupted','cancelled'].includes(replacementState) ? 'Retry update download' : 'Download replacement';
+            if (op === 'download') button.textContent = replacementState === 'equivalent' ? 'Finish unchanged update' : ['failed','interrupted','cancelled'].includes(replacementState) ? 'Retry update download' : 'Download replacement';
             button.disabled = (['pdf','epub'].includes(source?.adapter) && blocked) || card.dataset.zimReplacementPosting === 'true' ||
               card.dataset.stagedDeletePosting === 'true' ||
               (op === 'prepare' && !source?.replacement_available) ||
-              (op === 'download' && !['prepared','failed','interrupted','cancelled'].includes(replacementState));
+              (op === 'download' && !['prepared','failed','interrupted','cancelled','equivalent'].includes(replacementState));
           }
         }
         if (source?.adapter === 'kolibri' && !native) {
@@ -5671,6 +5672,7 @@
             label = label[0].toUpperCase() + label.slice(1);
             if (job?.operation === 'publish-update') label = 'Publication ' + label.toLowerCase();
           } else if (verified) { state = 'staged'; if (replacement.state === 'rolled_back') label = 'Rolled back · verified update retained'; }
+          else if (replacement.state === 'equivalent') { state = 'failed'; label = 'Dataset unchanged · finish cleanup on source card'; }
           else if (failedStates.includes(replacement.state)) {
             state = 'failed';
             if (replacement.state === 'rolled_back') label = 'Rolled back';

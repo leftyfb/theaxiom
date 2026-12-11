@@ -330,6 +330,9 @@ def start_candidate_acquisition(sid, config, *, automatic_job=None, activity_tri
                 restart_from, offset = offset, 0
             elif offset and not validator and not complete:
                 raise ValueError("Cannot safely resume without publisher validator; use Restart update from zero if you accept overwriting the retained bytes")
+            if compare_equivalent:
+                candidate["compare_equivalent"] = True
+            compare_equivalent = candidate.get("compare_equivalent") is True
             if not offset:
                 # A fresh transfer must not inherit validators from an earlier
                 # failed attempt; those headers describe a different response.
