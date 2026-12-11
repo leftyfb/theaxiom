@@ -1,0 +1,25 @@
+name: Structured index benchmark
+on:
+  push:
+    branches: [main]
+    paths:
+      - scripts/benchmark_structured_index.py
+      - .github/workflows/structured-index-benchmark.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Linux, X64, axiom-ci]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Benchmark synthetic structured data on local storage
+        run: |
+          set -euo pipefail
+          PYTHONPATH=src python3 scripts/benchmark_structured_index.py --directory "$RUNNER_TEMP" --rows 100000 --repeats 2 | tee "$RUNNER_TEMP/structured-index-benchmark.jsonl"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: structured-index-benchmark
+          path: ${{ runner.temp }}/structured-index-benchmark.jsonl

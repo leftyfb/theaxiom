@@ -28,6 +28,7 @@ MAX_CELL_CHARS = 65_536
 MAX_ROW_CHARS = 262_144
 MAX_ZIP_ENTRIES = 4096
 BATCH_ROWS = 500
+CACHE_KIB = 32768
 SCHEMA_VERSION = 1
 
 
@@ -373,7 +374,7 @@ def build_index(archive, destination, *, columns, title, delimiter=",",
         db.execute("PRAGMA journal_mode=OFF")
         db.execute("PRAGMA synchronous=OFF")
         db.execute("PRAGMA temp_store=FILE")
-        db.execute("PRAGMA cache_size=-32768")
+        db.execute("PRAGMA cache_size=-" + str(CACHE_KIB))
         page_size = db.execute("PRAGMA page_size").fetchone()[0]
         db.execute("PRAGMA max_page_count=" + str(index_limit // page_size))
         db.executescript("""
