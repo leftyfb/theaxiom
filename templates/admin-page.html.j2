@@ -2140,6 +2140,7 @@
             <dt>Last successful acquisition</dt><dd data-field="last-acquisition">—</dd>
             <dt>Recent download attempts</dt><dd data-field="acquisition-history">No attempts recorded.</dd>
             {% endif %}
+            <dt data-batch-history-label hidden>Previous batch result</dt><dd data-batch-history hidden></dd>
           </dl>
         </details>
           {% set rights = source.rights|default({}) %}
@@ -3327,12 +3328,10 @@
         if (!response.ok) throw new Error(result.error || 'Batch request failed.');
         return result;
       }
-      async function loadQueue() {
-        try {
-          const response = await axiomFetch('/api/acquisition-batch', {cache: 'no-store'});
-          if (!response.ok) return;
-          const {jobs, document_retries: documentRetries} = await axiomResponseJson(response);
-          if (!Array.isArray(jobs)) return;
+      let queueSnapshot = null;
+      function renderQueue() {
+          if (!queueSnapshot) return;
+          const {jobs, document_retries: documentRetries} = queueSnapshot;
           if (batchJobIds.length) {
             const watchedJobs = jobs.filter(job => batchJobIds.includes(job.id));
             completedBatch = watchedJobs.length === batchJobIds.length &&
@@ -3354,7 +3353,14 @@
             const indicator = card.querySelector('[data-deletion-busy]');
             if (indicator && card.dataset.deletePosting !== 'true') indicator.hidden = !pendingDeletion;
             card.dataset.deletionPending = String(!!pendingDeletion);
-            const label = deleting ? (pendingDeletion ? 'Deleting…' : job.state === 'completed' ? (job.operation === 'remove-source' ? 'Source removed' : 'Files deleted') : 'Deletion incomplete') :
+            const replacement = sourceAt(rendered, card.dataset.sourceId)?.replacement;
+            // A terminal download failure is historical once the durable
+            // replacement is progressing or has been successfully verified.
+            // Never hide a live queue job, deletion, or current replacement failure.
+            const historical = !deleting && ['automatic-update','download-update','publish-update','replacement'].includes(job?.operation) &&
+              ['failed','cancelled','interrupted'].includes(job.state) &&
+              ['downloading','retrying','verifying','cancelling','publishing','verified','activated','rolled_back'].includes(replacement?.state);
+            const label = historical ? '' : deleting ? (pendingDeletion ? 'Deleting…' : job.state === 'completed' ? (job.operation === 'remove-source' ? 'Source removed' : 'Files deleted') : 'Deletion incomplete') :
               job?.stop && job.state === 'running' ? 'Stopping batch download' :
               retry ? (retry.state === 'retrying' ? 'Waiting to retry' : 'Downloading') +
                 ' · automatic retry ' + retry.automatic_retry_count + ' of 3' : queueStates[job?.state] || '';
@@ -3362,12 +3368,28 @@
             badge.hidden = !label;
             cancel.hidden = deleting || !job || !!job.stop || !['queued', 'running'].includes(job.state);
             cancel.dataset.jobId = job?.id || '';
-            const message = detail.dataset.error || (label ? job?.detail || '' : '');
+            const message = historical ? '' : detail.dataset.error || (label ? job?.detail || '' : '');
             detail.hidden = !message;
             if (detail.textContent !== message) detail.textContent = message;
+            const history = card.querySelector('[data-batch-history]');
+            if (history) {
+              history.textContent = historical ? [queueStates[job.state], job.detail].filter(Boolean).join(' · ') : '';
+              history.hidden = !historical;
+              card.querySelector('[data-batch-history-label]').hidden = !historical;
+            }
           }
+      }
+      async function loadQueue() {
+        try {
+          const response = await axiomFetch('/api/acquisition-batch', {cache: 'no-store'});
+          if (!response.ok) return;
+          const data = await axiomResponseJson(response);
+          if (!Array.isArray(data.jobs)) return;
+          queueSnapshot = data;
+          renderQueue();
         } catch (_) { /* Keep the last queue status available on each card. */ }
       }
+      window.axiomRenderQueue = renderQueue;
       document.querySelectorAll('[data-batch-cancel]').forEach(button => {
         button.addEventListener('click', async () => {
           const card = button.closest('.source-card');
@@ -5438,6 +5460,7 @@
             card.dataset.filterDownload = download;
           });
           window.axiomMarkSourcesRendered?.(data);
+          window.axiomRenderQueue?.();
           window.axiomSourceFilters?.setOrder(data.library_order || [], data.library_layout);
           window.axiomSourceFilters?.apply(true);
           if (focusedCard && !focusedCard.hidden && document.activeElement === document.body) {

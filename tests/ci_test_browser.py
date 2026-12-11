@@ -2941,8 +2941,16 @@ def exercise_batch_update_journey(browser, viewport):
         sources[0]["update_check"] = candidate()
         matching_status("Downloading update", " · 1 ready")
         expect(page.locator('#source-first [data-field="update-status"]')).to_have_text("Update available")
+        jobs[0].update(detail="Reviewed document URL redirected; check again")
         sources[1]["replacement"]["state"] = "verifying"
+        sources[1]["replacement"].update(index_rows=3921000, index_elapsed_seconds=2124)
         matching_status("Verifying update", " · 1 ready")
+        card = page.locator("#source-second")
+        expect(card.locator('[data-field="transfer-summary"]')).to_contain_text("Building search index")
+        expect(card.locator("[data-batch-status]")).to_be_hidden()
+        expect(card.locator("[data-batch-feedback]")).to_be_hidden()
+        expect(card.locator("[data-batch-history]")).to_contain_text("Reviewed document URL redirected")
+        expect(card.locator('[data-field="replacement-summary-progress"]')).not_to_have_attribute("value", re.compile(".+"))
         sources[0]["update_check"] = {"state": "up_to_date"}
         sources[1]["replacement"] = {"state": "verified", "sha256": digest, "expected_bytes": 2048}
         matching_status("Update ready")
