@@ -61,14 +61,14 @@ def worker(archive, dest, batch, cache, page_size, *, guarded=False, fts_layout=
         if available() < 2 * 1024**3:
             raise ValueError("Benchmark needs at least 2 GiB above scratch reserve")
         if guarded:
-            if fts_layout != "stored":
-                raise ValueError("Experimental layout is restricted to direct scratch builds")
+            if fts_layout not in ("stored", "stored-compact"):
+                raise ValueError("Unsupported managed scratch layout")
             with archive.open("rb") as source:
                 digest = hashlib.file_digest(source, "sha256").hexdigest()
             start = time.monotonic()
             with archive.open("rb") as source:
                 rows = store.prepare(source, fd, mount_id, "benchmark", digest, projection,
-                                     available=available, check_mount=check_mount, timings=timings)
+                                     available=available, check_mount=check_mount, timings=timings, fts_layout=fts_layout)
             elapsed = time.monotonic() - start
             dest = dest.parent / store.DIRECTORY / index.index_filename(
                 "benchmark", digest, index.import_digest(**projection))
@@ -83,18 +83,7 @@ def worker(archive, dest, batch, cache, page_size, *, guarded=False, fts_layout=
         os.close(fd)
     usage = resource.getrusage(resource.RUSAGE_SELF)
     with index.open_index(dest) as db:
-        samples, query_seconds = [], {}
-        for query in ("", "apple", "brand 17", "oa", "zz", "not-a-match", "apple\\nbread",
-                      "apple product 150", "apple, bread, rice", "apple apple apple",
-                      "brand 17\n", "category 196", "0000000000001"):
-            start_query = time.perf_counter()
-            samples.extend(index.page(db, query, offset=o) for o in (0, 20, 100))
-            query_seconds[query] = round(time.perf_counter() - start_query, 6)
-        samples.extend(index.record(db, n) for n in (1, rows // 2, rows))
-        signature = hashlib.sha256(json.dumps(samples, ensure_ascii=False).encode()).hexdigest()
-        integrity = db.execute("PRAGMA quick_check").fetchone()[0]
-    if integrity != "ok":
-        raise RuntimeError("Index integrity check failed")
+        signature, query_seconds, selective_seconds = verify_queries(db, rows, fts_layout)
     print(json.dumps(dict(batch_rows=batch, cache_kib=cache, page_size=page_size, rows=rows,
                           seconds=round(elapsed, 3), rows_per_second=round(rows / elapsed),
                           cpu_seconds=round(usage.ru_utime + usage.ru_stime, 3),
@@ -102,7 +91,49 @@ def worker(archive, dest, batch, cache, page_size, *, guarded=False, fts_layout=
                           signature=signature, sqlite=sqlite3.sqlite_version,
                           mode="managed" if guarded else "direct", filesystem=mount["type"],
                           fts_layout=fts_layout, query_seconds=query_seconds,
-                          timings={k: round(v, 6) if isinstance(v, float) else v for k, v in timings.items()})))
+                          selective_query_seconds=selective_seconds, timings={k: round(v, 6) if isinstance(v, float) else v for k, v in timings.items()})))
+
+
+BENCHMARK_QUERIES = (
+    "", "apple", "brand 17", "oa", "zz", "not-a-match", "apple\\nbread",
+    "apple product 150", "apple, bread, rice", "apple apple apple",
+    "brand 17\n", "category 196", "0000000000001",
+    "vanilla, cocoa, pepper, tomato", "category 196\n", "product 499999",
+)
+
+
+def selective_match(query):
+    """Benchmark-only sparse conjunction; exact instr still decides matches."""
+    tokens = list(dict.fromkeys(query[i:i+3] for i in range(len(query)-2)))
+    if len(tokens) > 6:
+        # Deterministic spread across the entire phrase, including its end.
+        tokens = [tokens[i * (len(tokens)-1) // 5] for i in range(6)]
+    return " AND ".join('"' + token.replace('"', '""') + '"' for token in tokens)
+
+
+def verify_queries(db, rows, layout):
+    if db.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+        raise ValueError("Scratch index integrity failure")
+    original = index._compact_match
+    def measure():
+        results, seconds = [], {}
+        for query in BENCHMARK_QUERIES:
+            start = time.perf_counter()
+            results.extend(index.page(db, query, offset=o) for o in (0, 20, 100))
+            seconds[query] = round(time.perf_counter() - start, 6)
+        results.extend(index.record(db, n) for n in (1, rows // 2, rows))
+        return hashlib.sha256(json.dumps(results, ensure_ascii=False).encode()).hexdigest(), seconds
+    signature, seconds = measure()
+    selective = {}
+    if layout == "stored-compact":
+        try:
+            index._compact_match = selective_match
+            alternative, selective = measure()
+            if alternative != signature:
+                raise ValueError("Selective trigram query results differ")
+        finally:
+            index._compact_match = original
+    return signature, seconds, selective
 
 
 COPY_CHUNK = 4 * 1024**2
@@ -262,6 +293,60 @@ def compare_storage(local_parent, remote_parent, rows, repeats):
                 print(json.dumps(dict(repeat=repeat+1, **result)), flush=True)
 
 
+def managed_fts_trial(archive, remote_parent, *, layout, rows):
+    """Isolated managed writer, same reserve/checks as the storage comparison."""
+    if layout not in ("stored", "stored-compact"):
+        raise ValueError("Unsupported managed benchmark layout")
+    projection = dict(columns=FIELDS, title="name", delimiter="\t", compression="gzip")
+    with archive.open("rb") as file:
+        digest = hashlib.file_digest(file, "sha256").hexdigest()
+    projection_digest = index.import_digest(**projection)
+    name = index.index_filename("benchmark", digest, projection_digest)
+    with scratch(remote_parent) as (root, fd, mount, check, available):
+        timings = {}
+        start = time.monotonic()
+        with archive.open("rb") as file:
+            count = store.prepare(file, fd, mount["id"], "benchmark", digest, projection,
+                                  available=lambda: min(available(), STORAGE_BUDGET),
+                                  check_mount=check, timings=timings, fts_layout=layout)
+        elapsed = time.monotonic() - start
+        result = root / store.DIRECTORY / name
+        with index.open_index(result, expected_binding=(digest, projection_digest)) as db:
+            signature, queries, selective = verify_queries(db, count, layout)
+        if count != rows:
+            raise ValueError("Scratch index row count differs")
+        check()
+        return dict(layout=layout, rows=count, seconds=round(elapsed, 3),
+                    rows_per_second=round(count / elapsed), index_bytes=result.stat().st_size,
+                    signature=signature, filesystem=mount["type"],
+                    query_seconds=queries, selective_query_seconds=selective,
+                    timings={k: round(v, 6) if isinstance(v, float) else v for k, v in timings.items()})
+
+
+def compare_managed_fts(remote_parent, rows, repeats):
+    if not 100 <= rows <= 100000 or not 1 <= repeats <= 2:
+        raise ValueError("Managed FTS comparison limited to 100–100000 rows and 1–2 repetitions")
+    remote_parent = Path(remote_parent).absolute()
+    if storage._covering(remote_parent, storage.read_mounts())["type"] not in storage.NETWORK_FILESYSTEMS:
+        raise ValueError("Expected configured network scratch")
+    baseline = None
+    with scratch(remote_parent) as fixture:
+        archive = fixture[0] / "fixture.tsv.gz"
+        generate(archive, rows)
+        print(json.dumps(dict(rows=rows, architecture=platform.machine(),
+                              python=sys.version.split()[0], sqlite=sqlite3.sqlite_version,
+                              archive_bytes=archive.stat().st_size)), flush=True)
+        for repeat in range(repeats):
+            for layout in (("stored", "stored-compact") if repeat % 2 == 0 else ("stored-compact", "stored")):
+                fixture[3]()
+                result = managed_fts_trial(archive, remote_parent, layout=layout, rows=rows)
+                if baseline is None:
+                    baseline = result["signature"]
+                if result["signature"] != baseline:
+                    raise ValueError("Managed FTS query results differ")
+                print(json.dumps(dict(repeat=repeat+1, **result)), flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", type=Path, default=Path(tempfile.gettempdir()))
@@ -306,7 +391,7 @@ def main():
             if args.fts:
                 configs = [(500, 32768, 4096, False, layout) for layout in ("stored", "contentless")]
             elif args.fts_compact:
-                configs = [(500, 32768, 4096, False, layout) for layout in ("stored", "stored-compact")]
+                configs = [(500, 32768, 4096, True, layout) for layout in ("stored", "stored-compact")]
             elif args.profile:
                 configs = [(500, 32768, 4096, guarded, "stored") for guarded in (False, True)]
             else:
