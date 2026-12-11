@@ -107,6 +107,16 @@ def test_complete_reviewed_stage_recovery_and_noop_cleanup(disk, monkeypatch, ch
     assert not current["equivalence_finalized"]
     assert stage.read_bytes() == replacement
     assert set(indexes.iterdir()) == before
+    # Refuse cleanup if the exact reviewed inode changed, even at equal size.
+    identity = current["equivalence"]["staging_identity"]
+    current["equivalence"]["staging_identity"] = dict(identity, inode=identity["inode"] + 1)
+    zim_jobs._save_candidate(current)
+    with pytest.raises(ValueError, match="changed; cleanup refused"):
+        zim_jobs.finish_equivalent_candidate(sid, new_config, restore_profile=lambda live: None)
+    assert stage.read_bytes() == replacement
+    assert zim_jobs.read(sid) == live
+    current["equivalence"]["staging_identity"] = identity
+    zim_jobs._save_candidate(current)
     # Simulate a crash after staged bytes are removed, but before terminal proof
     # is persisted. A replay must not download, index, or mutate the serving job.
     save = zim_jobs._save_candidate

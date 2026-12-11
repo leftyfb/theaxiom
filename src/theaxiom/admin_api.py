@@ -1384,10 +1384,19 @@ def _finish_equivalent_update(sid, config):
                 and (selected["method"] == "head" and config.get("map_etag")
                      or selected["method"] == "content" and config.get("sha256"))):
             cache_id = update_discovery_config.cache_identity(record["configuration"], live["artifact"]["sha256"])
-            token = update_check_store.pending_recheck_token(sid)
-            update_check_store.save(sid, cache_id, dict(state="representation_unchanged",
-                evidence="Complete expanded content matches installed archive; index and publication retained"),
-                **({"recheck_token": token} if token is not None else {}))
+            observed = update_check_store.load(sid, cache_id)
+            # Only replace the discovery evidence for the representation we
+            # actually compared. A newer publisher check (or pending recheck)
+            # must not be overwritten by a late completion of this transfer.
+            if (observed.get("state") == "representation_changed"
+                    and observed.get("candidate_url") == live["configuration"]["source_url"]
+                    and str(observed.get("candidate_bytes")) == config.get("expected_size_bytes")
+                    and (selected["method"] == "head" and observed.get("candidate_etag") == config.get("map_etag")
+                         or selected["method"] == "content" and observed.get("candidate_sha256") == config.get("sha256"))
+                    and type(observed.get("checked_at")) in (int, float)):
+                update_check_store.save(sid, cache_id, dict(state="representation_unchanged",
+                    evidence="Complete expanded content matches installed archive; index and publication retained"),
+                    now=observed["checked_at"])
         return "completed", "Dataset content unchanged; existing archive and index retained"
 
 
