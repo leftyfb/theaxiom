@@ -297,3 +297,61 @@ def test_experimental_layout_is_opt_in_and_unknown_layout_refused(tmp_path):
     with pytest.raises(ValueError, match="Unsupported FTS"):
         with index.open_index(dest):
             pytest.fail("Unknown storage layout must not be served")
+
+
+def test_compact_postings_preserve_literal_search_and_pagination(tmp_path):
+    rows = [
+        ("001", "Apple pie", "apple, bread, rice"),
+        ("002", 'pie APPLE', "bread, apple, rice"),
+        ("003", "Straße İSTANBUL", "café e\u0301 😀🍎🌾"),
+        ("004", 'a """quoted""" name', "line one\nline two"),
+        ("005", "abc x bcd", "ababa x babab"),
+        ("006", "abcd ababab", "x\u200dy!"),
+        ("007", "aaaa", "aaa aaaa aaaaa"),
+        ("008", "a", "b c"),
+        ("009", "apple pie", "apple, bread, rice"),
+        ("010", "apple pie", "apple, bread, rice"),
+    ]
+    raw = io.StringIO(newline="")
+    writer = csv.writer(raw)
+    writer.writerow(FIELDS)
+    writer.writerows(rows)
+    data = raw.getvalue().encode()
+    paths = [tmp_path / name for name in ("full.sqlite", "compact.sqlite")]
+    for path, layout in zip(paths, ("stored", "stored-compact")):
+        assert index.build_index(io.BytesIO(data), path, columns=FIELDS, title="name",
+                                 fts_layout=layout) == len(rows)
+    # Exhaustively test short substrings of the original/casefolded corpus,
+    # plus longer terms, quotes, newlines, repeated/reordered trigrams.
+    queries = {"", "no-such-value", "abcdbcd", "abababab", "aaaaaa",
+               "APPLE PIE", "Straße", "STRASSE", "İSTANBUL",
+               '"""quoted"""', "line one\nline two", "a" * 256,
+               "apple, bread, rice", "apple pie\napple", "apple rice"}
+    for row in rows:
+        value = "\n".join(cell.casefold() for cell in row)
+        queries.update(value[i:i+n] for i in range(len(value))
+                       for n in range(1, min(6, len(value)-i) + 1))
+    with index.open_index(paths[0]) as full, index.open_index(paths[1]) as compact:
+        for db in (full, compact):
+            assert db.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+        assert index.metadata(full) == index.metadata(compact)
+        for n in range(1, len(rows) + 1):
+            assert index.record(full, n) == index.record(compact, n)
+        for query in sorted(queries):
+            for offset, limit in ((0, 100), (0, 1), (1, 1), (3, 2)):
+                assert index.page(full, query, offset=offset, limit=limit) == index.page(
+                    compact, query, offset=offset, limit=limit), repr(query)
+
+
+def test_compact_layout_preserves_cancellation_cleanup(tmp_path, monkeypatch):
+    monkeypatch.setattr(index, "BATCH_ROWS", 1)
+    dest = tmp_path / "compact.sqlite"
+    cancelled = False
+    def report(*args):
+        nonlocal cancelled
+        cancelled = True
+    with pytest.raises(index.Cancelled):
+        index.build_index(archive("none"), dest, columns=FIELDS, title="name",
+                          delimiter="\t", fts_layout="stored-compact",
+                          stop=lambda: cancelled, progress=report)
+    assert not dest.exists()
