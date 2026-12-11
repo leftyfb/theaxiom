@@ -169,3 +169,27 @@ copy. Compare build time, peak RSS, index bytes, integrity, sampled signatures
 and per-query latency (including absent short queries); a smaller index alone
 is not enough to justify changing the default. Production writer remains
 stored-layout; no migration/rebuild or existing-index filename changes.
+
+
+### Paired local disk / NFS experiment
+
+The contentless FTS experiment (48840240034) reduced size 24.5% but improved
+build throughput only 2.5% and made an absent short-query workload 9.6x slower.
+Keep stored FTS. Compare managed direct NFS writes against a managed local
+build followed by a verified, fsynced copy on the same host. Both read the
+same synthetic archive from NFS, use existing index settings and guard
+cadence, and validate the final target binding, quick_check and query results.
+The copy time includes an independent SHA-256 readback. Use only dedicated
+existing scratch parents, never live content directories:
+
+```sh
+PYTHONPATH=src python3 scripts/benchmark_structured_index.py --compare-storage --local-directory /path/to/local-scratch --network-directory /path/to/nfs-scratch --rows 100000 --repeats 2
+```
+
+Refuse same-filesystem comparisons, symlink scratch parents and read-only
+mounts. Limit builds to 512 MiB and preserve a 256 MiB scratch reserve.
+Only unique private temporary children are written; clean up on normal
+completion or handled failure. Hard NFS hangs and abrupt termination can
+leave temporary children, so run only under an approved bounded execution
+procedure. No production storage settings or archive ledgers are modified.
+This is experimental tooling, not an enabled alternate publication path.

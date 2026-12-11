@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Isolated, reproducible synthetic structured-index benchmark; no network."""
 import argparse
+from contextlib import contextmanager
 import gzip
 import hashlib
 import json
@@ -10,6 +11,7 @@ from pathlib import Path
 import random
 import resource
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -101,6 +103,163 @@ def worker(archive, dest, batch, cache, page_size, *, guarded=False, fts_layout=
                           timings={k: round(v, 6) if isinstance(v, float) else v for k, v in timings.items()})))
 
 
+COPY_CHUNK = 4 * 1024**2
+STORAGE_BUDGET = 512 * 1024**2
+STORAGE_RESERVE = 256 * 1024**2
+
+
+@contextmanager
+def scratch(parent):
+    """Anchor a new private scratch directory on the original filesystem."""
+    parent = Path(parent).absolute()
+    if parent.resolve(strict=True) != parent or parent == Path("/"):
+        raise ValueError("Scratch parent must be a real non-root directory")
+    mount = storage._covering(parent, storage.read_mounts())
+    if mount["read_only"]:
+        raise ValueError("Scratch mount is read-only")
+    with tempfile.TemporaryDirectory(prefix="axiom-storage-bench-", dir=parent) as name:
+        path = Path(name)
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            info = os.fstat(fd)
+            if (info.st_uid != os.geteuid() or info.st_mode & 0o077
+                    or pdf_source._mount_id(fd) != mount["id"]):
+                raise ValueError("Unsafe scratch directory")
+            def check():
+                if (storage._covering(path, storage.read_mounts()) != mount
+                        or pdf_source._mount_id(fd) != mount["id"]):
+                    raise ValueError("Scratch mount changed")
+                current = path.stat(follow_symlinks=False)
+                if (current.st_dev, current.st_ino) != (info.st_dev, info.st_ino):
+                    raise ValueError("Scratch directory changed")
+            def available():
+                capacity = os.fstatvfs(fd)
+                if capacity.f_flag & os.ST_RDONLY:
+                    raise ValueError("Scratch mount is read-only")
+                return capacity.f_bavail * capacity.f_frsize - STORAGE_RESERVE
+            check()
+            if available() < STORAGE_BUDGET:
+                raise ValueError("Insufficient scratch capacity above reserve")
+            yield path, fd, mount, check, available
+        finally:
+            os.close(fd)
+
+
+def copy_verified_index(source, destination, *, check, available, limit=STORAGE_BUDGET):
+    """Copy a completed disposable index, sync and independently verify its bytes."""
+    digest = hashlib.sha256()
+    total = 0
+    before = source.stat(follow_symlinks=False)
+    if (not stat.S_ISREG(before.st_mode) or before.st_nlink != 1
+            or not 0 < before.st_size <= limit):
+        raise ValueError("Invalid scratch index size")
+    check()
+    if available() < before.st_size:
+        raise ValueError("Insufficient scratch capacity")
+    fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as out, source.open("rb") as src:
+            while block := src.read(COPY_CHUNK):
+                check()
+                total += len(block)
+                if total > limit or len(block) > available():
+                    raise ValueError("Scratch copy exceeds capacity or limit")
+                digest.update(block)
+                out.write(block)
+                out.flush()
+            os.fsync(out.fileno())
+        check()
+        after = source.stat(follow_symlinks=False)
+        if ((before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns)
+                != (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns)
+                or total != before.st_size):
+            raise ValueError("Scratch source changed")
+        with destination.open("rb") as copied:
+            if hashlib.file_digest(copied, "sha256").hexdigest() != digest.hexdigest():
+                raise ValueError("Scratch index copy failed verification")
+        check()
+        if available() < 0:
+            raise ValueError("Scratch reserve exceeded")
+        return total
+    except BaseException:
+        destination.unlink(missing_ok=True)
+        raise
+
+
+def storage_trial(archive, local_parent, remote_parent, *, local_build, rows):
+    """Compare managed direct writes with managed local build plus verified copy."""
+    projection = dict(columns=FIELDS, title="name", delimiter="\t", compression="gzip")
+    with archive.open("rb") as file:
+        digest = hashlib.file_digest(file, "sha256").hexdigest()
+    name = index.index_filename("benchmark", digest, index.import_digest(**projection))
+    with scratch(local_parent) as local, scratch(remote_parent) as remote:
+        build = local if local_build else remote
+        root, fd, mount, check, available = build
+        timings = {}
+        start = time.monotonic()
+        with archive.open("rb") as file:
+            count = store.prepare(file, fd, mount["id"], "benchmark", digest, projection,
+                                  available=lambda: min(available(), STORAGE_BUDGET),
+                                  check_mount=check, timings=timings)
+        build_seconds = time.monotonic() - start
+        result = root / store.DIRECTORY / name
+        copy_seconds = 0.0
+        if local_build:
+            target = remote[0] / "copied.sqlite"
+            start_copy = time.monotonic()
+            copy_verified_index(result, target, check=remote[3], available=remote[4])
+            os.fsync(remote[1])
+            copy_seconds = time.monotonic() - start_copy
+            result = target
+        elapsed = time.monotonic() - start
+        with index.open_index(result, expected_binding=(digest, index.import_digest(**projection))) as db:
+            if db.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                raise ValueError("Scratch index integrity failure")
+            samples = [index.page(db, query, offset=o)
+                       for query in ("", "apple", "brand 17", "oa", "zz", "not-a-match")
+                       for o in (0, 20, 100)]
+            samples.extend(index.record(db, n) for n in (1, rows // 2, rows))
+        if count != rows:
+            raise ValueError("Scratch index row count differs")
+        return dict(mode="local-copy" if local_build else "direct",
+                    rows=count, seconds=round(elapsed, 3),
+                    build_seconds=round(build_seconds, 3), copy_seconds=round(copy_seconds, 3),
+                    rows_per_second=round(count / elapsed), index_bytes=result.stat().st_size,
+                    signature=hashlib.sha256(json.dumps(samples, ensure_ascii=False).encode()).hexdigest(),
+                    build_filesystem=mount["type"], target_filesystem=remote[2]["type"],
+                    timings={k: round(v, 6) if isinstance(v, float) else v for k, v in timings.items()})
+
+
+def compare_storage(local_parent, remote_parent, rows, repeats):
+    """Require a real local/NFS pair. No fallback to a different filesystem."""
+    if not 100 <= rows <= 100000 or not 1 <= repeats <= 2:
+        raise ValueError("Storage comparison limited to 100–100000 rows and 1–2 repetitions")
+    local_parent, remote_parent = Path(local_parent).absolute(), Path(remote_parent).absolute()
+    mounts = storage.read_mounts()
+    local = storage._covering(local_parent, mounts)
+    remote = storage._covering(remote_parent, mounts)
+    if (local["type"] not in storage.LOCAL_FILESYSTEMS - {"tmpfs"}
+            or remote["type"] not in storage.NETWORK_FILESYSTEMS
+            or local["id"] == remote["id"]):
+        raise ValueError("Expected distinct local disk and NFS scratch filesystems")
+    baseline = None
+    with scratch(remote_parent) as remote_fixture:
+        archive = remote_fixture[0] / "fixture.tsv.gz"
+        generate(archive, rows)
+        print(json.dumps(dict(rows=rows, architecture=platform.machine(),
+                              python=sys.version.split()[0], sqlite=sqlite3.sqlite_version,
+                              archive_bytes=archive.stat().st_size)), flush=True)
+        for repeat in range(repeats):
+            for local_build in ((False, True) if repeat % 2 == 0 else (True, False)):
+                remote_fixture[3]()
+                result = storage_trial(archive, local_parent, remote_parent, local_build=local_build, rows=rows)
+                if baseline is None:
+                    baseline = (result["signature"], result["index_bytes"])
+                if (result["signature"], result["index_bytes"]) != baseline:
+                    raise ValueError("Scratch storage comparison produced different index results")
+                print(json.dumps(dict(repeat=repeat+1, **result)), flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", type=Path, default=Path(tempfile.gettempdir()))
@@ -109,6 +268,9 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--profile", action="store_true", help="Compare direct and managed writer at baseline settings")
     modes.add_argument("--fts", action="store_true", help="Compare stored and contentless FTS layouts on scratch")
+    modes.add_argument("--compare-storage", action="store_true", help="Compare direct NFS indexing with local build plus verified copy")
+    parser.add_argument("--local-directory", type=Path)
+    parser.add_argument("--network-directory", type=Path)
     parser.add_argument("--fts-layout", choices=("stored", "contentless"), default="stored", help=argparse.SUPPRESS)
     parser.add_argument("--guarded", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--worker", nargs=5, metavar=("ARCHIVE", "DEST", "BATCH", "CACHE", "PAGE_SIZE"))
@@ -118,6 +280,13 @@ def main():
         worker(Path(archive), Path(dest), int(batch), int(cache), int(page_size), guarded=args.guarded,
                fts_layout=args.fts_layout)
         return
+    if args.compare_storage:
+        if not args.local_directory or not args.network_directory:
+            parser.error("Storage comparison requires explicit local and network scratch directories")
+        compare_storage(args.local_directory, args.network_directory, args.rows, args.repeats)
+        return
+    if args.local_directory or args.network_directory:
+        parser.error("Storage directories require --compare-storage")
     if not 100 <= args.rows <= 1000000 or not 1 <= args.repeats <= 3:
         parser.error("rows must be 100–1000000 and repeats 1–3")
     args.directory = args.directory.resolve(strict=True)
