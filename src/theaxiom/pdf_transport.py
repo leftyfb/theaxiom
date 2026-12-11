@@ -252,7 +252,7 @@ class ConnectionPool:
 
 
 @contextmanager
-def open_pdf(url, *, format_name="pdf", limit=None, total_seconds=None, offset=0, validator=None, required_etag=None, media_type=None, pool=None, idle_seconds=None):
+def open_pdf(url, *, format_name="pdf", limit=None, total_seconds=None, offset=0, validator=None, required_etag=None, media_type=None, pool=None, idle_seconds=None, reviewed_archive_redirects=False):
     if format_name not in {"pdf", "epub", "zim", "jpeg", "zip"} or (format_name == "zim" and (limit is None or total_seconds is None)):
         raise ValueError("Unsupported document format")
     if offset and (format_name != "zim" or type(offset) is not int or not 0 < offset < limit
@@ -261,6 +261,10 @@ def open_pdf(url, *, format_name="pdf", limit=None, total_seconds=None, offset=0
         raise ValueError("Safe ZIM resume requires a validated offset and upstream validator")
     if required_etag is not None and (format_name not in {"pdf", "epub", "zim"} or (offset and validator != required_etag) or not isinstance(required_etag, str) or not STRONG_ETAG.fullmatch(required_etag)):
         raise ValueError("Document replacement requires a strong ETag")
+    if reviewed_archive_redirects and (format_name != "zim" or required_etag is None):
+        raise ValueError("Reviewed archive redirect policy requires a pinned archive")
+    approved_hosts = (METADATA_REDIRECT_HOST_POLICIES.get(urlsplit(url).hostname, frozenset())
+                      if reviewed_archive_redirects else frozenset())
     limit = pdf_source.MAX_BYTES if limit is None else limit
     deadline = time.monotonic() + (TOTAL_SECONDS if total_seconds is None else total_seconds)
     visited = set()
@@ -300,7 +304,7 @@ def open_pdf(url, *, format_name="pdf", limit=None, total_seconds=None, offset=0
                 with _network_errors():
                     _remaining(deadline)
                 if response.status in (301, 302, 303, 307, 308):
-                    if required_etag is not None:
+                    if required_etag is not None and not approved_hosts:
                         raise ValueError("Reviewed document URL redirected; check again")
                     locations = response.headers.get_all("Location", [])
                     if hop == MAX_REDIRECTS:
@@ -309,7 +313,12 @@ def open_pdf(url, *, format_name="pdf", limit=None, total_seconds=None, offset=0
                             or any(ord(c) <= 32 or ord(c) >= 127 for c in locations[0])
                             or "\\" in locations[0]):
                         raise ValueError("Invalid PDF redirect location")
-                    url = urljoin(url, locations[0])
+                    if required_etag is not None:
+                        # Use the same explicit publisher trust policy as metadata
+                        # discovery, never unrestricted redirects for reviewed bytes.
+                        url, _ = _metadata_redirect_url(url, locations[0], approved_hosts)
+                    else:
+                        url = urljoin(url, locations[0])
                     continue
                 if response.status in (408, 429) or 500 <= response.status <= 599:
                     raise RetryableDownloadError(f"Publisher returned HTTP {response.status}",

@@ -427,3 +427,44 @@ def test_404_job_diagnostic(monkeypatch, caplog):
                 pytest.fail("404 must not open a stream")
     assert "category=http error_type=DownloadError code=404" in caplog.text
     assert "publisher.org" not in caplog.text
+
+
+@pytest.mark.parametrize("location,tag,allowed", [
+    ("https://cdn.publisher.org/snapshot.csv", '"reviewed"', True),
+    ("https://cdn.publisher.org/snapshot.csv", '"changed"', False),
+    ("https://other.publisher.org/snapshot.csv", '"reviewed"', False),
+    ("http://cdn.publisher.org/snapshot.csv", '"reviewed"', False),
+])
+def test_reviewed_archive_redirect_uses_metadata_host_policy(monkeypatch, location, tag, allowed):
+    monkeypatch.setattr(pdf_transport, "METADATA_REDIRECT_HOST_POLICIES",
+                        {"publisher.org": frozenset({"cdn.publisher.org"})})
+    resolved, requests = [], []
+    def dns(host, *args, **kwargs):
+        resolved.append(host)
+        return addresses("8.8.8.8")
+    monkeypatch.setattr(socket, "getaddrinfo", dns)
+    class Connection:
+        def __init__(self, host, address, deadline):
+            self.host = host
+        def request(self, method, path, headers):
+            requests.append((self.host, path, headers))
+        def getresponse(self):
+            if self.host == "publisher.org":
+                return Response(302, [("Location", location)], b"")
+            return Response(200, [("Content-Length", "3"), ("ETag", tag)], b"abc")
+        def close(self):
+            pass
+    monkeypatch.setattr(pdf_transport, "_PinnedHTTPS", Connection)
+    def download():
+        with pdf_transport.open_pdf("https://publisher.org/data.csv", format_name="zim",
+                                    limit=3, total_seconds=30, required_etag='"reviewed"',
+                                    reviewed_archive_redirects=True) as body:
+            return body.read(3)
+    if allowed:
+        assert download() == b"abc"
+        assert resolved == ["publisher.org", "cdn.publisher.org"]
+        assert requests[-1][2]["If-Match"] == '"reviewed"'
+    else:
+        with pytest.raises(ValueError):
+            download()
+        assert "other.publisher.org" not in resolved
