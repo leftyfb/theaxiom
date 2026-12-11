@@ -49,3 +49,27 @@ def test_storage_trial_local_copy_matches_direct(tmp_path, monkeypatch):
     assert copied["copy_seconds"] >= 0
     assert not list(local.iterdir())
     assert not list(remote.iterdir())
+
+
+
+def test_managed_fts_trial_equivalence(tmp_path, monkeypatch):
+    monkeypatch.setattr(bench, "STORAGE_BUDGET", 8 * 1024**2)
+    monkeypatch.setattr(bench, "STORAGE_RESERVE", 0)
+    archive = tmp_path / "fixture.tsv.gz"
+    remote = tmp_path / "remote"
+    remote.mkdir()
+    bench.generate(archive, 100)
+    full = bench.managed_fts_trial(archive, remote, layout="stored", rows=100)
+    compact = bench.managed_fts_trial(archive, remote, layout="stored-compact", rows=100)
+    assert full["signature"] == compact["signature"]
+    assert full["query_seconds"].keys() == compact["selective_query_seconds"].keys()
+    assert full["selective_query_seconds"] == {}
+    assert not list(remote.iterdir())
+
+
+def test_selective_trigrams_are_bounded_and_literal():
+    for query in ('abc"def ghi jkl mno pqr stu', "aaaaaa", "😀🍎🌾XYZabc"):
+        expression = bench.selective_match(query)
+        assert len(expression.split(" AND ")) <= 6
+        assert expression.startswith('"')
+    assert bench.selective_match("aaa") == '"aaa"'

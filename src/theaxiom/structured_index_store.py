@@ -76,13 +76,16 @@ def open_installed(library_fd, mount_id, source_id, digest, projection, *, deadl
 
 def prepare(archive, library_fd, mount_id, source_id, digest, projection, *,
             available, check_mount, stopped=lambda: False,
-            progress=lambda rows, selected_bytes: None, phase=lambda name: None, timings=None):
+            progress=lambda rows, selected_bytes: None, phase=lambda name: None, timings=None,
+            fts_layout="stored"):
     """Build and atomically retain a private derived index for one edition.
 
     available() returns bytes above the configured reserve, after the staged
     archive is accounted for. The same check is repeated during preparation;
     the SQLite page ceiling additionally bounds the new file's size.
     """
+    if fts_layout not in ("stored", "stored-compact"):
+        raise ValueError("Invalid managed FTS layout")
     started = time.perf_counter()
     profile = dict(mount_checks=0, mount_check_seconds=0.0,
                    capacity_checks=0, capacity_check_seconds=0.0)
@@ -128,7 +131,8 @@ def prepare(archive, library_fd, mount_id, source_id, digest, projection, *,
         try:
             count = structured_index.build_index(
                 archive, path, **projection, archive_digest=digest,
-                index_limit=limit, stop=stopped, progress=report, phase=phase, timings=profile)
+                index_limit=limit, stop=stopped, progress=report, phase=phase, timings=profile,
+                fts_layout=fts_layout)
             guarded_mount()
             if stopped():
                 raise structured_index.Cancelled("Index preparation cancelled")
