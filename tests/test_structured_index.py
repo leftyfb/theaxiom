@@ -355,3 +355,43 @@ def test_compact_layout_preserves_cancellation_cleanup(tmp_path, monkeypatch):
                           delimiter="\t", fts_layout="stored-compact",
                           stop=lambda: cancelled, progress=report)
     assert not dest.exists()
+
+
+
+def test_compact_pattern_strategies_preserve_literal_substrings(tmp_path):
+    rows = [
+        ("001", "a*b [foo] 100% a_b", "literal? [x]"),
+        ("002", "axb foo 1000 axb", "literalX x"),
+        ("003", "Straße İSTANBUL", "café e\u0301 😀🍎🌾"),
+        ("004", 'a """quoted""" name', "line one\nline two"),
+        ("005", "abc x bcd", "ababa x babab"),
+        ("006", "abcd ababab", "a\u200db!"),
+        ("007", "aaaa", "aaa aaaa aaaaa"),
+        ("008", "back\\slash", "a]bc [a] a?b"),
+        ("009", "apple pie", "apple, bread, rice"),
+        ("010", "apple pie", "apple, bread, rice"),
+    ]
+    raw = io.StringIO(newline="")
+    writer = csv.writer(raw)
+    writer.writerow(FIELDS)
+    writer.writerows(rows)
+    data = raw.getvalue().encode()
+    full, compact = tmp_path / "full.sqlite", tmp_path / "compact.sqlite"
+    for path, layout in ((full, "stored"), (compact, "stored-compact")):
+        index.build_index(io.BytesIO(data), path, columns=FIELDS, title="name", fts_layout=layout)
+    queries = {"", "not-a-match", "a*b", "[foo]", "100%", "a_b", "literal?",
+               "a]bc", "a?b", "a" * 256, "STRASSE", "İSTANBUL", '"""quoted"""',
+               "line one\nline two", "apple pie\napple", "abcdbcd"}
+    for row in rows:
+        value = "\n".join(cell.casefold() for cell in row)
+        queries.update(value[i:i+n] for i in range(len(value))
+                       for n in range(1, min(7, len(value)-i) + 1))
+    with index.open_index(full) as baseline, index.open_index(compact) as candidate:
+        for query in sorted(queries):
+            for offset, limit in ((0, 100), (0, 1), (1, 1), (3, 2)):
+                expected = index.page(baseline, query, offset=offset, limit=limit)
+                for strategy in ("match", "glob", "like"):
+                    assert index.page(candidate, query, offset=offset, limit=limit,
+                                      compact_strategy=strategy) == expected, (strategy, query)
+        with pytest.raises(ValueError, match="strategy"):
+            index.page(candidate, "apple", compact_strategy="unknown")

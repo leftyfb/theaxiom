@@ -84,6 +84,9 @@ def worker(archive, dest, batch, cache, page_size, *, guarded=False, fts_layout=
     usage = resource.getrusage(resource.RUSAGE_SELF)
     with index.open_index(dest) as db:
         signature, query_seconds, selective_seconds = verify_queries(db, rows, fts_layout)
+        pattern_seconds = {}
+        if fts_layout == "stored-compact":
+            pattern_seconds = compare_pattern_queries(db, rows, signature)
     print(json.dumps(dict(batch_rows=batch, cache_kib=cache, page_size=page_size, rows=rows,
                           seconds=round(elapsed, 3), rows_per_second=round(rows / elapsed),
                           cpu_seconds=round(usage.ru_utime + usage.ru_stime, 3),
@@ -91,7 +94,7 @@ def worker(archive, dest, batch, cache, page_size, *, guarded=False, fts_layout=
                           signature=signature, sqlite=sqlite3.sqlite_version,
                           mode="managed" if guarded else "direct", filesystem=mount["type"],
                           fts_layout=fts_layout, query_seconds=query_seconds,
-                          selective_query_seconds=selective_seconds, timings={k: round(v, 6) if isinstance(v, float) else v for k, v in timings.items()})))
+                          selective_query_seconds=selective_seconds, pattern_query_seconds=pattern_seconds, timings={k: round(v, 6) if isinstance(v, float) else v for k, v in timings.items()})))
 
 
 BENCHMARK_QUERIES = (
@@ -134,6 +137,25 @@ def verify_queries(db, rows, layout):
         finally:
             index._compact_match = original
     return signature, seconds, selective
+
+
+def compare_pattern_queries(db, rows, baseline):
+    """Compare paired strategies on the same index; alternate cache order."""
+    results = {strategy: {} for strategy in ("match", "glob", "like")}
+    signatures = {strategy: [] for strategy in results}
+    for i, query in enumerate(BENCHMARK_QUERIES):
+        strategies = tuple(results)
+        strategies = strategies[i % 3:] + strategies[:i % 3]
+        for strategy in strategies:
+            start = time.perf_counter()
+            signatures[strategy].extend(index.page(db, query, offset=o, compact_strategy=strategy)
+                                        for o in (0, 20, 100))
+            results[strategy][query] = round(time.perf_counter() - start, 6)
+    for strategy, samples in signatures.items():
+        samples.extend(index.record(db, n) for n in (1, rows // 2, rows))
+        if hashlib.sha256(json.dumps(samples, ensure_ascii=False).encode()).hexdigest() != baseline:
+            raise ValueError("Pattern query results differ: " + strategy)
+    return results
 
 
 COPY_CHUNK = 4 * 1024**2
