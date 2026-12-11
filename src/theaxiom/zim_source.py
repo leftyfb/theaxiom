@@ -44,8 +44,8 @@ def candidate(config):
     if config["format"] == "pmtiles" and (not size or not (md5 or digest)):
         raise ValueError("PMTiles requires expected size and a publisher checksum")
     etag = config.get("map_etag", "")
-    if etag and (config["format"] != "zip" or not pdf_transport.STRONG_ETAG.fullmatch(etag)):
-        raise ValueError("GIS archive requires a valid strong ETag")
+    if etag and (config["format"] not in ({"zip"} | structured_source.FORMATS) or not pdf_transport.STRONG_ETAG.fullmatch(etag)):
+        raise ValueError("Archive requires a valid strong ETag")
     role = config.get("map_overlay", "")
     layer = config.get("map_overlay_layer", "")
     if role or layer or config.get("map_input_layer"):

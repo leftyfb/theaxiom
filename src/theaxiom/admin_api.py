@@ -326,7 +326,7 @@ def _update_stage(source):
     if replacement.get("state") == "verified" or (source.get("adapter") in document_replacement.FORMATS
             and replacement.get("state") == "rolled_back" and replacement.get("sha256")):
         return "publish"
-    if (not _update_notifications_disabled(source) and (check.get("state") == "update_available" or check.get("candidate_token")) and check.get("candidate_bytes")
+    if (not _update_notifications_disabled(source) and (check.get("state") == "update_available" or check.get("candidate_token") or check.get("candidate_snapshot")) and check.get("candidate_bytes")
             and replacement.get("state") in (None, "activated")):
         return "download"
     return None
@@ -471,7 +471,7 @@ def _source_update_summary(sources):
             continue
         result = source["update_check"] or {}
         state = result.get("state")
-        if state == "update_available" or result.get("candidate_token"):
+        if state == "update_available" or result.get("candidate_token") or result.get("candidate_snapshot"):
             available += 1
         elif (state == "representation_changed" or
               (state in (None, "unable_to_determine")
@@ -792,13 +792,51 @@ def _document_update_job(record, reviewed_digest, operation, *, previous=None):
                 configuration=payload, bytes=reservation)
 
 
+def _reviewed_structured_snapshot(record, reviewed_digest):
+    """Resolve explicit snapshot review from current installed-bound evidence."""
+    sid, config = record["source_id"], record["configuration"]
+    selected = update_discovery_config.settings(config)
+    live = zim_jobs.read(sid)
+    if (not selected["periodic"] or selected["method"] not in {"head", "content"}
+            or not live or live.get("state") != "completed" or live.get("verified") is not True
+            or not zim_jobs.matches(live, config) or not zim_jobs.installed(live, config)):
+        raise ValueError("Verified installed structured snapshot required")
+    base = live["artifact"]
+    evidence = update_check_store.load(sid, update_discovery_config.cache_identity(config, base["sha256"]))
+    size = evidence.get("candidate_bytes")
+    if (evidence.get("state") != "representation_changed" or evidence.get("stale")
+            or evidence.get("candidate_snapshot") != selected["method"]
+            or evidence.get("candidate_url") != config.get("source_url")
+            or type(size) is not int or not 0 < size <= zim_source.byte_limit(config["format"], config)):
+        raise ValueError("Snapshot evidence changed; check for updates again")
+    fields = {"source_url": config["source_url"], "expected_size_bytes": str(size),
+              "sha256": "", "publisher_sha1": "", "publisher_md5": "", "map_etag": ""}
+    if selected["method"] == "content":
+        candidate = evidence.get("candidate_sha256")
+        if (candidate != reviewed_digest or candidate == base["sha256"]
+                or not isinstance(candidate, str) or not re.fullmatch(r"[a-f0-9]{64}", candidate)
+                or size > 16 * 1024**2):
+            raise ValueError("Reviewed snapshot digest changed")
+        fields["sha256"] = candidate
+    else:
+        tag = evidence.get("candidate_etag")
+        if (reviewed_digest != evidence.get("candidate_token") or not isinstance(tag, str)
+                or not re.fullmatch(r'"[\x21\x23-\x7e]{1,200}"', tag) or tag == live.get("etag")):
+            raise ValueError("Reviewed snapshot validator changed")
+        fields["map_etag"] = tag
+    return fields, base, size
+
+
 def _publisher_update_job(record, reviewed_digest, operation, *, rollback_retry=None) -> dict[str, Any]:
     sid = record["source_id"]
     config = record["configuration"]
     if config["format"] in document_replacement.FORMATS:
         return _document_update_job(record, reviewed_digest, operation)
-    if config["format"] not in {"zim", "pmtiles", "zip"}:
+    structured = config["format"] in {"csv", "json"}
+    if config["format"] not in zim_source.ARCHIVE_FORMATS:
         raise ValueError("This source has no verifiable replacement workflow")
+    if structured and operation == "automatic-update":
+        raise ValueError("Structured snapshots require explicit review")
     current = zim_jobs.candidate_status(sid)
     reservation = 0
     if operation == "publish-update":
@@ -807,6 +845,12 @@ def _publisher_update_job(record, reviewed_digest, operation, *, rollback_retry=
         payload = config
     else:
         catalog_store.CatalogStore._validate_id(sid + "-candidate")
+        if structured:
+            fields, base, reservation = _reviewed_structured_snapshot(record, reviewed_digest)
+            if current and current["state"] != "activated":
+                raise ValueError("Resolve the existing replacement on its source card")
+            return dict(source_id=sid, title=record["profile"]["title"], operation=operation,
+                        configuration={"original": config, "fields": fields, "base": base}, bytes=reservation)
         if update_discovery_config.settings(config)["method"] not in {"kiwix", "archive", "builds", "gis"}:
             raise ValueError("Source does not use a versioned archive update method")
         update = kiwix_update_discovery.cached_checked_source(sid)
@@ -4494,6 +4538,13 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 if record and record["configuration"]["format"] in document_replacement.FORMATS:
                     job = _document_update_job(record, digest, "download-update")
                     job["configuration"]["trigger"] = "manual"
+                    settings = storage_settings.load_settings()
+                    available = _batch_available(settings, {record["configuration"]["format"]})
+                    ids = acquisition_queue.enqueue([job], available, settings)
+                    self._send_json(202, {"accepted": True, "job_id": ids[0]})
+                    return
+                if record and record["configuration"]["format"] in {"csv", "json"}:
+                    job = _publisher_update_job(record, digest, "download-update")
                     settings = storage_settings.load_settings()
                     available = _batch_available(settings, {record["configuration"]["format"]})
                     ids = acquisition_queue.enqueue([job], available, settings)

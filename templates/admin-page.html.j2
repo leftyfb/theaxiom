@@ -1870,7 +1870,7 @@
              masquerade as Download/Re-download/Update controls. #}
           {% if source.zim_download or (document and url_managed) %}
           <button class="button" type="button" data-review-zim-update
-                  {% if not source.update_check or (source.update_check.state != "update_available" and not source.update_check.candidate_token) or not source.update_check.candidate_bytes or (source.replacement and source.replacement.state != "activated") %} hidden{% endif %}
+                  {% if not source.update_check or (source.update_check.state != "update_available" and not source.update_check.candidate_token and not source.update_check.candidate_snapshot) or not source.update_check.candidate_bytes or (source.replacement and source.replacement.state != "activated") %} hidden{% endif %}
                   data-update-sha256="{{ (source.update_check.candidate_sha256 or source.update_check.candidate_sha1 or source.update_check.candidate_md5 or source.update_check.candidate_token) if source.update_check else '' }}"
                   data-update-bytes="{{ source.update_check.candidate_bytes if source.update_check else '' }}">
             Download update
@@ -2099,8 +2099,8 @@
           {% if url_managed %}<button type="button" class="button" data-document-capability-check>Recheck update capability</button>{% endif %}
         {% endif %}
         {% if source.zim_download or (document and url_managed) %}
-        <p class="source-note" data-field="update-details"{% if not source.update_check or source.update_check.state != "update_available" and not source.update_check.candidate_token %} hidden{% endif %}>
-        {% if source.update_check and (source.update_check.state == "update_available" or source.update_check.candidate_token) %}
+        <p class="source-note" data-field="update-details"{% if not source.update_check or source.update_check.state != "update_available" and not source.update_check.candidate_token and not source.update_check.candidate_snapshot %} hidden{% endif %}>
+        {% if source.update_check and (source.update_check.state == "update_available" or source.update_check.candidate_token or source.update_check.candidate_snapshot) %}
           {% if (source.automatic_update|default({})).policy == "disabled" %}Saved publisher result (updates disabled) · {% endif %}Installed edition: {{ source.update_check.installed_edition }} · Publisher edition: {{ source.update_check.candidate_edition }}
           {% if source.update_check.candidate_bytes %}
             · Estimated transfer and staging: {{ source.update_check.candidate_bytes | filesizeformat }}
@@ -5369,7 +5369,7 @@
                 update.candidate_sha256 ? 'SHA-256 ' + update.candidate_sha256 : update.candidate_sha1 ? 'SHA-1 ' + update.candidate_sha1 : update.candidate_md5 ? 'MD5 ' + update.candidate_md5 : ''
               ].filter(Boolean).join(' · ') : '';
             }
-            const hasUpdate = update?.state === "update_available" || !!update?.candidate_token;
+            const hasUpdate = update?.state === "update_available" || !!update?.candidate_token || !!update?.candidate_snapshot;
             if (source) card.dataset.updatePolicy = source.automatic_update?.policy || "";
             if (updateDetails) {
               updateDetails.hidden = !hasUpdate;
@@ -5381,7 +5381,7 @@
                 (Number.isSafeInteger(installed) && installed > 0 && Number.isSafeInteger(installed + incoming) ?
                   size(installed + incoming) : 'unknown') : '';
               updateDetails.textContent = hasUpdate
-                ? (card.dataset.updatePolicy === 'disabled' ? 'Saved publisher result (updates disabled) · ' : '') + (update.candidate_token ? 'Publisher file changed; newer edition not independently verified' : 'Installed edition: ' + (update.installed_edition || 'unknown') +
+                ? (card.dataset.updatePolicy === 'disabled' ? 'Saved publisher result (updates disabled) · ' : '') + ((update.candidate_token || update.candidate_snapshot) ? 'Publisher file changed; newer edition not independently verified' : 'Installed edition: ' + (update.installed_edition || 'unknown') +
                   ' · Publisher edition: ' + (update.candidate_edition || 'unknown')) +
                   estimate + ' · Candidate: ' + (update.candidate_url || 'unavailable') +
                   ' · The installed edition remains in service until you publish the verified update.'
@@ -5631,7 +5631,7 @@
           const disabled = auto.policy === "disabled";
           const pending = job && activeStates.includes(job.state) || activeStates.includes(replacement.state);
           const verified = source.installed_verified && (replacement.state === 'verified' || (['pdf','epub'].includes(source.adapter) && replacement.state === 'rolled_back' && !!replacement.sha256));
-          const available = !disabled && source.installed_verified && !update.stale && (update.state === 'update_available' || !!update.candidate_token) &&
+          const available = !disabled && source.installed_verified && !update.stale && (update.state === 'update_available' || !!update.candidate_token || !!update.candidate_snapshot) &&
             Number.isFinite(update.candidate_bytes) && update.candidate_bytes > 0 &&
             (!replacement.state || replacement.state === 'activated');
           const operation = pending || source.mutation_blocked ? null : verified ? 'publish-update' : available ? 'download-update' : null;
@@ -5646,7 +5646,7 @@
           else if (failedStates.includes(replacement.state)) {
             state = 'failed';
             if (replacement.state === 'rolled_back') label = 'Rolled back';
-          } else if (available) { state = 'available'; if (update.candidate_token) label = 'Publisher file changed · ready to download'; }
+          } else if (available) { state = 'available'; if (update.candidate_token || update.candidate_snapshot) label = 'Publisher file changed · ready to download'; }
           else if (job && failedStates.includes(job.state)) state = 'failed';
           else if (disabled && replacement.state === 'prepared') { state = 'unknown'; label = 'Update prepared · review source'; }
           else if (disabled) {
