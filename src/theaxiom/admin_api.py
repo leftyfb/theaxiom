@@ -301,7 +301,7 @@ def _public_acquisition(job):
 
 def _public_zim_replacement(candidate):
     """Expose only replacement UI fields, never internal rollback records."""
-    if candidate is None:
+    if candidate is None or (candidate["state"] == "equivalent" and candidate["equivalence_finalized"]):
         return None
     result = {key: candidate[key] for key in (
         "state", "downloaded_bytes", "expected_bytes", "error", "automatic_retry_count", "retry_delay_seconds",
@@ -373,7 +373,7 @@ def _update_header_summary(rows):
 def _header_update_status(catalog, *, archive_checks=None, document_checks=None):
     """Read bounded persisted update ledgers, without catalog presentation or discovery."""
     active = UPDATE_ACTIVE_LABELS.keys()
-    failed = {"failed", "interrupted", "cancelled", "paused", "rolled_back", "unavailable"}
+    failed = {"failed", "interrupted", "cancelled", "paused", "rolled_back", "unavailable", "equivalent"}
     latest = {job["source_id"]: job for job in acquisition_queue.latest_update_jobs()}
     rows = []
     for record in catalog["sources"]:
@@ -451,7 +451,7 @@ def _header_update_status(catalog, *, archive_checks=None, document_checks=None)
             "label": _update_status_label(state),
             "transfer": {key: replacement[key] for key in (
                 "state", "downloaded_bytes", "expected_bytes", "checksum_bytes", "checksum_pass",
-                "checksum_passes", "index_rows", "index_elapsed_seconds", "speed_bytes_per_second",
+                "checksum_passes", "index_rows", "index_phase", "index_elapsed_seconds", "speed_bytes_per_second",
                 "eta_seconds", "phase") if key in replacement},
             "error": replacement.get("error") or (job.get("detail") if state in failed else None),
         })
@@ -848,7 +848,7 @@ def _publisher_update_job(record, reviewed_digest, operation, *, rollback_retry=
         catalog_store.CatalogStore._validate_id(sid + "-candidate")
         if structured:
             fields, base, reservation = _reviewed_structured_snapshot(record, reviewed_digest)
-            if current and current["state"] != "activated":
+            if current and current["state"] != "activated" and not (current["state"] == "equivalent" and current["equivalence_finalized"]):
                 raise ValueError("Resolve the existing replacement on its source card")
             return dict(source_id=sid, title=record["profile"]["title"], operation=operation,
                         configuration={"original": config, "fields": fields, "base": base}, bytes=reservation)
@@ -895,14 +895,15 @@ def _prepare_queued_update(sid, record, revision, payload, *, automatic_job=None
             and current["base_artifact"] == payload["base"]):
         if automatic_job is not None and current.get("automatic_job") != automatic_job:
             raise ValueError("Replacement is not owned by this automatic attempt")
-        if record["configuration"] == original:
+        if record["configuration"] == original and current["state"] != "equivalent":
             SOURCE_CATALOG.mutate("edit", sid, fields, revision)
         return config, current
     live = zim_jobs.read(sid)
     if not live or live.get("artifact") != payload["base"]:
         raise ValueError("Installed archive changed after queuing")
     supersede = payload.get("supersede_rollback")
-    if current and current["state"] != "activated" and not supersede:
+    if (current and current["state"] != "activated" and not supersede
+            and not (current["state"] == "equivalent" and current["equivalence_finalized"])):
         raise ValueError("Another replacement already exists")
     if current and current["configuration"] == zim_jobs.identity(config):
         raise ValueError("The reviewed edition is already installed")
@@ -1360,6 +1361,45 @@ def _execute_document_update(job, payload, stopping, shutdown):
         return "deferred", "Waiting for source archive worker or storage maintenance"
 
 
+def _finish_equivalent_update(sid, config):
+    with publication.LOCK:
+        def restore_profile(live):
+            catalog = SOURCE_CATALOG.get()
+            record = next((row for row in catalog["sources"] if row["source_id"] == sid), None)
+            if not record or zim_jobs.identity(record["configuration"]) not in (zim_jobs.identity(config), live["configuration"]):
+                raise ValueError("Source configuration changed; equivalent update requires review")
+            fields = {key: live["configuration"].get(key, "") for key in
+                      ("source_url", "expected_size_bytes", "sha256", "publisher_sha1", "publisher_md5", "map_etag")
+                      if key in live["configuration"] or key in record["configuration"]}
+            if any(record["configuration"].get(key, "") != value for key, value in fields.items()):
+                SOURCE_CATALOG.mutate("edit", sid, fields, catalog["revision"])
+        try:
+            live = zim_jobs.finish_equivalent_candidate(sid, config, restore_profile=restore_profile)
+        except BlockingIOError:
+            return "running", ""
+        catalog = SOURCE_CATALOG.get()
+        record = next(row for row in catalog["sources"] if row["source_id"] == sid)
+        selected = update_discovery_config.settings(record["configuration"])
+        if (selected["endpoint"] == live["configuration"]["source_url"]
+                and (selected["method"] == "head" and config.get("map_etag")
+                     or selected["method"] == "content" and config.get("sha256"))):
+            cache_id = update_discovery_config.cache_identity(record["configuration"], live["artifact"]["sha256"])
+            observed = update_check_store.load(sid, cache_id)
+            # Only replace the discovery evidence for the representation we
+            # actually compared. A newer publisher check (or pending recheck)
+            # must not be overwritten by a late completion of this transfer.
+            if (observed.get("state") == "representation_changed"
+                    and observed.get("candidate_url") == live["configuration"]["source_url"]
+                    and str(observed.get("candidate_bytes")) == config.get("expected_size_bytes")
+                    and (selected["method"] == "head" and observed.get("candidate_etag") == config.get("map_etag")
+                         or selected["method"] == "content" and observed.get("candidate_sha256") == config.get("sha256"))
+                    and type(observed.get("checked_at")) in (int, float)):
+                update_check_store.save(sid, cache_id, dict(state="representation_unchanged",
+                    evidence="Complete expanded content matches installed archive; index and publication retained"),
+                    now=observed["checked_at"])
+        return "completed", "Dataset content unchanged; existing archive and index retained"
+
+
 def _execute_batch_job(job, stopping, shutdown):
     sid, operation = job["source_id"], job["operation"]
     recovering = job["state"] == "running"
@@ -1463,6 +1503,8 @@ def _execute_batch_job(job, stopping, shutdown):
             finished = "verified" if replacement else "completed"
             if current and current["configuration"] != zim_jobs.identity(config):
                 raise ValueError("ZIM job configuration changed")
+            if current and current["state"] == "equivalent" and operation == "download-update":
+                return _finish_equivalent_update(sid, config)
             if current and current["state"] == finished:
                 return "completed", "Replacement ready for activation" if replacement else ""
             if stopping() and not (current and current["state"] in zim_jobs.ACTIVE):
@@ -1488,7 +1530,8 @@ def _execute_batch_job(job, stopping, shutdown):
                 try:
                     if replacement:
                         zim_jobs.start_candidate_acquisition(sid, config, activity_trigger="batch",
-                            **({"recovering": True} if current and current.get("restart_pending") else {}))
+                            **({"recovering": True} if current and current.get("restart_pending") else {}),
+                            **({"compare_equivalent": True} if operation == "download-update" and kind == "csv" and config.get("data_index") else {}))
                     else:
                         if current and current.get("restart_pending"):
                             if retained and retained == current.get("expected_bytes"):
@@ -1511,6 +1554,8 @@ def _execute_batch_job(job, stopping, shutdown):
         if not current:
             raise ValueError("ZIM job record unavailable")
         if current["state"] not in zim_jobs.ACTIVE:
+            if current["state"] == "equivalent" and operation == "download-update":
+                return _finish_equivalent_update(sid, config)
             if current["state"] == finished:
                 return "completed", "Replacement ready for activation" if replacement else ""
             state = current["state"] if current["state"] in {"failed", "cancelled"} else "interrupted"
@@ -4145,6 +4190,11 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                                 configuration=replacement["configuration"], artifact=replacement["artifact"])
             elif replacement["state"] == "rolled_back":
                 expected = replacement["previous_job"]
+            elif (replacement["state"] == "equivalent" and replacement["equivalence_finalized"]
+                    and job and job.get("artifact") == replacement["base_artifact"]
+                    and job.get("configuration") == replacement["equivalence"]["base_configuration"]
+                    and not zim_jobs.staged_present(sid + "-candidate")):
+                expected = job
             else:
                 raise BlockingIOError("ZIM replacement unresolved")
             if job != expected:
@@ -4630,7 +4680,17 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 elif operation == "zim-replacement-cancel":
                     result = zim_jobs.cancel_candidate_acquisition(sid, record["configuration"])
                 elif operation == "zim-replacement-download":
-                    result = zim_jobs.start_candidate_acquisition(sid, record["configuration"])
+                    candidate = zim_jobs.read_candidate(sid)
+                    if candidate and candidate["state"] == "equivalent":
+                        if any(row["source_id"] == sid and row["state"] in acquisition_queue.PENDING
+                               for row in acquisition_queue.status()):
+                            raise ValueError("Equivalent update is being finalized by the queue")
+                        state, detail = _finish_equivalent_update(sid, candidate["configuration"])
+                        if state != "completed":
+                            raise BlockingIOError("Replacement worker is still running")
+                        result = {"accepted": True, "source_id": sid, "state": "equivalent", "detail": detail}
+                    else:
+                        result = zim_jobs.start_candidate_acquisition(sid, record["configuration"])
                 elif operation == "zim-replacement-restart":
                     result = zim_jobs.start_candidate_acquisition(sid, record["configuration"], restart=True)
                 elif operation == "zim-replacement-activate":

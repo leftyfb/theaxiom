@@ -265,6 +265,10 @@ def complete_pinned_staging(config, offset, *, validator=None, observed_total=No
     if expected and offset == expected and (digest or publisher_sha1(config) or publisher_md5(config)):
         return True
     from . import pdf_transport, tnm_catalog
+    if (config["format"] in structured_source.FORMATS and config.get("map_etag")
+            and pdf_transport.STRONG_ETAG.fullmatch(validator or "")
+            and config["map_etag"] == validator and expected and offset == observed_total == expected):
+        return True
     return bool(config["format"] == "zip" and tnm_catalog.official_archive_url(config["source_url"])
                 and pdf_transport.STRONG_ETAG.fullmatch(validator or "")
                 and (not config.get("map_etag") or config["map_etag"] == validator)
@@ -275,7 +279,8 @@ def complete_pinned_staging(config, offset, *, validator=None, observed_total=No
 def download_resumable(source_id, config, *, offset=0, validator=None,
                        progress=lambda current, total, metadata: None,
                        stopped=lambda: False, promote_lock=None, promoting=lambda artifact, identity: None,
-                       staging_id=None, write_lock=nullcontext, restart_from=0, observed_total=None):
+                       staging_id=None, write_lock=nullcontext, restart_from=0, observed_total=None,
+                       compare_equivalent=None):
     """Persist source-scoped staged bytes and validate any resumed response before appending.
 
     An automatic restart without a validator may truncate only its matching,
@@ -337,7 +342,8 @@ def download_resumable(source_id, config, *, offset=0, validator=None,
                     fd, staging, library, name, source_id, url, offset,
                     expected_digest, check_mount, available, stopped,
                     promote_lock, promoting, progress, expected_sha1=publisher_sha1(config),
-                    kind=kind, expected_md5=publisher_md5(config), configuration=config)
+                    kind=kind, expected_md5=publisher_md5(config), configuration=config,
+                    compare_equivalent=compare_equivalent)
             if available() < max(0, (expected or offset + minimum_bytes(kind)) - offset):
                 raise ValueError("Insufficient writable ZIM storage capacity")
             if stopped():
@@ -413,7 +419,8 @@ def download_resumable(source_id, config, *, offset=0, validator=None,
                     return _verify_and_promote(
                         fd, staging, library, name, source_id, url, count,
                         expected_digest, check_mount, available, stopped,
-                        promote_lock, promoting, progress, expected_sha1=publisher_sha1(config), kind=kind, expected_md5=publisher_md5(config), configuration=config)
+                        promote_lock, promoting, progress, expected_sha1=publisher_sha1(config), kind=kind, expected_md5=publisher_md5(config), configuration=config,
+                        compare_equivalent=compare_equivalent)
 
         finally:
             os.close(fd)
@@ -421,7 +428,8 @@ def download_resumable(source_id, config, *, offset=0, validator=None,
 
 def _verify_and_promote(fd, staging, library, name, source_id, url, count,
                         expected_digest, check_mount, available, stopped,
-                        promote_lock, promoting, progress, *, expected_sha1="", kind="zim", expected_md5="", configuration=None):
+                        promote_lock, promoting, progress, *, expected_sha1="", kind="zim", expected_md5="", configuration=None,
+                        compare_equivalent=None):
     """Verify a staged inode and promote it without copying archive bytes."""
     from contextlib import nullcontext
     check_mount()
@@ -436,6 +444,7 @@ def _verify_and_promote(fd, staging, library, name, source_id, url, count,
             last_report = now
 
     report_checksum(0, 1, boundary=True)
+    initial = os.fstat(fd)
     with os.fdopen(os.dup(fd), "rb") as target:
         target.seek(0)
         sha = hashlib.sha256()
@@ -489,7 +498,29 @@ def _verify_and_promote(fd, staging, library, name, source_id, url, count,
                 index_sample["index_phase"] = name
                 emit_index()
 
-            emit_index()
+            if compare_equivalent is not None:
+                from . import structured_index
+                report_phase("comparing")
+                try:
+                    proof = compare_equivalent(target, library, digest, report_phase)
+                except structured_index.Cancelled as exc:
+                    raise TransferStopped() from exc
+                if proof is not None:
+                    with promote_lock if promote_lock is not None else nullcontext():
+                        check_mount()
+                        if stopped():
+                            raise TransferStopped()
+                        current = os.fstat(fd)
+                        if ((initial.st_dev, initial.st_ino, initial.st_size, initial.st_mtime_ns, initial.st_ctime_ns)
+                                != (current.st_dev, current.st_ino, current.st_size, current.st_mtime_ns, current.st_ctime_ns)
+                                or current.st_nlink != 1 or current.st_size != count):
+                            raise ValueError("Staged archive changed during content comparison")
+                        os.fsync(fd)
+                        return {"equivalent": proof}
+                target.seek(0)
+                report_phase("preparing")
+            else:
+                emit_index()
             prepare_structured(target, configuration, library, source_id, digest,
                                available=available, check_mount=check_mount,
                                stopped=stopped, progress=report_index, phase=report_phase)

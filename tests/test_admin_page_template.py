@@ -534,7 +534,8 @@ def test_replacement_controls_are_independent_of_old_acquisition_status():
                            source_url="https://example.org/new.zim")])
     assert "op !== 'cancel' && blocked && source?.acquisition?.state !== 'completed'" not in page
     assert "op === 'prepare' && !source?.replacement_available" in page
-    assert "op === 'download' && !['prepared','failed','interrupted','cancelled'].includes(replacementState)" in page
+    assert "op === 'download' && !['prepared','failed','interrupted','cancelled','equivalent'].includes(replacementState)" in page
+    assert "Finish unchanged update" in page
 
 
 def test_failed_replacement_discard_requires_safe_retirement_flag():

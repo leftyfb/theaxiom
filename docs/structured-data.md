@@ -119,3 +119,17 @@ those defaults. The next experiment compares 4, 8, 16 and 32 KiB SQLite page
 sizes at the existing batch and cache sizes. The production page size remains
 4 KiB. Index progress reports distinct preparation, rows, relationships,
 finalization, syncing and promotion phases; no guessed row total or ETA.
+
+
+### Equivalent structured replacements
+
+Reviewed queued indexed CSV updates with unchanged exact origin and import projection
+may compare complete expanded plain/gzip content before building a search index.
+The installed compressed archive is independently hashed and its existing index
+must have the exact archive/projection binding. When expanded byte identity
+matches, a durable no-op candidate record binds the reviewed representation to
+the original serving archive; the queue restores the original catalog pins and
+removes only the matching staged inode. Later discovery recognizes that verified
+representation without changing the original acquisition ETag. A new or changed
+representation still requires normal review and verification. ZIP comparisons
+are not yet supported. Unattended structured update policies remain disabled.
