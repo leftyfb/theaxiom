@@ -794,6 +794,7 @@ def _document_update_job(record, reviewed_digest, operation, *, previous=None):
 
 def _reviewed_structured_snapshot(record, reviewed_digest):
     """Resolve explicit snapshot review from current installed-bound evidence."""
+    from . import structured_update_discovery
     sid, config = record["source_id"], record["configuration"]
     selected = update_discovery_config.settings(config)
     live = zim_jobs.read(sid)
@@ -821,7 +822,7 @@ def _reviewed_structured_snapshot(record, reviewed_digest):
     else:
         tag = evidence.get("candidate_etag")
         if (reviewed_digest != evidence.get("candidate_token") or not isinstance(tag, str)
-                or not re.fullmatch(r'"[\x21\x23-\x7e]{1,200}"', tag) or tag == live.get("etag")):
+                or not re.fullmatch(r'"[\x21\x23-\x7e]{1,200}"', tag) or tag == structured_update_discovery.installed_etag(live)):
             raise ValueError("Reviewed snapshot validator changed")
         fields["map_etag"] = tag
     return fields, base, size

@@ -36,6 +36,23 @@ def _content_digest(url):
     return digest.hexdigest(), count
 
 
+def installed_etag(job):
+    """Resolve a verified installed snapshot's capture-time validator.
+
+    Activation historically omits transfer metadata from the serving job.
+    A reviewed strong ETag in the installed acquisition configuration was
+    enforced by the downloader. Never infer a validator from current HEAD
+    metadata or from an uninstalled catalog configuration.
+    """
+    tag = job.get("etag")
+    pinned = job.get("configuration", {}).get("map_etag")
+    if tag:
+        return tag if isinstance(tag, str) and pdf_transport.STRONG_ETAG.fullmatch(tag) and (not pinned or tag == pinned) else None
+    if isinstance(pinned, str) and pdf_transport.STRONG_ETAG.fullmatch(pinned):
+        return pinned
+    return None
+
+
 def check_installed_structured(record, *, probe=None, content_digest=None, persist=True, installed_only=False):
     if not isinstance(record, dict) or not isinstance(record.get("configuration"), dict):
         return dict(UNKNOWN)
@@ -55,7 +72,7 @@ def check_installed_structured(record, *, probe=None, content_digest=None, persi
         url = job["configuration"]["source_url"]
         cache_id = update_discovery_config.cache_identity(config, digest)
         recheck = update_check_store.pending_recheck_token(sid)
-        etag = job.get("etag")
+        etag = installed_etag(job)
         if selected["method"] == "content":
             if (not selected["periodic"] or selected["endpoint"] != url
                     or type(artifact.get("bytes")) is not int
