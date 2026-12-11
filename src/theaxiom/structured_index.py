@@ -552,24 +552,37 @@ def _compact_match(query):
     return " AND ".join('"' + token.replace('"', '""') + '"' for token in trigrams)
 
 
-def page(db, query="", *, offset=0, limit=20):
+def page(db, query="", *, offset=0, limit=20, compact_strategy="match"):
     """Return bounded rows and has_more without counting all matches."""
     if (not isinstance(query, str) or not _valid_text(query, 256)
             or type(offset) is not int or not 0 <= offset <= MAX_ROWS
             or type(limit) is not int or not 1 <= limit <= 100):
         raise ValueError("Invalid indexed data query")
+    if compact_strategy not in ("match", "glob", "like"):
+        raise ValueError("Invalid compact search strategy")
     query = query.casefold()
     layout = db.execute("SELECT value FROM metadata WHERE key='fts_layout'").fetchone() if query else None
     contentless = layout is not None and layout[0] == "contentless"
     if len(query) >= 3:
-        phrase = (_compact_match(query) if layout is not None and layout[0] == "stored-compact"
-                  else '"' + query.replace('"', '""') + '"')
+        compact = layout is not None and layout[0] == "stored-compact"
+        # Experimental strategies: SQLite can accelerate trigram GLOB/LIKE
+        # without positional postings. Never interpret user metacharacters
+        # as wildcards; fall back to MATCH when a literal pattern is unsafe.
+        # LIKE ESCAPE disables FTS5 pattern acceleration. The instr check
+        # also preserves Unicode casefold semantics and exact substrings.
+        if compact and compact_strategy == "glob" and not any(c in query for c in "*?["):
+            constraint, term = "lookup.text GLOB ?", "*" + query + "*"
+        elif compact and compact_strategy == "like" and not any(c in query for c in "%_"):
+            constraint, term = "lookup.text LIKE ?", "%" + query + "%"
+        else:
+            constraint = "lookup MATCH ?"
+            term = _compact_match(query) if compact else '"' + query.replace('"', '""') + '"'
         predicate = ("instr(axiom_search_text(records.cells), ?) > 0" if contentless
                      else "instr(lookup.text, ?) > 0")
         rows = db.execute(
             "SELECT records.id, records.cells FROM lookup JOIN records ON records.id=lookup.rowid "
-            "WHERE lookup MATCH ? AND " + predicate + " ORDER BY lookup.rowid LIMIT ? OFFSET ?",
-            (phrase, query, limit + 1, offset))
+            "WHERE " + constraint + " AND " + predicate + " ORDER BY lookup.rowid LIMIT ? OFFSET ?",
+            (term, query, limit + 1, offset))
     elif query:
         if contentless:
             rows = db.execute(
