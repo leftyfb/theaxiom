@@ -338,13 +338,15 @@ def build_index(archive, destination, *, columns, title, delimiter=",",
                 compression="none", member="", relations=(), stop=lambda: False,
                 progress=lambda rows, expanded: None, phase=lambda name: None,
                 expanded_limit=MAX_EXPANDED_BYTES, index_limit=MAX_INDEX_BYTES,
-                row_limit=MAX_ROWS, archive_digest="", timings=None):
+                row_limit=MAX_ROWS, archive_digest="", timings=None, fts_layout="stored"):
     """Import a seekable verified archive into a new, bounded local SQLite file.
 
     No SQL identifiers are derived from publisher field names. Input and
     output limits are independent; failures remove only our new staging file.
     Progress counts imported rows and selected UTF-8 field bytes (not wire bytes).
     """
+    if fts_layout not in ("stored", "contentless"):
+        raise ValueError("Unsupported FTS storage layout")
     started = time.perf_counter()
     profile = dict(read_project_seconds=0.0, records_insert_seconds=0.0,
                    fts_insert_seconds=0.0, progress_seconds=0.0, primary_batches=0)
@@ -385,8 +387,11 @@ def build_index(archive, destination, *, columns, title, delimiter=",",
         db.executescript("""
             CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE records(id INTEGER PRIMARY KEY, cells TEXT NOT NULL);
-            CREATE VIRTUAL TABLE lookup USING fts5(text, tokenize='trigram');
         """)
+        if fts_layout == "contentless":
+            db.execute("CREATE VIRTUAL TABLE lookup USING fts5(text, content='', tokenize='trigram')")
+        else:
+            db.execute("CREATE VIRTUAL TABLE lookup USING fts5(text, tokenize='trigram')")
         db.execute("PRAGMA user_version=" + str(SCHEMA_VERSION))
         count = expanded = 0
         batch = []
@@ -459,6 +464,7 @@ def build_index(archive, destination, *, columns, title, delimiter=",",
         db.executemany("INSERT INTO metadata VALUES (?, ?)", [
             ("columns", json.dumps(columns)), ("title", title), ("count", str(count)),
             ("relations", json.dumps(specs)),
+            ("fts_layout", fts_layout),
             ("archive_digest", archive_digest),
             ("import_digest", import_digest(columns=columns, title=title, delimiter=delimiter,
                 compression=compression, member=member, relations=specs)),
@@ -506,6 +512,14 @@ def open_index(path, *, deadline=None, expected_binding=None):
             db.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
         if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
             raise ValueError("Unsupported structured index schema")
+        layout = db.execute("SELECT value FROM metadata WHERE key='fts_layout'").fetchone()
+        if layout is not None and layout[0] not in ("stored", "contentless"):
+            raise ValueError("Unsupported FTS storage layout")
+        if layout is not None and layout[0] == "contentless":
+            # A contentless FTS table returns NULL for indexed text. Recover
+            # precisely the original newline-separated casefolded projection
+            # from trusted records, without a second copy on disk.
+            db.create_function("axiom_search_text", 1, _search_text, deterministic=True)
         if expected_binding is not None:
             values = dict(db.execute("SELECT key, value FROM metadata WHERE key IN ('archive_digest', 'import_digest')"))
             if (values.get("archive_digest"), values.get("import_digest")) != expected_binding:
@@ -521,6 +535,10 @@ def metadata(db):
             "title": values["title"], "count": int(values["count"])}
 
 
+def _search_text(cells):
+    return "\n".join(c.casefold() for c in json.loads(cells))
+
+
 def page(db, query="", *, offset=0, limit=20):
     """Return bounded rows and has_more without counting all matches."""
     if (not isinstance(query, str) or not _valid_text(query, 256)
@@ -528,17 +546,26 @@ def page(db, query="", *, offset=0, limit=20):
             or type(limit) is not int or not 1 <= limit <= 100):
         raise ValueError("Invalid indexed data query")
     query = query.casefold()
+    layout = db.execute("SELECT value FROM metadata WHERE key='fts_layout'").fetchone() if query else None
+    contentless = layout is not None and layout[0] == "contentless"
     if len(query) >= 3:
         phrase = '"' + query.replace('"', '""') + '"'
+        predicate = ("instr(axiom_search_text(records.cells), ?) > 0" if contentless
+                     else "instr(lookup.text, ?) > 0")
         rows = db.execute(
             "SELECT records.id, records.cells FROM lookup JOIN records ON records.id=lookup.rowid "
-            "WHERE lookup MATCH ? AND instr(lookup.text, ?) > 0 ORDER BY lookup.rowid LIMIT ? OFFSET ?",
+            "WHERE lookup MATCH ? AND " + predicate + " ORDER BY lookup.rowid LIMIT ? OFFSET ?",
             (phrase, query, limit + 1, offset))
     elif query:
-        rows = db.execute(
-            "SELECT records.id, records.cells FROM lookup JOIN records ON records.id=lookup.rowid "
-            "WHERE instr(lookup.text, ?) > 0 ORDER BY lookup.rowid LIMIT ? OFFSET ?",
-            (query, limit + 1, offset))
+        if contentless:
+            rows = db.execute(
+                "SELECT id, cells FROM records WHERE instr(axiom_search_text(cells), ?) > 0 "
+                "ORDER BY id LIMIT ? OFFSET ?", (query, limit + 1, offset))
+        else:
+            rows = db.execute(
+                "SELECT records.id, records.cells FROM lookup JOIN records ON records.id=lookup.rowid "
+                "WHERE instr(lookup.text, ?) > 0 ORDER BY lookup.rowid LIMIT ? OFFSET ?",
+                (query, limit + 1, offset))
     else:
         rows = db.execute("SELECT id, cells FROM records ORDER BY id LIMIT ? OFFSET ?",
                           (limit + 1, offset))

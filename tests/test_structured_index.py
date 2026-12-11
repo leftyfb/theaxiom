@@ -1,4 +1,5 @@
 """Offline regression tests for the streaming structured index primitive."""
+import csv
 import gzip
 import io
 import sqlite3
@@ -238,3 +239,61 @@ def test_projection_bounds_entire_row_and_preserves_relationship_keys():
     assert all(len(c) <= index.MAX_CELL_CHARS for c in projected)
     with pytest.raises(ValueError, match="relationship key"):
         index._project_cells(["bad\x00key", "text"], ["identifier", "a"], {"identifier"})
+
+
+@pytest.mark.parametrize("kind", ["none", "gzip", "zip"])
+def test_experimental_contentless_fts_matches_stored_literal_search(tmp_path, kind):
+    output = io.StringIO(newline="")
+    writer = csv.writer(output, delimiter="\t")
+    writer.writerow(FIELDS)
+    rows = [
+        ("001", "Straße Café", "Crème brûlée"),
+        ("002", 'a "quoted" name', "water"),
+        ("003", "A\nB", "other"),
+        ("004", "Apple", "bread"),
+        ("005", "CAFE", "foo OR bar"),
+        ("006", "cafe\u0301", "ß"),
+        ("007", "🍎 apples", "漢字かな"),
+        ("008", "", ""),
+    ]
+    writer.writerows(rows)
+    data = output.getvalue().encode("utf-8")
+    settings = dict(columns=FIELDS, title="name", delimiter="\t", compression=kind,
+                    member="edition/foods.tsv" if kind == "zip" else "", archive_digest="a" * 64)
+    old, new = tmp_path / "stored.sqlite", tmp_path / "contentless.sqlite"
+    index.build_index(archive(kind, data), old, **settings)
+    index.build_index(archive(kind, data), new, **settings, fts_layout="contentless")
+    # Legacy indexes did not carry the optional layout marker.
+    with sqlite3.connect(old) as db:
+        db.execute("DELETE FROM metadata WHERE key='fts_layout'")
+    binding = ("a" * 64, index.import_digest(**{k:v for k,v in settings.items() if k != "archive_digest"}))
+    with index.open_index(old, expected_binding=binding) as a, index.open_index(new, expected_binding=binding) as b:
+        assert index.metadata(a) == index.metadata(b)
+        assert b.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+        assert b.execute("SELECT text FROM lookup WHERE rowid=1").fetchone()[0] is None
+        for query in ("", "a", "ss", "STRASSE", "CAFÉ", "cafe", "\u0301", "漢字", "漢字かな", "🍎",
+                      '"quoted"', "foo OR bar", "apple\nbread", "a\nb", "\n", "zz", "001"):
+            expected = [(i, row) for i, row in enumerate(rows, 1)
+                        if query.casefold() in "\n".join(c.casefold() for c in row)]
+            for offset in (0, 1, 3):
+                for limit in (1, 20):
+                    assert index.page(b, query, offset=offset, limit=limit) == index.page(a, query, offset=offset, limit=limit)
+            assert index.page(b, query)[0] == expected
+        for n in range(1, len(rows) + 2):
+            assert index.record(a, n) == index.record(b, n)
+
+
+def test_experimental_layout_is_opt_in_and_unknown_layout_refused(tmp_path):
+    dest = tmp_path / "index.sqlite"
+    with pytest.raises(ValueError, match="Unsupported FTS"):
+        index.build_index(archive("gzip"), dest, columns=FIELDS, title="name",
+                          delimiter="\t", compression="gzip", fts_layout="unknown")
+    assert not dest.exists()
+    index.build_index(archive("gzip"), dest, columns=FIELDS, title="name",
+                      delimiter="\t", compression="gzip")
+    with sqlite3.connect(dest) as db:
+        assert db.execute("SELECT value FROM metadata WHERE key='fts_layout'").fetchone() == ("stored",)
+        db.execute("UPDATE metadata SET value='unknown' WHERE key='fts_layout'")
+    with pytest.raises(ValueError, match="Unsupported FTS"):
+        with index.open_index(dest):
+            pytest.fail("Unknown storage layout must not be served")

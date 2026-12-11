@@ -34,7 +34,7 @@ def generate(path, rows):
             raw.write(("\t".join(line) + "\n").encode())
 
 
-def worker(archive, dest, batch, cache, page_size, *, guarded=False):
+def worker(archive, dest, batch, cache, page_size, *, guarded=False, fts_layout="stored"):
     index.BATCH_ROWS, index.CACHE_KIB, index.PAGE_SIZE = batch, cache, page_size
     timings = {}
     projection = dict(columns=FIELDS, title="name", delimiter="\t", compression="gzip")
@@ -59,6 +59,8 @@ def worker(archive, dest, batch, cache, page_size, *, guarded=False):
         if available() < 2 * 1024**3:
             raise ValueError("Benchmark needs at least 2 GiB above scratch reserve")
         if guarded:
+            if fts_layout != "stored":
+                raise ValueError("Experimental layout is restricted to direct scratch builds")
             with archive.open("rb") as source:
                 digest = hashlib.file_digest(source, "sha256").hexdigest()
             start = time.monotonic()
@@ -72,14 +74,18 @@ def worker(archive, dest, batch, cache, page_size, *, guarded=False):
             start = time.monotonic()
             with archive.open("rb") as source:
                 rows = index.build_index(source, dest, **projection,
-                                         index_limit=min(available(), index.MAX_INDEX_BYTES), timings=timings)
+                                         index_limit=min(available(), index.MAX_INDEX_BYTES), timings=timings,
+                                         fts_layout=fts_layout)
             elapsed = time.monotonic() - start
     finally:
         os.close(fd)
     usage = resource.getrusage(resource.RUSAGE_SELF)
     with index.open_index(dest) as db:
-        samples = [index.page(db, q, offset=o) for q in ("", "apple", "brand 17", "oa")
-                   for o in (0, 20, 100)]
+        samples, query_seconds = [], {}
+        for query in ("", "apple", "brand 17", "oa", "zz", "not-a-match", "apple\\nbread"):
+            start_query = time.perf_counter()
+            samples.extend(index.page(db, query, offset=o) for o in (0, 20, 100))
+            query_seconds[query] = round(time.perf_counter() - start_query, 6)
         samples.extend(index.record(db, n) for n in (1, rows // 2, rows))
         signature = hashlib.sha256(json.dumps(samples, ensure_ascii=False).encode()).hexdigest()
         integrity = db.execute("PRAGMA quick_check").fetchone()[0]
@@ -91,6 +97,7 @@ def worker(archive, dest, batch, cache, page_size, *, guarded=False):
                           peak_rss_kib=usage.ru_maxrss, index_bytes=dest.stat().st_size,
                           signature=signature, sqlite=sqlite3.sqlite_version,
                           mode="managed" if guarded else "direct", filesystem=mount["type"],
+                          fts_layout=fts_layout, query_seconds=query_seconds,
                           timings={k: round(v, 6) if isinstance(v, float) else v for k, v in timings.items()})))
 
 
@@ -99,13 +106,17 @@ def main():
     parser.add_argument("--directory", type=Path, default=Path(tempfile.gettempdir()))
     parser.add_argument("--rows", type=int, default=100000)
     parser.add_argument("--repeats", type=int, default=2)
-    parser.add_argument("--profile", action="store_true", help="Compare direct and managed writer at baseline settings")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--profile", action="store_true", help="Compare direct and managed writer at baseline settings")
+    modes.add_argument("--fts", action="store_true", help="Compare stored and contentless FTS layouts on scratch")
+    parser.add_argument("--fts-layout", choices=("stored", "contentless"), default="stored", help=argparse.SUPPRESS)
     parser.add_argument("--guarded", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--worker", nargs=5, metavar=("ARCHIVE", "DEST", "BATCH", "CACHE", "PAGE_SIZE"))
     args = parser.parse_args()
     if args.worker:
         archive, dest, batch, cache, page_size = args.worker
-        worker(Path(archive), Path(dest), int(batch), int(cache), int(page_size), guarded=args.guarded)
+        worker(Path(archive), Path(dest), int(batch), int(cache), int(page_size), guarded=args.guarded,
+               fts_layout=args.fts_layout)
         return
     if not 100 <= args.rows <= 1000000 or not 1 <= args.repeats <= 3:
         parser.error("rows must be 100–1000000 and repeats 1–3")
@@ -120,14 +131,19 @@ def main():
         baseline = None
         for repeat in range(args.repeats):
             # Reverse order on alternate runs to reduce warm-cache order bias.
-            configs = ([(500, 32768, 4096, False), (500, 32768, 4096, True)]
-                       if args.profile else [(*config, False) for config in CONFIGS])
-            for batch, cache, page_size, guarded in (configs if repeat % 2 == 0 else reversed(configs)):
+            if args.fts:
+                configs = [(500, 32768, 4096, False, layout) for layout in ("stored", "contentless")]
+            elif args.profile:
+                configs = [(500, 32768, 4096, guarded, "stored") for guarded in (False, True)]
+            else:
+                configs = [(*config, False, "stored") for config in CONFIGS]
+            for batch, cache, page_size, guarded, layout in (configs if repeat % 2 == 0 else reversed(configs)):
                 with tempfile.TemporaryDirectory(prefix="run-", dir=root) as run:
                     dest = Path(run) / "index.sqlite"
                     result = json.loads(subprocess.check_output(
                         [sys.executable, __file__, "--worker", str(archive), str(dest),
-                         str(batch), str(cache), str(page_size)] + (["--guarded"] if guarded else []), text=True))
+                         str(batch), str(cache), str(page_size), "--fts-layout", layout]
+                        + (["--guarded"] if guarded else []), text=True))
                 if baseline is None:
                     baseline = result["signature"]
                 if result["signature"] != baseline or result["rows"] != args.rows:
