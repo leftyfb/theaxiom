@@ -345,7 +345,7 @@ def build_index(archive, destination, *, columns, title, delimiter=",",
     output limits are independent; failures remove only our new staging file.
     Progress counts imported rows and selected UTF-8 field bytes (not wire bytes).
     """
-    if fts_layout not in ("stored", "contentless"):
+    if fts_layout not in ("stored", "contentless", "stored-compact"):
         raise ValueError("Unsupported FTS storage layout")
     started = time.perf_counter()
     profile = dict(read_project_seconds=0.0, records_insert_seconds=0.0,
@@ -390,6 +390,10 @@ def build_index(archive, destination, *, columns, title, delimiter=",",
         """)
         if fts_layout == "contentless":
             db.execute("CREATE VIRTUAL TABLE lookup USING fts5(text, content='', tokenize='trigram')")
+        elif fts_layout == "stored-compact":
+            # Benchmark-only layout: retain searchable text, omit positional
+            # postings. Exact substring filtering remains authoritative.
+            db.execute("CREATE VIRTUAL TABLE lookup USING fts5(text, tokenize='trigram', detail=none)")
         else:
             db.execute("CREATE VIRTUAL TABLE lookup USING fts5(text, tokenize='trigram')")
         db.execute("PRAGMA user_version=" + str(SCHEMA_VERSION))
@@ -513,7 +517,7 @@ def open_index(path, *, deadline=None, expected_binding=None):
         if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
             raise ValueError("Unsupported structured index schema")
         layout = db.execute("SELECT value FROM metadata WHERE key='fts_layout'").fetchone()
-        if layout is not None and layout[0] not in ("stored", "contentless"):
+        if layout is not None and layout[0] not in ("stored", "contentless", "stored-compact"):
             raise ValueError("Unsupported FTS storage layout")
         if layout is not None and layout[0] == "contentless":
             # A contentless FTS table returns NULL for indexed text. Recover
@@ -539,6 +543,15 @@ def _search_text(cells):
     return "\n".join(c.casefold() for c in json.loads(cells))
 
 
+def _compact_match(query):
+    """A necessary trigram conjunction, not an exact phrase match."""
+    # With detail=none SQLite accepts only single-token MATCH terms.
+    # Keep all distinct overlapping three-character terms; the existing
+    # instr() predicate rejects reordered, repeated or separated candidates.
+    trigrams = dict.fromkeys(query[i:i + 3] for i in range(len(query) - 2))
+    return " AND ".join('"' + token.replace('"', '""') + '"' for token in trigrams)
+
+
 def page(db, query="", *, offset=0, limit=20):
     """Return bounded rows and has_more without counting all matches."""
     if (not isinstance(query, str) or not _valid_text(query, 256)
@@ -549,7 +562,8 @@ def page(db, query="", *, offset=0, limit=20):
     layout = db.execute("SELECT value FROM metadata WHERE key='fts_layout'").fetchone() if query else None
     contentless = layout is not None and layout[0] == "contentless"
     if len(query) >= 3:
-        phrase = '"' + query.replace('"', '""') + '"'
+        phrase = (_compact_match(query) if layout is not None and layout[0] == "stored-compact"
+                  else '"' + query.replace('"', '""') + '"')
         predicate = ("instr(axiom_search_text(records.cells), ?) > 0" if contentless
                      else "instr(lookup.text, ?) > 0")
         rows = db.execute(

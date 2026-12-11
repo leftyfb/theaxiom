@@ -27,7 +27,7 @@ def generate(path, rows):
     rng = random.Random(318)
     words = ("apple", "bread", "rice", "milk", "salt", "wheat", "olive", "tomato",
              "vanilla", "oats", "lemon", "beans", "cocoa", "sugar", "pepper")
-    with path.open("wb") as file, gzip.GzipFile(fileobj=file, mtime=0) as raw:
+    with path.open("wb") as file, gzip.GzipFile(fileobj=file, mode="wb", mtime=0) as raw:
         raw.write(("\t".join(FIELDS) + "\n").encode())
         for n in range(rows):
             ingredients = ", ".join(rng.choices(words, k=12 + n % 40))
@@ -84,7 +84,9 @@ def worker(archive, dest, batch, cache, page_size, *, guarded=False, fts_layout=
     usage = resource.getrusage(resource.RUSAGE_SELF)
     with index.open_index(dest) as db:
         samples, query_seconds = [], {}
-        for query in ("", "apple", "brand 17", "oa", "zz", "not-a-match", "apple\\nbread"):
+        for query in ("", "apple", "brand 17", "oa", "zz", "not-a-match", "apple\\nbread",
+                      "apple product 150", "apple, bread, rice", "apple apple apple",
+                      "brand 17\n", "category 196", "0000000000001"):
             start_query = time.perf_counter()
             samples.extend(index.page(db, query, offset=o) for o in (0, 20, 100))
             query_seconds[query] = round(time.perf_counter() - start_query, 6)
@@ -268,10 +270,11 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--profile", action="store_true", help="Compare direct and managed writer at baseline settings")
     modes.add_argument("--fts", action="store_true", help="Compare stored and contentless FTS layouts on scratch")
+    modes.add_argument("--fts-compact", action="store_true", help="Compare stored full and compact trigram postings on scratch")
     modes.add_argument("--compare-storage", action="store_true", help="Compare direct NFS indexing with local build plus verified copy")
     parser.add_argument("--local-directory", type=Path)
     parser.add_argument("--network-directory", type=Path)
-    parser.add_argument("--fts-layout", choices=("stored", "contentless"), default="stored", help=argparse.SUPPRESS)
+    parser.add_argument("--fts-layout", choices=("stored", "contentless", "stored-compact"), default="stored", help=argparse.SUPPRESS)
     parser.add_argument("--guarded", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--worker", nargs=5, metavar=("ARCHIVE", "DEST", "BATCH", "CACHE", "PAGE_SIZE"))
     args = parser.parse_args()
@@ -302,6 +305,8 @@ def main():
             # Reverse order on alternate runs to reduce warm-cache order bias.
             if args.fts:
                 configs = [(500, 32768, 4096, False, layout) for layout in ("stored", "contentless")]
+            elif args.fts_compact:
+                configs = [(500, 32768, 4096, False, layout) for layout in ("stored", "stored-compact")]
             elif args.profile:
                 configs = [(500, 32768, 4096, guarded, "stored") for guarded in (False, True)]
             else:
