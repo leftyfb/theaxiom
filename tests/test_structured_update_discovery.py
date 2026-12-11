@@ -165,3 +165,28 @@ def test_activated_pinned_snapshot_can_check_again_without_transfer(monkeypatch)
     job.pop("etag")
     job["configuration"] = {**job["configuration"], "map_etag": 'W/"weak"'}
     assert module.installed_etag(job) is None
+
+
+
+def test_verified_equivalent_representation_is_not_offered_again(monkeypatch):
+    row = record()
+    module = structured_update_discovery
+    job = {"state": "completed", "verified": True, "configuration": row["configuration"],
+           "artifact": {"sha256": "a" * 64, "bytes": 1024}, "etag": '"old"'}
+    known = {"state": "equivalent", "equivalence_finalized": True, "configuration": {"map_etag": '"new"'}}
+    evidence = {"candidate_sha256": "b" * 64, "staging_identity": {"bytes": 2048}}
+    monkeypatch.setattr(module.zim_jobs, "read", lambda sid: job)
+    monkeypatch.setattr(module.zim_jobs, "matches", lambda j, c: True)
+    monkeypatch.setattr(module.zim_jobs, "installed", lambda j, c: j["artifact"])
+    monkeypatch.setattr(module.zim_jobs, "read_candidate", lambda sid: known)
+    monkeypatch.setattr(module.zim_jobs, "equivalent_evidence", lambda *args: evidence)
+    def probe(url, **kwargs):
+        assert kwargs["if_none_match"] == '"old"'
+        return {"source_url": url, "status": 200, "reachable": True,
+                "etag": '"new"', "content_length": "2048"}
+    result = module.check_installed_structured(row, probe=probe, persist=False)
+    assert result["state"] == "representation_unchanged"
+    assert "candidate_token" not in result
+    assert module.installed_etag(job) == '"old"'
+    monkeypatch.setattr(module.zim_jobs, "equivalent_evidence", lambda *args: None)
+    assert module.check_installed_structured(row, probe=probe, persist=False)["state"] == "representation_changed"

@@ -22,7 +22,7 @@
       function indexStatus(job) {
         if (job?.state !== 'verifying' || !Number.isFinite(job.index_rows)) return null;
         const elapsed = job.index_elapsed_seconds;
-        const label = {preparing:'Preparing search index', rows:'Building search index',
+        const label = {preparing:'Preparing search index', comparing:'Comparing dataset content', rows:'Building search index',
           relations:'Indexing related records', finalizing:'Finalizing search index',
           syncing:'Saving search index', retaining:'Retaining verified search index',
           reused:'Reusing existing search index', promoting:'Promoting verified archive'}[job.index_phase] || 'Building search index';

@@ -44,7 +44,7 @@ def _record_index(job, metadata):
         job.pop(field, None)
     job.setdefault("index_started_at", time.time())
     job.update(index_rows=metadata["index_rows"], index_selected_bytes=metadata["index_selected_bytes"])
-    if metadata.get("index_phase") in {"preparing", "rows", "relations", "finalizing", "syncing", "retaining", "reused", "promoting"}:
+    if metadata.get("index_phase") in {"preparing", "comparing", "rows", "relations", "finalizing", "syncing", "retaining", "reused", "promoting"}:
         job["index_phase"] = metadata["index_phase"]
 
 
@@ -138,7 +138,7 @@ def read_candidate(sid):
     except (ValueError, TypeError) as exc:
         raise ValueError("Invalid ZIM candidate record") from exc
     if (not isinstance(candidate, dict) or candidate.get("source_id") != sid
-            or candidate.get("state") not in CANDIDATE_ACTIVE | {"prepared", "interrupted", "cancelled", "failed", "verified", "activated", "rolled_back"}
+            or candidate.get("state") not in CANDIDATE_ACTIVE | {"prepared", "interrupted", "cancelled", "failed", "verified", "activated", "rolled_back", "equivalent"}
             or not isinstance(candidate.get("configuration"), dict)
             or not isinstance(candidate.get("base_artifact"), dict)):
         raise ValueError("Invalid ZIM candidate record")
@@ -151,6 +151,9 @@ def read_candidate(sid):
         raise ValueError("Invalid verified ZIM candidate")
     if candidate["state"] in {"activated", "rolled_back"} and not isinstance(candidate.get("previous_job"), dict):
         raise ValueError("Invalid activated ZIM candidate")
+    if candidate["state"] == "equivalent" and (not isinstance(candidate.get("equivalence"), dict)
+            or type(candidate.get("equivalence_finalized")) is not bool):
+        raise ValueError("Invalid equivalent structured candidate")
     return candidate
 
 
@@ -194,6 +197,12 @@ def prepare_candidate(sid, config, *, replace_activated=False, automatic_job=Non
             can_replace = (previous and previous["state"] == "activated"
                            and live["artifact"] == previous["artifact"]
                            and live["configuration"] == previous["configuration"])
+            if (previous and previous["state"] == "equivalent"
+                    and previous.get("equivalence_finalized")
+                    and previous["base_artifact"] == live["artifact"]
+                    and previous["equivalence"]["base_configuration"] == live["configuration"]
+                    and not staged_present(sid + "-candidate")):
+                can_replace = True
             if supersede_rollback is not None:
                 if (not previous or previous["state"] != "rolled_back" or live != previous["previous_job"]
                         or live["artifact"] != previous["base_artifact"]
@@ -277,7 +286,8 @@ def acquire_candidate(sid, config):
         return candidate
 
 
-def start_candidate_acquisition(sid, config, *, automatic_job=None, activity_trigger=None, recovering=False, restart=False):
+def start_candidate_acquisition(sid, config, *, automatic_job=None, activity_trigger=None, recovering=False, restart=False,
+                                compare_equivalent=False):
     """Queue a replacement download without blocking the HTTP request."""
     configuration = identity(config)
     with LOCK:
@@ -357,7 +367,8 @@ def start_candidate_acquisition(sid, config, *, automatic_job=None, activity_tri
                     logging.getLogger(__name__).warning("Could not journal replacement start")
             try:
                 threading.Thread(target=_run_candidate, args=(sid, configuration, guard, signal, offset, validator),
-                                 kwargs={"restart_from": restart_from} if restart_from else {},
+                                 kwargs=({"restart_from": restart_from} if restart_from else {}) |
+                                        ({"compare_equivalent": True} if compare_equivalent else {}),
                                  daemon=True, name="zim-replacement").start()
             except BaseException:
                 candidate["state"] = "prepared"
@@ -443,7 +454,7 @@ def _retry_archive(transfer, staging_id, signal, offset, validator, load, persis
                                                     on_retry=on_retry, wait=signal.wait, retries_used=prior_retries)
 
 
-def _run_candidate(sid, configuration, guard, signal, offset, validator, *, restart_from=0):
+def _run_candidate(sid, configuration, guard, signal, offset, validator, *, restart_from=0, compare_equivalent=False):
     diagnostic = job_logging.JobLog(sid, None, "replacement")
     outcome = "failed"
     diagnostic.progress("download", offset)
@@ -491,9 +502,19 @@ def _run_candidate(sid, configuration, guard, signal, offset, validator, *, rest
             _save_candidate(candidate)
         last = now
 
+    def compare(target, library, digest, report_phase):
+        candidate = load()
+        live = read(sid)
+        if not live or live.get("artifact") != candidate["base_artifact"]:
+            raise ValueError("Serving archive changed during replacement")
+        return compare_structured_replacement(sid, live, configuration, target, library, digest,
+                                              stopped=signal.is_set)
+
     def transfer(start, stable, **kwargs):
         nonlocal last, offset, begun
         last, offset, begun = 0.0, start, time.monotonic()
+        if compare_equivalent:
+            kwargs["compare_equivalent"] = compare
         return zim_source.download_resumable(
             sid, configuration, offset=start, validator=stable, promote_lock=LOCK,
             staging_id=sid + "-candidate", progress=progress, stopped=signal.is_set, write_lock=_write_lock,
@@ -506,6 +527,15 @@ def _run_candidate(sid, configuration, guard, signal, offset, validator, *, rest
             candidate = read_candidate(sid)
             if not candidate or candidate["configuration"] != configuration:
                 raise ValueError("Replacement candidate changed during acquisition")
+            if "equivalent" in artifact:
+                if candidate["state"] == "cancelling" or signal.is_set():
+                    raise zim_source.TransferStopped()
+                candidate.update(state="equivalent", equivalence=artifact["equivalent"],
+                                 equivalence_finalized=False)
+                candidate.pop("error", None)
+                _save_candidate(candidate)
+                outcome = "equivalent"
+                return
             if candidate["state"] == "cancelling":
                 # Promotion may already have completed before cancellation arrived.
                 # Preserve the verified artifact so it is not orphaned; activation
@@ -789,6 +819,123 @@ def _save_candidate(candidate):
         source_activity.reconcile_write(target)
 
 
+def _comparable_projection(live, configuration):
+    from . import structured_source
+    old = live.get("configuration", {})
+    if (live.get("state") != "completed" or live.get("verified") is not True
+            or old.get("format") != "csv" or configuration.get("format") != "csv"
+            or old.get("source_url") != configuration.get("source_url")
+            or not (configuration.get("map_etag") or configuration.get("sha256"))):
+        return None
+    projection = structured_source.indexed_projection(configuration)
+    if (not projection or projection["compression"] not in {"none", "gzip"}
+            or structured_source.indexed_projection(old) != projection):
+        return None
+    return projection
+
+
+def compare_structured_replacement(sid, live, configuration, staged, library, digest, *, stopped):
+    """Prove complete content equivalence against a verified installed index.
+
+    Read both archives only; no index preparation, promotion, or removal.
+    The serving archive is independently hashed before trusting its contents.
+    """
+    from . import structured_content, structured_index_store
+    projection = _comparable_projection(live, configuration)
+    if projection is None:
+        return None
+    artifact = live["artifact"]
+    mount = pdf_source._mount_id(library)
+    before = archive_identity(os.fstat(staged.fileno()))
+    try:
+        with structured_index_store.open_installed(library, mount, sid, artifact["sha256"], projection):
+            pass
+    except (FileNotFoundError, ValueError, sqlite3.Error):
+        return None
+    with open_installed_archive(library, mount, live, artifact) as old:
+        old_identity = archive_identity(os.fstat(old.fileno()))
+        checksum = hashlib.sha256()
+        while block := old.read(1024 * 1024):
+            if stopped():
+                raise zim_source.TransferStopped()
+            checksum.update(block)
+        if checksum.hexdigest() != artifact["sha256"]:
+            return None
+        old.seek(0)
+        try:
+            left = structured_content.expanded_identity(old, compression=projection["compression"], stop=stopped)
+            right = structured_content.expanded_identity(staged, compression=projection["compression"], stop=stopped)
+        except (OSError, EOFError, ValueError) as exc:
+            raise ValueError("Unable to compare complete structured content") from exc
+        if (old_identity != archive_identity(os.fstat(old.fileno()))
+                or before != archive_identity(os.fstat(staged.fileno()))):
+            raise ValueError("Archive changed during structured content comparison")
+        if left != right:
+            return None
+        return dict(candidate_sha256=digest, expanded_sha256=left[0], expanded_bytes=left[1],
+                    base_configuration=live["configuration"], base_identity=old_identity,
+                    staging_identity=before)
+
+
+def equivalent_evidence(sid, live, candidate=None):
+    """Return only installed-bound evidence of a previously verified representation."""
+    if candidate is None:
+        candidate = read_candidate(sid)
+    if not candidate or candidate["state"] != "equivalent":
+        return None
+    proof = candidate["equivalence"]
+    configuration = candidate["configuration"]
+    if (candidate["base_artifact"] != live.get("artifact")
+            or proof.get("base_configuration") != live.get("configuration")
+            or not _comparable_projection(live, configuration)
+            or not isinstance(proof.get("candidate_sha256"), str)
+            or not re.fullmatch("[a-f0-9]{64}", proof["candidate_sha256"])
+            or not isinstance(proof.get("expanded_sha256"), str)
+            or not re.fullmatch("[a-f0-9]{64}", proof["expanded_sha256"])
+            or type(proof.get("expanded_bytes")) is not int
+            or not 0 < proof["expanded_bytes"] <= 64 * 1024**3
+            or not isinstance(proof.get("staging_identity"), dict)
+            or str(proof["staging_identity"].get("bytes")) != configuration["expected_size_bytes"]
+            or configuration.get("sha256") and configuration["sha256"] != proof["candidate_sha256"]
+            or configuration.get("map_etag") and candidate.get("etag") != configuration["map_etag"]):
+        return None
+    with pdf_source._directory("library", format_name=configuration["format"]) as (library, mount, _):
+        with open_installed_archive(library, mount, live, live["artifact"]) as old:
+            if archive_identity(os.fstat(old.fileno())) != proof.get("base_identity"):
+                return None
+    return proof
+
+
+def finish_equivalent_candidate(sid, config, *, restore_profile):
+    """Complete a durable no-op; retain the serving record and exact proof.
+
+    A crash after restoring configuration or unlinking the exact staged inode
+    can safely replay. Never discard a different or unverified partial.
+    """
+    with LOCK, worker_lock(source_id=sid):
+        candidate = read_candidate(sid)
+        live = read(sid)
+        if (not candidate or candidate["configuration"] != identity(config)
+                or not live or not equivalent_evidence(sid, live, candidate)):
+            raise ValueError("Equivalent replacement evidence changed; review required")
+        restore_profile(live)
+        if not candidate["equivalence_finalized"]:
+            expected = candidate["equivalence"]["staging_identity"]
+            name = zim_source.partial_name(sid + "-candidate")
+            with pdf_source._directory("staging", writing=True, format_name="zim") as (root, mount, _):
+                try:
+                    with pdf_source._file(root, mount, name, expected["bytes"]) as partial:
+                        if archive_identity(os.fstat(partial.fileno())) != expected:
+                            raise ValueError("Equivalent staged archive changed; cleanup refused")
+                        pdf_source.unlink_managed_file(root, partial, name)
+                except FileNotFoundError:
+                    pass  # A prior finalization may already have removed it.
+                os.fsync(root)
+            candidate["equivalence_finalized"] = True
+            _save_candidate(candidate)
+        return live
+
+
 def discard_candidate(sid, config):
     """Retire safe inactive candidate metadata without deleting archive bytes.
 
@@ -896,7 +1043,9 @@ def downloaded_zim(sid):
     """Hold the acquisition locks and exact managed archive open for deletion."""
     from . import publication
     with publication.LOCK, LOCK, worker_lock(source_id=sid):
-        if read_candidate(sid) is not None:
+        candidate = read_candidate(sid)
+        if candidate and not (candidate["state"] == "equivalent" and candidate["equivalence_finalized"]
+                              and not staged_present(sid + "-candidate")):
             raise ValueError("Retire the replacement candidate before deleting installed content")
         job = read(sid)
         if not job or job.get("state") != "completed" or job.get("active") is not False:
@@ -911,6 +1060,9 @@ def downloaded_zim(sid):
 
 
 def forget_deleted_installation(sid):
+    candidate = read_candidate(sid)
+    if candidate and candidate["state"] == "equivalent" and candidate["equivalence_finalized"]:
+        candidate_path_for(sid).unlink()
     target = path_for(sid)
     target.unlink()
     fd = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY)

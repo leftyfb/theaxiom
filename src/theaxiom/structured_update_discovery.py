@@ -73,6 +73,9 @@ def check_installed_structured(record, *, probe=None, content_digest=None, persi
         cache_id = update_discovery_config.cache_identity(config, digest)
         recheck = update_check_store.pending_recheck_token(sid)
         etag = installed_etag(job)
+        known = zim_jobs.read_candidate(sid)
+        equivalent = (zim_jobs.equivalent_evidence(sid, job, known)
+                      if known and known["state"] == "equivalent" and known["equivalence_finalized"] else None)
         if selected["method"] == "content":
             if (not selected["periodic"] or selected["endpoint"] != url
                     or type(artifact.get("bytes")) is not int
@@ -85,10 +88,12 @@ def check_installed_structured(record, *, probe=None, content_digest=None, persi
                     if (not isinstance(candidate, str) or not re.fullmatch(r"[a-f0-9]{64}", candidate)
                             or type(count) is not int or not 0 < count <= MAX_CONTENT_BYTES):
                         raise ValueError("Invalid publisher digest")
-                    result = {"state": "representation_unchanged" if candidate == digest else "representation_changed",
-                              "evidence": "Bounded publisher content SHA-256 matches installed archive" if candidate == digest else
+                    same = candidate == digest or bool(equivalent and candidate == equivalent["candidate_sha256"]
+                                                      and count == equivalent["staging_identity"]["bytes"])
+                    result = {"state": "representation_unchanged" if same else "representation_changed",
+                              "evidence": "Publisher content matches installed or verified equivalent archive" if same else
                               "Bounded publisher content SHA-256 differs; newer edition not independently verified"}
-                    if candidate != digest:
+                    if not same:
                         result.update(candidate_snapshot="content", candidate_url=url,
                                       candidate_sha256=candidate, candidate_bytes=count)
                 except (OSError, ValueError):
@@ -105,6 +110,11 @@ def check_installed_structured(record, *, probe=None, content_digest=None, persi
                                         http_status=response.get("status"))
                 result = freshness_probe.classify_document_origin(
                     {"verified": True, "source_url": url, "sha256": digest, "etag": etag}, response)
+                if (result["state"] == "representation_changed" and equivalent
+                        and response.get("etag") == known["configuration"].get("map_etag")
+                        and response.get("content_length") == str(equivalent["staging_identity"]["bytes"])):
+                    result = dict(state="representation_unchanged",
+                                  evidence="Publisher ETag matches previously verified equivalent expanded content")
                 if result["state"] == "representation_changed" and selected["periodic"]:
                     tag, size = response.get("etag"), response.get("content_length", "")
                     if (isinstance(tag, str) and pdf_transport.STRONG_ETAG.fullmatch(tag)
