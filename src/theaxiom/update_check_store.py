@@ -49,7 +49,7 @@ def _validated(source_id: str, installed_sha256: str, checked_at: float, result:
         raise ValueError("Invalid update-check timestamp")
     allowed = {"state", "evidence", "installed_edition", "candidate_edition",
                "candidate_url", "candidate_sha256", "candidate_sha1", "candidate_md5", "candidate_bytes",
-               "candidate_etag", "candidate_token"}
+               "candidate_etag", "candidate_token", "candidate_snapshot"}
     if set(result) - allowed:
         raise ValueError("Unexpected update-check fields")
     for field, value in result.items():
@@ -59,11 +59,24 @@ def _validated(source_id: str, installed_sha256: str, checked_at: float, result:
             continue
         if not isinstance(value, str) or len(value) > 2048 or any(ord(c) < 32 for c in value):
             raise ValueError("Invalid update-check value")
+    snapshot = result.get("candidate_snapshot")
+    if snapshot is not None:
+        if (snapshot not in {"head", "content"} or result["state"] != "representation_changed"
+                or not isinstance(result.get("candidate_url"), str)
+                or not result["candidate_url"].startswith("https://")
+                or type(result.get("candidate_bytes")) is not int
+                or not 0 < result["candidate_bytes"] <= (8 * 1024**3 if snapshot == "head" else 16 * 1024**2)):
+            raise ValueError("Invalid structured snapshot evidence")
+        if snapshot == "content" and (not _digest(result.get("candidate_sha256"))
+                or {"candidate_etag", "candidate_token"} & result.keys()):
+            raise ValueError("Invalid structured content digest")
+        if snapshot == "head" and (not result.get("candidate_token") or "candidate_sha256" in result):
+            raise ValueError("Invalid structured HEAD evidence")
     if {"candidate_etag", "candidate_token"} & result.keys():
         if (result["state"] not in {"representation_changed", "update_available"} or not _digest(result.get("candidate_token"))
                 or not re.fullmatch(r'"[\x21\x23-\x7e]{1,200}"', result.get("candidate_etag", ""))
                 or not isinstance(result.get("candidate_url"), str) or not result["candidate_url"].startswith("https://")
-                or type(result.get("candidate_bytes")) is not int or not 0 < result["candidate_bytes"] <= (2**40 if result["state"] == "update_available" else 16 * 1024 * 1024)):
+                or type(result.get("candidate_bytes")) is not int or not 0 < result["candidate_bytes"] <= (2**40 if result["state"] == "update_available" else 8 * 1024**3 if snapshot == "head" else 16 * 1024 * 1024)):
             raise ValueError("Invalid reviewed document representation")
     if result["state"] == "update_available":
         algorithms = {"candidate_sha256": 64, "candidate_sha1": 40, "candidate_md5": 32, "candidate_token": 64}

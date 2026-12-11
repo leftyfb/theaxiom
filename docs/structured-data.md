@@ -89,3 +89,7 @@ validated food-safety or food-preservation guidance.
 ### Bounded structured content comparison
 
 For small verified CSV/JSON archives, explicitly select Compare content and Notify. Each check may transfer up to 16 MiB from the exact configured HTTPS URL, with a 30-second transport deadline and the existing per-source worker deadline. It streams a SHA-256 digest without saving the publisher response or modifying the installed archive. A differing digest indicates changed representation, not independently verified newer data. Larger installed archives, disabled policies and mismatched endpoints are rejected before transfer. HEAD remains metadata-only; no unattended replacement is enabled. Endpoint testing remains metadata-only.
+
+### Reviewing mutable snapshot updates
+
+A changed bounded digest, or a changed strong ETag accompanied by an exact supported size, offers an explicit Download update action. The staged archive is checked against that digest or conditional GET validator, verified and indexed by the existing structured adapter before publication. The old snapshot stays published until the administrator activates the candidate. Rollback uses the existing archive lifecycle. Changed content is not represented as a proven newer edition. Automatic and scheduled transfers remain unsupported. Recheck existing metadata to obtain reviewable evidence.

@@ -90,11 +90,14 @@ def test_content_comparison_is_opt_in_and_bounded(monkeypatch):
     seen = []
     def compare(url):
         seen.append(url)
-        return "b" * 64
+        return "b" * 64, 1024
     result = module.check_installed_structured(row, content_digest=compare, persist=False)
     assert result["state"] == "representation_changed"
     assert "candidate_token" not in result
-    assert module.check_installed_structured(row, content_digest=lambda url: "a" * 64,
+    assert result["candidate_sha256"] == "b" * 64
+    assert result["candidate_bytes"] == 1024
+    assert result["candidate_snapshot"] == "content"
+    assert module.check_installed_structured(row, content_digest=lambda url: ("a" * 64, 1024),
                                              persist=False)["state"] == "representation_unchanged"
     job["artifact"]["bytes"] = module.MAX_CONTENT_BYTES + 1
     assert module.check_installed_structured(row, content_digest=compare, persist=False)["state"] == "unable_to_determine"
@@ -111,3 +114,29 @@ def test_content_configuration_requires_exact_url_and_notify():
     for changes in ({"update_endpoint": "https://example.org/other"}, {"format": "pdf"}, {"update_policy": "automatic"}):
         with pytest.raises(ValueError):
             update_discovery_config.settings({**config, **changes})
+
+
+def test_changed_head_with_exact_size_offers_reviewable_snapshot(monkeypatch):
+    row = record("csv")
+    job = {"state": "completed", "verified": True, "configuration": row["configuration"],
+           "artifact": {"sha256": "a" * 64, "bytes": 1024}, "etag": '"old"'}
+    module = structured_update_discovery
+    monkeypatch.setattr(module.zim_jobs, "read", lambda sid: job)
+    monkeypatch.setattr(module.zim_jobs, "matches", lambda j, c: True)
+    monkeypatch.setattr(module.zim_jobs, "installed", lambda j, c: j["artifact"])
+    evidence = module.check_installed_structured(row, persist=False, probe=lambda url, **kw: {
+        "source_url": url, "status": 200, "reachable": True, "etag": '"new"', "content_length": "2048"})
+    assert evidence["state"] == "representation_changed"
+    assert evidence["candidate_snapshot"] == "head"
+    assert evidence["candidate_bytes"] == 2048
+    assert evidence["candidate_etag"] == '"new"'
+    assert len(evidence["candidate_token"]) == 64
+    from theaxiom import update_check_store, admin_api, zim_source
+    update_check_store._validated(row["source_id"], "a" * 64, 1800000000, evidence)
+    monkeypatch.setattr(update_check_store, "load", lambda *args: evidence)
+    fields, base, size = admin_api._reviewed_structured_snapshot(row, evidence["candidate_token"])
+    assert fields["map_etag"] == '"new"'
+    assert size == 2048 and base == job["artifact"]
+    assert zim_source.candidate(row["configuration"] | fields)[1] == 2048
+    with pytest.raises(ValueError):
+        admin_api._reviewed_structured_snapshot(row, "c" * 64)

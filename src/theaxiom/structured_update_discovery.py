@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from hashlib import sha256
 
-from . import (freshness_probe, pdf_transport, update_check_store,
+from . import (zim_source, freshness_probe, pdf_transport, update_check_store,
                update_diagnostics, update_discovery_config, zim_jobs)
 
 UNKNOWN = {"state": "unable_to_determine",
@@ -33,7 +33,7 @@ def _content_digest(url):
             digest.update(chunk)
     if not count:
         raise ValueError("Empty publisher response")
-    return digest.hexdigest()
+    return digest.hexdigest(), count
 
 
 def check_installed_structured(record, *, probe=None, content_digest=None, persist=True, installed_only=False):
@@ -64,12 +64,16 @@ def check_installed_structured(record, *, probe=None, content_digest=None, persi
                 result = dict(UNKNOWN, evidence="Content comparison requires an enabled exact-URL verified archive within 16 MiB")
             else:
                 try:
-                    candidate = (content_digest or _content_digest)(url)
-                    if not isinstance(candidate, str) or not re.fullmatch(r"[a-f0-9]{64}", candidate):
+                    candidate, count = (content_digest or _content_digest)(url)
+                    if (not isinstance(candidate, str) or not re.fullmatch(r"[a-f0-9]{64}", candidate)
+                            or type(count) is not int or not 0 < count <= MAX_CONTENT_BYTES):
                         raise ValueError("Invalid publisher digest")
                     result = {"state": "representation_unchanged" if candidate == digest else "representation_changed",
                               "evidence": "Bounded publisher content SHA-256 matches installed archive" if candidate == digest else
                               "Bounded publisher content SHA-256 differs; newer edition not independently verified"}
+                    if candidate != digest:
+                        result.update(candidate_snapshot="content", candidate_url=url,
+                                      candidate_sha256=candidate, candidate_bytes=count)
                 except (OSError, ValueError):
                     result = dict(UNKNOWN, evidence="Publisher content comparison failed or exceeded 16 MiB")
         elif (selected["endpoint"] != url or not isinstance(etag, str)
@@ -84,6 +88,14 @@ def check_installed_structured(record, *, probe=None, content_digest=None, persi
                                         http_status=response.get("status"))
                 result = freshness_probe.classify_document_origin(
                     {"verified": True, "source_url": url, "sha256": digest, "etag": etag}, response)
+                if result["state"] == "representation_changed" and selected["periodic"]:
+                    tag, size = response.get("etag"), response.get("content_length", "")
+                    if (isinstance(tag, str) and pdf_transport.STRONG_ETAG.fullmatch(tag)
+                            and isinstance(size, str) and re.fullmatch(r"[1-9][0-9]{0,19}", size)
+                            and int(size) <= zim_source.byte_limit(config["format"], config)):
+                        token = sha256(f"{url}\0{tag}\0{size}".encode()).hexdigest()
+                        result.update(candidate_snapshot="head", candidate_url=url,
+                                      candidate_etag=tag, candidate_bytes=int(size), candidate_token=token)
                 if response.get("head_status"):
                     result["evidence"] = ("HEAD returned HTTP %s; conditional range GET returned HTTP %s. " %
                                           (response["head_status"], response.get("status"))) + result["evidence"]
