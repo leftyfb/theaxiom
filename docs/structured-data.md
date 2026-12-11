@@ -93,3 +93,20 @@ For small verified CSV/JSON archives, explicitly select Compare content and Noti
 ### Reviewing mutable snapshot updates
 
 A changed bounded digest, or a changed strong ETag accompanied by an exact supported size, offers an explicit Download update action. The staged archive is checked against that digest or conditional GET validator, verified and indexed by the existing structured adapter before publication. The old snapshot stays published until the administrator activates the candidate. Rollback uses the existing archive lifecycle. Changed content is not represented as a proven newer edition. Automatic and scheduled transfers remain unsupported. Recheck existing metadata to obtain reviewable evidence.
+
+
+### Index performance benchmark
+
+The opt-in synthetic benchmark compares the unchanged production baseline
+(500 rows, 32 MiB cache) with larger batches and cache sizes in isolated
+processes. Run on a disposable scratch directory with adequate free space:
+```sh
+PYTHONPATH=src python3 scripts/benchmark_structured_index.py --directory /path/to/scratch --rows 100000 --repeats 2
+```
+Use a separate scratch directory on each storage type to compare local and
+network storage; never point it at live index files. Each build reports wall
+time, CPU seconds, peak RSS (Linux KiB), index size, throughput, and a query
+sample signature; SQLite quick_check and equal sample results are mandatory.
+Runs use deterministic synthetic product-like rows, not publisher archives.
+Results are not evidence of production NFS throughput or complete search
+equivalence. Production defaults are unchanged pending measurements.
