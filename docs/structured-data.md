@@ -155,3 +155,17 @@ Scratch needs at least 2 GiB above a 256 MiB reserve. The reported CPU, wall and
 phase measurements distinguish parsing, FTS writes, sync and storage checks;
 repeat on the same hardware with a dedicated network-storage scratch directory
 before attributing production latency to NFS. No production tuning is enabled.
+
+
+### FTS storage-layout experiment
+
+The 500k-row local baseline (run 48833738471) spent ~62% of managed build
+time in FTS insertion. `--fts --rows 500000 --repeats 2` compares stored
+trigram FTS against a contentless trigram table in disposable direct builds.
+The contentless experiment retains full trigram detail and reconstructs the
+exact casefolded newline-joined projection from the existing record JSON for
+literal filtering. Short queries scan records instead of the FTS content
+copy. Compare build time, peak RSS, index bytes, integrity, sampled signatures
+and per-query latency (including absent short queries); a smaller index alone
+is not enough to justify changing the default. Production writer remains
+stored-layout; no migration/rebuild or existing-index filename changes.
