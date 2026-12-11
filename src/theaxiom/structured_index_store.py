@@ -73,7 +73,7 @@ def open_installed(library_fd, mount_id, source_id, digest, projection, *, deadl
 
 def prepare(archive, library_fd, mount_id, source_id, digest, projection, *,
             available, check_mount, stopped=lambda: False,
-            progress=lambda rows, selected_bytes: None):
+            progress=lambda rows, selected_bytes: None, phase=lambda name: None):
     """Build and atomically retain a private derived index for one edition.
 
     available() returns bytes above the configured reserve, after the staged
@@ -87,6 +87,7 @@ def prepare(archive, library_fd, mount_id, source_id, digest, projection, *,
     with directory(library_fd, mount_id, writing=True) as root:
         try:
             with _open(root, mount_id, name, binding) as db:
+                phase("reused")
                 return structured_index.metadata(db)["count"]
         except FileNotFoundError:
             pass
@@ -107,12 +108,13 @@ def prepare(archive, library_fd, mount_id, source_id, digest, projection, *,
         try:
             count = structured_index.build_index(
                 archive, path, **projection, archive_digest=digest,
-                index_limit=limit, stop=stopped, progress=report)
+                index_limit=limit, stop=stopped, progress=report, phase=phase)
             check_mount()
             if stopped():
                 raise structured_index.Cancelled("Index preparation cancelled")
             if available() < 0:
                 raise ValueError("Structured index would exceed storage reserve")
+            phase("retaining")
             with _open(root, mount_id, temp, binding):
                 pass
             # Never replace a retained edition or an existing index. The
