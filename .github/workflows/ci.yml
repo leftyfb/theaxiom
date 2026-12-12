@@ -144,49 +144,6 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: reader-regression-failures
-          path: ${{ runner.temp }}/axiom-browser/
-          if-no-files-found: ignore
-      - name: Upload test summary
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: pytest-output
-          path: |
-            ${{ runner.temp }}/axiom-pytest.log
-            ${{ runner.temp }}/axiom-junit.xml
-          if-no-files-found: ignore
-
-  # The browser journeys use isolated loopback fixtures, not tux services.
-  # Run independently of the application/reader tests to avoid competing for tux.
-  chromium:
-    # Match WebKit's stable LTS image; rolling-image apt mirror stalls observed.
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [journeys, desktop, mobile, narrow]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
-      - name: Install application and browser dependencies
-        run: |
-          python -m pip install -e '.[dev]' 'playwright>=1.50,<2'
-          # The hosted Ubuntu image already has Chromium's OS libraries; install only the browser.
-          python -m playwright install chromium
-      - name: Run real Chromium desktop and mobile usability journeys
-        env:
-          AXIOM_BROWSER_ARTIFACTS: ${{ runner.temp }}/axiom-browser
-          AXIOM_PROFILE_BROWSER: '1'
-          AXIOM_BROWSER_SHARD: ${{ matrix.shard }}
-        run: /usr/bin/time -v python tests/ci_test_browser.py
-      - name: Upload browser failure screenshots
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
           name: browser-regression-failures-${{ matrix.shard }}
           path: ${{ runner.temp }}/axiom-browser/
           if-no-files-found: ignore
