@@ -2559,7 +2559,9 @@ def exercise_statewide_trails(browser, viewport):
         expect(download).to_be_disabled()
         rows.get_by_role("button", name="Retry Washington").click()
         expect(download).to_be_enabled()
-        rows.get_by_role("checkbox", name="Washington").uncheck()
+        expect(rows.get_by_role("checkbox", name="Washington")).to_be_checked()
+        # Deselecting removes the temporary checkbox, so assert removal below.
+        rows.get_by_role("checkbox", name="Washington").click()
         expect(rows.locator("input")).to_have_count(0)
         picker.select_option(ri)
         expect(rows).to_contain_text("22.0 MiB")
