@@ -31,6 +31,7 @@ BATCH_ROWS = 500
 CACHE_KIB = 32768
 PAGE_SIZE = 4096
 SCHEMA_VERSION = 1
+MAX_FREQUENCY_HINTS = 100_000
 
 
 class Cancelled(Exception):
@@ -338,7 +339,8 @@ def build_index(archive, destination, *, columns, title, delimiter=",",
                 compression="none", member="", relations=(), stop=lambda: False,
                 progress=lambda rows, expanded: None, phase=lambda name: None,
                 expanded_limit=MAX_EXPANDED_BYTES, index_limit=MAX_INDEX_BYTES,
-                row_limit=MAX_ROWS, archive_digest="", timings=None, fts_layout="stored"):
+                row_limit=MAX_ROWS, archive_digest="", timings=None, fts_layout="stored",
+                frequency_hints=False):
     """Import a seekable verified archive into a new, bounded local SQLite file.
 
     No SQL identifiers are derived from publisher field names. Input and
@@ -347,6 +349,8 @@ def build_index(archive, destination, *, columns, title, delimiter=",",
     """
     if fts_layout not in ("stored", "contentless", "stored-compact"):
         raise ValueError("Unsupported FTS storage layout")
+    if frequency_hints and fts_layout != "stored-compact":
+        raise ValueError("Frequency hints require compact stored FTS")
     started = time.perf_counter()
     profile = dict(read_project_seconds=0.0, records_insert_seconds=0.0,
                    fts_insert_seconds=0.0, progress_seconds=0.0, primary_batches=0)
@@ -465,6 +469,12 @@ def build_index(archive, destination, *, columns, title, delimiter=",",
             raise Cancelled("Index preparation cancelled")
         phase("finalizing")
         finalize_start = time.perf_counter()
+        if frequency_hints:
+            # Finish pending FTS segments before enumerating the vocabulary.
+            db.commit()
+            hint_start = time.perf_counter()
+            _build_frequency_hints(db, stop=stop, report=lambda: report_relations(0, 0))
+            profile["frequency_hint_seconds"] = time.perf_counter() - hint_start
         db.executemany("INSERT INTO metadata VALUES (?, ?)", [
             ("columns", json.dumps(columns)), ("title", title), ("count", str(count)),
             ("relations", json.dumps(specs)),
@@ -493,6 +503,53 @@ def build_index(archive, destination, *, columns, title, delimiter=",",
             db.close()
         destination.unlink(missing_ok=True)
         raise
+
+
+def _build_frequency_hints(db, *, stop, report):
+    """Store bounded optional document counts; never affect index semantics."""
+    db.execute("CREATE TABLE trigram_hints(term TEXT PRIMARY KEY, docs INTEGER NOT NULL) WITHOUT ROWID")
+    db.execute("CREATE VIRTUAL TABLE temp.frequency_vocab USING fts5vocab(main, lookup, row)")
+    # A progress handler also checks cancellation while SQLite traverses a
+    # large posting list before yielding the next vocabulary row.
+    db.set_progress_handler(lambda: int(stop()), 1000)
+    try:
+        batch = []
+        for term, count in db.execute("SELECT term, doc FROM frequency_vocab LIMIT ?",
+                                      (MAX_FREQUENCY_HINTS,)):
+            if stop():
+                raise Cancelled("Index preparation cancelled")
+            batch.append((term, count))
+            if len(batch) >= BATCH_ROWS:
+                db.executemany("INSERT INTO trigram_hints VALUES (?, ?)", batch)
+                batch.clear()
+                report()
+        if batch:
+            db.executemany("INSERT INTO trigram_hints VALUES (?, ?)", batch)
+        report()
+        if stop():
+            raise Cancelled("Index preparation cancelled")
+    except sqlite3.OperationalError as exc:
+        if stop():
+            raise Cancelled("Index preparation cancelled") from exc
+        raise
+    finally:
+        db.set_progress_handler(None, 0)
+    db.execute("DROP TABLE temp.frequency_vocab")
+
+
+def _frequency_match(db, query):
+    """Use rare necessary trigrams only when all counts are available."""
+    tokens = list(dict.fromkeys(query[i:i+3] for i in range(len(query)-2)))
+    if len(tokens) <= 3:
+        return _compact_match(query)
+    if not db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='trigram_hints'").fetchone():
+        return _compact_match(query)
+    placeholders = ",".join("?" for _ in tokens)
+    counts = dict(db.execute("SELECT term, docs FROM trigram_hints WHERE term IN (" + placeholders + ")", tokens))
+    if len(counts) != len(tokens):
+        return _compact_match(query)
+    selected = sorted(tokens, key=lambda token: counts[token])[:3]
+    return " AND ".join('"' + token.replace('"', '""') + '"' for token in selected)
 
 
 def _insert(db, batch, *, timings):
@@ -558,7 +615,7 @@ def page(db, query="", *, offset=0, limit=20, compact_strategy="match"):
             or type(offset) is not int or not 0 <= offset <= MAX_ROWS
             or type(limit) is not int or not 1 <= limit <= 100):
         raise ValueError("Invalid indexed data query")
-    if compact_strategy not in ("match", "glob", "like"):
+    if compact_strategy not in ("match", "glob", "like", "frequency"):
         raise ValueError("Invalid compact search strategy")
     query = query.casefold()
     layout = db.execute("SELECT value FROM metadata WHERE key='fts_layout'").fetchone() if query else None
@@ -576,7 +633,7 @@ def page(db, query="", *, offset=0, limit=20, compact_strategy="match"):
             constraint, term = "lookup.text LIKE ?", "%" + query + "%"
         else:
             constraint = "lookup MATCH ?"
-            term = _compact_match(query) if compact else '"' + query.replace('"', '""') + '"'
+            term = (_frequency_match(db, query) if compact_strategy == "frequency" else _compact_match(query)) if compact else '"' + query.replace('"', '""') + '"'
         predicate = ("instr(axiom_search_text(records.cells), ?) > 0" if contentless
                      else "instr(lookup.text, ?) > 0")
         rows = db.execute(

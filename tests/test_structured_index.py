@@ -395,3 +395,47 @@ def test_compact_pattern_strategies_preserve_literal_substrings(tmp_path):
                                       compact_strategy=strategy) == expected, (strategy, query)
         with pytest.raises(ValueError, match="strategy"):
             index.page(candidate, "apple", compact_strategy="unknown")
+
+
+
+def test_persistent_frequency_hints_and_fallback(tmp_path, monkeypatch):
+    full = tmp_path / "full.sqlite"
+    compact = tmp_path / "compact.sqlite"
+    partial = tmp_path / "partial.sqlite"
+    old = tmp_path / "old.sqlite"
+    for dest, layout, hints in ((full, "stored", False), (compact, "stored-compact", True),
+                                (old, "stored-compact", False)):
+        index.build_index(archive("none"), dest, columns=FIELDS, title="name", delimiter="\t",
+                          fts_layout=layout, frequency_hints=hints)
+    monkeypatch.setattr(index, "MAX_FREQUENCY_HINTS", 1)
+    index.build_index(archive("none"), partial, columns=FIELDS, title="name", delimiter="\t",
+                      fts_layout="stored-compact", frequency_hints=True)
+    with index.open_index(full) as baseline:
+        for path in (compact, partial, old):
+            with index.open_index(path) as db:
+                for query in ("", "apple", "apple juice", "wheat flour", "00123", "a",
+                              "not present", "APPLE PIE", "apple\nwheat"):
+                    for offset in (0, 1, 3):
+                        assert index.page(db, query, offset=offset, limit=1,
+                                          compact_strategy="frequency") == index.page(
+                                              baseline, query, offset=offset, limit=1)
+                assert db.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+    with index.open_index(partial) as db:
+        assert db.execute("SELECT count(*) FROM trigram_hints").fetchone()[0] == 1
+    with index.open_index(compact) as db:
+        assert db.execute("SELECT count(*) FROM trigram_hints").fetchone()[0] > 1
+
+
+def test_cancel_during_frequency_hints_removes_private_index(tmp_path, monkeypatch):
+    dest = tmp_path / "cancel.sqlite"
+    cancelled = False
+    original = index._build_frequency_hints
+    def cancel(db, *, stop, report):
+        nonlocal cancelled
+        cancelled = True
+        return original(db, stop=stop, report=report)
+    monkeypatch.setattr(index, "_build_frequency_hints", cancel)
+    with pytest.raises(index.Cancelled):
+        index.build_index(archive("none"), dest, columns=FIELDS, title="name", delimiter="\t",
+                          fts_layout="stored-compact", frequency_hints=True, stop=lambda: cancelled)
+    assert not dest.exists()
