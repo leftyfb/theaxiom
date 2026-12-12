@@ -6633,7 +6633,10 @@
       const edition=source?.profile?.edition||source?.configuration?.edition;
       if(edition&&source?.installed_verified){
         if(note.textContent)note.append(' · ');
-        const date=String(edition).match(/^\d{4}-\d{2}-\d{2}(?=T|$)/)?.[0];
+        // Catalog editions use ISO dates. Archive fallback uses HTTP Last-Modified.
+        const date=String(edition).match(/^\d{4}-\d{2}-\d{2}(?=T|$)/)?.[0]||
+          (/ GMT$/.test(edition)&&Number.isFinite(Date.parse(edition))?
+            new Date(edition).toISOString().slice(0,10):null);
         if(date&&Number.isFinite(Date.parse(date))){
           const time=document.createElement('time');
           time.dateTime=date;
