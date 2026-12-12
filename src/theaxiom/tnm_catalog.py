@@ -88,11 +88,49 @@ def list_products(role, bbox, *, limit=MAX_PRODUCTS, fetch=None):
     return products
 
 
-def _fetch(url):
+def statewide_products(role, bbox, region):
+    """Keep interactive discovery inside the proxy budget, including fallback."""
+    from hashlib import sha256
+    from . import pdf_transport
+
+    if role != "trails" or not re.fullmatch(r"[A-Za-z]+(?: [A-Za-z]+){0,4}", region) or len(region) > 48:
+        raise ValueError("Invalid trail region")
+    _valid_bbox(bbox)
+    deadline = time.monotonic() + 8
+
+    def page(url):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("USGS catalog deadline exceeded")
+        return _fetch(url, timeout=remaining, attempts=1)
+
+    try:
+        return list_products(role, bbox, fetch=page)
+    except (OSError, ValueError):
+        logging.getLogger(__name__).info("USGS catalog unavailable for %s; checking archive headers", region)
+
+    # A catalog timeout is not evidence of absent coverage. Only offer the
+    # standard NTD object if the official host confirms the exact ZIP and size.
+    slug = region.replace(" ", "_")
+    url = f"https://{DOWNLOAD_HOST}/StagedProducts/Tran/GPKG/TRAN_{slug}_State_GPKG.zip"
+    headers = pdf_transport.probe_document_metadata(url, total_seconds=7)
+    if (not headers.get("reachable") or headers.get("status") != 200
+            or headers.get("source_url") != url or not headers.get("content_length")):
+        raise ValueError("USGS statewide metadata unavailable")
+    size = int(headers["content_length"])
+    if not 96 <= size <= 2**40:
+        raise ValueError("Invalid USGS archive size")
+    return [dict(role=role, format="GeoPackage", size=size, url=url,
+                 title=f"USGS National Transportation Dataset (NTD) for {region}",
+                 id=sha256(url.encode()).hexdigest()[:24], identity="archive",
+                 updated=headers.get("last_modified", ""), published="")]
+
+
+def _fetch(url, *, timeout=20, attempts=3):
     request = Request(url, headers={"Accept": "application/json", "User-Agent": "TheAxiom/1 map product discovery"})
-    for attempt in range(3):
+    for attempt in range(attempts):
         try:
-            with urlopen(request, timeout=20) as response:
+            with urlopen(request, timeout=timeout) as response:
                 if response.geturl().split("?", 1)[0] != ENDPOINT:
                     raise ValueError("USGS product endpoint redirected")
                 body = response.read(MAX_RESPONSE + 1)
@@ -100,10 +138,10 @@ def _fetch(url):
                     raise ValueError("USGS product response is too large")
                 return json.loads(body)
         except HTTPError as exc:
-            if exc.code not in {429, 500, 502, 503, 504} or attempt == 2:
+            if exc.code not in {429, 500, 502, 503, 504} or attempt + 1 == attempts:
                 raise
         except (URLError, TimeoutError):
-            if attempt == 2:
+            if attempt + 1 == attempts:
                 raise
         time.sleep(2 ** attempt)
 
