@@ -998,6 +998,9 @@ def exercise(browser, base, name, viewport, artifacts):
         # Closed #68/#70/#77: browser-provided filename populates a new
         # document's title and format. Cancel must not persist the candidate.
         page.locator("#source-add").click()
+        # The upload input exists before openForm resets the editor and installs
+        # the Add content view. Wait for the visible form before attaching a file.
+        expect(page.locator("#source-dialog")).to_be_visible()
         page.locator("#source-upload-file").set_input_files({
             "name": "Offline_Guide.epub",
             "mimeType": "application/epub+zip",
