@@ -64,6 +64,8 @@ def test_managed_fts_trial_equivalence(tmp_path, monkeypatch):
     assert full["signature"] == compact["signature"]
     assert full["query_seconds"].keys() == compact["selective_query_seconds"].keys()
     assert full["selective_query_seconds"] == {}
+    assert "frequency_hint_seconds" not in compact["timings"]
+    assert compact["timings"]["finalize_seconds"] >= 0
     assert not list(remote.iterdir())
 
 
