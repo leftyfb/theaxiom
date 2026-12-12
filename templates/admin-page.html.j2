@@ -736,7 +736,7 @@
   <header class="site-header">
     <a class="brand" href="/">← {{ product_name }}</a>
     <span class="brand">Admin</span>
-    <button class="button" data-header-updates type="button"{% if not header_state.rows %} hidden{% endif %} aria-haspopup="dialog" aria-label="{{ header_label }}"><span data-header-update-label>{{ header.label }}</span> <span data-header-update-count>{{ "(" ~ header.count ~ ")" if header.count else "" }}</span><span data-header-update-detail>{{ "· " ~ header.detail if header.detail else "" }}</span></button>
+    <button class="button" data-header-updates type="button"{% if not header_state.rows %} hidden{% endif %} aria-haspopup="dialog" aria-label="{% if maps_page %}Library · {% endif %}{{ header_label }}"><span data-header-update-label>{% if maps_page %}Library · {% endif %}{{ header.label }}</span> <span data-header-update-count>{{ "(" ~ header.count ~ ")" if header.count else "" }}</span><span data-header-update-detail>{{ "· " ~ header.detail if header.detail else "" }}</span></button>
     <button id="admin-logout" class="button" type="button"{% if not session_csrf_token %} hidden{% endif %}>Sign out</button>
   </header>
   <dialog id="update-dialog" aria-labelledby="update-dialog-title"><div>
@@ -782,7 +782,7 @@
       <span id="mobile-filter-control"></span>
       <span id="mobile-add-control"></span>
       {% endif %}
-      <button class="button" data-header-updates type="button"{% if not header_state.rows %} hidden{% endif %} aria-haspopup="dialog" aria-label="{{ header_label }}"><span data-header-update-label>{{ header.label }}</span> <span data-header-update-count>{{ "(" ~ header.count ~ ")" if header.count else "" }}</span><span data-header-update-detail>{{ "· " ~ header.detail if header.detail else "" }}</span></button>
+      <button class="button" data-header-updates type="button"{% if not header_state.rows %} hidden{% endif %} aria-haspopup="dialog" aria-label="{% if maps_page %}Library · {% endif %}{{ header_label }}"><span data-header-update-label>{% if maps_page %}Library · {% endif %}{{ header.label }}</span> <span data-header-update-count>{{ "(" ~ header.count ~ ")" if header.count else "" }}</span><span data-header-update-detail>{{ "· " ~ header.detail if header.detail else "" }}</span></button>
       <details id="mobile-admin-menu"{% if page != "sources" and not session_csrf_token %} hidden{% endif %}>
         <summary class="button" aria-label="More admin tools">⋯</summary>
         <div id="mobile-admin-tools">
@@ -2038,9 +2038,9 @@
           <p class="source-note">Choose a trail region and manage its offline map coverage. Downloads continue in the background.</p>
           <div class="map-overlay-filters">
             <label>Layer <select data-overlay-role><option value="trails">USGS trails</option></select></label>
-            <label>State or territory <select data-overlay-region><option value="">Select a state or territory</option></select></label>
+            <label>Add state or territory <select data-overlay-region><option value="">Choose…</option></select></label>
           </div>
-          <p class="source-note" data-overlay-help>Select one or more states. Each selection adds one statewide trail package.</p>
+          <p class="source-note" data-overlay-help>Choose states one at a time. Installed trails are listed below.</p>
           <p class="source-note" data-overlay-feedback role="status" aria-live="polite"></p>
           <p class="source-note" data-overlay-selection-status role="status">0 selected</p>
           <div class="source-actions">
@@ -6334,8 +6334,9 @@
       button.hidden=!data.rows.length;
       const suffix=header.detail?'· '+header.detail:'';
       const badge=header.count?'('+header.count+')':'';
-      button.setAttribute('aria-label',header.count?[header.label,badge,suffix].filter(Boolean).join(' '):'Update activity');
-      button.querySelector('[data-header-update-label]').textContent=header.label;
+      const label={{ ('Library · ' if maps_page else '')|tojson }}+header.label;
+      button.setAttribute('aria-label',header.count?[label,badge,suffix].filter(Boolean).join(' '):'Update activity');
+      button.querySelector('[data-header-update-label]').textContent=label;
       button.querySelector('[data-header-update-count]').textContent=badge;
       button.querySelector('[data-header-update-detail]').textContent=suffix;
     }
@@ -6494,7 +6495,7 @@
     for(const source of installed().sort((a,b)=>priority(b)-priority(a))){
       const name=sourceRegion(source);
       const key=name&&!entries.get(name)?.source?name:source.source_id;
-      const entry=entries.get(key)||{name:source.profile?.title||key};
+      const entry=entries.get(key)||{name:name||source.profile?.title||key};
       // Manage every legacy record individually, even if two already exist.
       const product=entry.options?.find(p=>p.url===source.configuration.source_url);
       entries.set(key,{...entry,source,product,duplicate:!!name&&key!==name});
@@ -6536,12 +6537,14 @@
   }
   function updateButtons() {
     const entries=rows(),selected=[...choices].map(key=>entries.get(key)).filter(Boolean);
-    const pending=selected.some(item=>item.loading&&!item.source);
+    const pending=selected.filter(item=>item.loading&&!item.source).length;
+    const unavailable=selected.filter(item=>!item.source&&!item.loading&&!item.product).length;
     const downloads=selected.filter(item=>eligible(item,'download'));
     const total=downloads.reduce((sum,item)=>sum+(item.product?.size||item.source?.acquisition?.expected_bytes||0),0);
     const unknown=downloads.some(item=>!item.product?.size&&!item.source?.acquisition?.expected_bytes);
     selectionStatus.textContent=selected.length+' selected · '+selected.filter(item=>item.source?.installed_verified).length+
-      ' installed · '+downloads.length+' ready to download'+(total?' (about '+fmt(total)+(unknown?' + unknown':'')+')':'');
+      ' installed · '+downloads.length+' ready to download'+(pending?' · '+pending+' looking up':'')+
+      (unavailable?' · '+unavailable+' unavailable':'')+(total?' (about '+fmt(total)+(unknown?' + unknown':'')+')':'');
     for(const button of manager.querySelectorAll('[data-overlay-bulk]')) {
       const operation=button.dataset.overlayBulk;
       const count=selected.filter(entry=>eligible(entry,operation)).length;
@@ -6550,10 +6553,10 @@
       button.textContent=({download:'Download',publish:'Publish',check:'Check for updates',
         update:'Download updates',cancel:'Cancel download',remove:'Remove'}[operation])+(count?' ('+count+')':'');
     }
-    manager.querySelector('[data-overlay-select-all]').disabled=busy||!entries.size;
+    manager.querySelector('[data-overlay-select-all]').disabled=busy||![...entries.keys()].some(key=>!choices.has(key));
     manager.querySelector('[data-overlay-select-none]').disabled=busy||!choices.size;
     region.disabled=busy;role.disabled=busy;
-    for(const box of results.querySelectorAll('input'))box.disabled=busy;
+    for(const box of results.querySelectorAll('input,button'))box.disabled=busy;
   }
   function render() {
     results.replaceChildren();
@@ -6566,7 +6569,11 @@
       const checkbox=document.createElement('input');
       checkbox.type='checkbox';checkbox.checked=choices.has(key);checkbox.value=key;
       checkbox.addEventListener('change',()=>{
-        if(checkbox.checked)choices.add(key);else choices.delete(key);
+        if(checkbox.checked)choices.add(key);
+        else {
+          choices.delete(key);
+          if(!source){catalog.delete(key);render();return}
+        }
         updateButtons();
       });
       label.append(checkbox,document.createTextNode(' '+name));
@@ -6584,7 +6591,15 @@
         job?.active&&job.expected_bytes>0&&'Transferred '+fmt(job.downloaded_bytes)+' / '+fmt(job.expected_bytes),
         job?.detail&&!source.installed_verified&&job.detail,source?.replacement?.error,
         source?.profile?.edition||product?.published].filter(Boolean).join(' · ');
-      row.append(label,note);results.append(row);
+      row.append(label,note);
+      if(error&&!source){
+        const retry=document.createElement('button');
+        retry.type='button';retry.className='button';retry.textContent='Retry';
+        retry.setAttribute('aria-label','Retry '+name);
+        retry.addEventListener('click',()=>lookup(name));
+        row.append(retry);
+      }
+      results.append(row);
     }
     updateButtons();
   }
@@ -6615,29 +6630,39 @@
     for(const key of rows().keys())choices.add(key);
     render();
   });
-  manager.querySelector('[data-overlay-select-none]').addEventListener('click',()=>{choices.clear();render()});
-  region.addEventListener('change',async()=>{
+  manager.querySelector('[data-overlay-select-none]').addEventListener('click',()=>{
+    choices.clear();
+    catalog.clear();
+    render();
+  });
+  region.addEventListener('change',()=>{
     const name=region.value;
-    if(!name||busy)return;
     region.value='';
+    if(name)lookup(name);
+  });
+  async function lookup(name){
+    if(busy)return;
     choices.add(name);
     feedback.textContent='';
-    if(catalog.get(name)?.loading){render();return}
-    catalog.set(name,{loading:true,options:catalog.get(name)?.options});
+    if(rows().get(name)?.source||catalog.get(name)?.loading||catalog.get(name)?.product){render();return}
+    const request={loading:true};
+    catalog.set(name,request);
     render();
     try {
       const response=await axiomFetch('/api/map-products?'+new URLSearchParams({
-        role:'trails',bbox:regions[name].join(',')}));
+        role:'trails',region:name,bbox:regions[name].join(',')}));
       const data=await responseJson(response,'USGS coverage lookup');
+      if(catalog.get(name)!==request)return;
       const options=data.products.filter(p=>p.role==='trails'&&trailRegion(p.title)===name&&formats.includes(p.format))
         .sort((a,b)=>formats.indexOf(a.format)-formats.indexOf(b.format)||
           (b.published||'').localeCompare(a.published||'')||a.id.localeCompare(b.id));
       catalog.set(name,{options,product:options[0]});
     } catch(error){
-      catalog.set(name,{options:catalog.get(name)?.options,error:error.message+' Select '+name+' again to retry.'});
+      if(catalog.get(name)!==request)return;
+      catalog.set(name,{error:error.status===504?'USGS lookup timed out.':'Could not look up statewide coverage.'});
     }
     render();
-  });
+  }
   async function act(action,sid,extra={}) {
     return post('/api/action',{action,source_id:sid,revision:snapshot.revision,...extra});
   }
@@ -6646,7 +6671,8 @@
     const fields={format:'zip',title:(product.title+' — '+product.role).slice(0,512),
       source_url:product.url,publisher:'US Geological Survey',edition:product.published||product.updated||'',
       license:'USGS public domain; retain contributor attribution. Coverage does not establish public access or safety.',
-      provenance:('USGS TNM product '+product.id+'; published '+product.published+'; '+product.url).slice(0,512),
+      provenance:product.identity==='archive'?'USGS NTD archive '+product.url:
+        ('USGS TNM product '+product.id+'; published '+product.published+'; '+product.url).slice(0,512),
       map_overlay:product.role,map_overlay_layer:product.role,
       map_region:packageRegion,
       map_input_layer:'Trans_TrailSegment',

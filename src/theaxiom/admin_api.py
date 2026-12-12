@@ -1823,8 +1823,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             return
         if self.path.split("?", 1)[0] == "/api/map-products":
             try:
-                params = parse_qs(urlsplit(self.path).query, max_num_fields=2)
-                if set(params) != {"role", "bbox"} or any(len(value) != 1 for value in params.values()):
+                params = parse_qs(urlsplit(self.path).query, max_num_fields=3, keep_blank_values=True)
+                if set(params) not in ({"role", "bbox"}, {"role", "bbox", "region"}) or any(len(value) != 1 for value in params.values()):
                     raise ValueError("Invalid map product selection")
                 bounds = params["bbox"][0].split(",")
                 if params["role"][0] not in tnm_catalog.DATASETS or len(bounds) != 4:
@@ -1834,7 +1834,10 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 self._send_json(400, {"error": "Invalid map product selection"})
                 return
             try:
-                result = tnm_catalog.list_products(params["role"][0], bounds)
+                if "region" in params:
+                    result = tnm_catalog.statewide_products(params["role"][0], bounds, params["region"][0])
+                else:
+                    result = tnm_catalog.list_products(params["role"][0], bounds)
             except (OSError, TimeoutError, ValueError, json.JSONDecodeError) as exc:
                 message = ("USGS catalog timed out; retry the trail product search"
                            if isinstance(exc, TimeoutError) else

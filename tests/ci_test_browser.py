@@ -2489,7 +2489,7 @@ def exercise_statewide_trails(browser, viewport):
     page = browser.new_page(viewport=viewport, is_mobile=mobile, has_touch=mobile)
     world = profile("openstreetmap-world", format="pmtiles")
     html = render([world], admin_page="maps", maps_page=True, session_csrf_token="fixture")
-    sources, actions, checks = [], [], []
+    sources, actions, checks, lookups = [], [], [], []
     ri, ma = "Rhode Island", "Massachusetts"
     products = [
         dict(id=f"{i:024x}"[::-1], role="trails", format=fmt, size=size * 1048576,
@@ -2509,6 +2509,11 @@ def exercise_statewide_trails(browser, viewport):
         if path == "map-overlay-status":
             return route.fulfill(json=dict(revision=len(sources), sources=sources))
         if path == "map-products":
+            lookups.append(route.request.url)
+            if "region=Washington" in route.request.url:
+                if len(lookups) == 1:
+                    return route.fulfill(status=504, content_type="text/html", body="Gateway timeout")
+                return route.fulfill(json=dict(products=[dict(products[2], title="NTD for Washington")]))
             return route.fulfill(json=dict(products=products))
         if path == "sources" and body.get("operation") == "add":
             fields = body["fields"]
@@ -2548,6 +2553,16 @@ def exercise_statewide_trails(browser, viewport):
         download = manager.locator('[data-overlay-bulk="download"]')
         update = manager.locator('[data-overlay-bulk="update"]')
         check = manager.locator('[data-overlay-bulk="check"]')
+        picker.select_option("Washington")
+        expect(rows).to_contain_text("USGS lookup timed out")
+        expect(manager.locator("[data-overlay-selection-status]")).to_contain_text("1 unavailable")
+        expect(download).to_be_disabled()
+        rows.get_by_role("button", name="Retry Washington").click()
+        expect(download).to_be_enabled()
+        expect(rows.get_by_role("checkbox", name="Washington")).to_be_checked()
+        # Deselecting removes the temporary checkbox, so assert removal below.
+        rows.get_by_role("checkbox", name="Washington").click()
+        expect(rows.locator("input")).to_have_count(0)
         picker.select_option(ri)
         expect(rows).to_contain_text("22.0 MiB")
         picker.select_option(ri)
@@ -2568,6 +2583,12 @@ def exercise_statewide_trails(browser, viewport):
         expect(rows).to_contain_text("Published")
         # The published package disappeared from discovery and a preferred format
         # became available for the other installed state. Both must be reused.
+        expect(picker).to_be_enabled()
+        manager.locator("[data-overlay-select-none]").click()
+        expect(rows.locator("input")).to_have_count(2)
+        expect(rows).not_to_contain_text("NTD for")
+        expect(rows.get_by_role("checkbox", name=ma, exact=True)).to_be_visible()
+        before = len(lookups)
         products.pop(2)
         products.append(dict(products[-1], format="GeoPackage", url="https://example.invalid/new.zip"))
         picker.select_option(ri)
@@ -2577,7 +2598,8 @@ def exercise_statewide_trails(browser, viewport):
         expect(update).to_be_hidden()
         expect(picker).to_be_enabled()
         picker.select_option(ma)
-        expect(rows.locator("input")).to_have_count(3)
+        expect(rows.locator("input")).to_have_count(2)
+        assert len(lookups) == before
         expect(rows).to_contain_text("Update status unknown")
         expect(download).to_be_disabled()
         expect(update).to_be_hidden()

@@ -85,3 +85,44 @@ def test_official_gis_periodic_policy():
     assert update_discovery_config.settings(config)["method"] == "gis"
     with pytest.raises(ValueError):
         update_discovery_config.settings(dict(config, source_url="https://example.org/file.zip"))
+
+
+@pytest.mark.parametrize("name", ["Washington", "Arizona", "Alaska"])
+def test_statewide_catalog_timeout_uses_verified_archive_headers(app, monkeypatch, name):
+    from theaxiom import pdf_transport
+    request, _ = app
+    calls = []
+
+    def timeout(url, *, timeout, attempts):
+        assert attempts == 1 and 0 < timeout <= 8
+        calls.append("catalog")
+        raise TimeoutError()
+
+    def headers(url, *, total_seconds):
+        assert 0 < total_seconds <= 7
+        calls.append(url)
+        return dict(status=200, reachable=True, source_url=url, content_length="12345678")
+
+    monkeypatch.setattr(tnm_catalog, "_fetch", timeout)
+    monkeypatch.setattr(pdf_transport, "probe_document_metadata", headers)
+    endpoint = f"/api/map-products?role=trails&bbox=-180,30,-100,72&region={name}"
+    [item] = request(endpoint)["products"]
+    assert calls == ["catalog", f"https://prd-tnm.s3.amazonaws.com/StagedProducts/Tran/GPKG/TRAN_{name}_State_GPKG.zip"]
+    assert item["size"] == 12345678 and item["url"] == calls[1]
+    assert item["format"] == "GeoPackage" and item["identity"] == "archive"
+    assert request(endpoint)["products"][0]["id"] == item["id"]
+
+
+def test_statewide_lookup_never_offers_an_unconfirmed_archive(monkeypatch):
+    from theaxiom import pdf_transport
+
+    def unavailable(*args, **kwargs):
+        raise TimeoutError()
+
+    monkeypatch.setattr(tnm_catalog, "_fetch", unavailable)
+    monkeypatch.setattr(pdf_transport, "probe_document_metadata",
+                        lambda *args, **kwargs: dict(status=404, reachable=False))
+    with pytest.raises(ValueError, match="unavailable"):
+        tnm_catalog.statewide_products("trails", [-125, 45, -116, 49], "Washington")
+    with pytest.raises(ValueError, match="region"):
+        tnm_catalog.statewide_products("trails", [-125, 45, -116, 49], "../Washington")
