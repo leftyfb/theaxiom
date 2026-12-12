@@ -13,12 +13,12 @@ DIGEST = "a" * 64
 
 
 def prepare(tmp_path, *, available=lambda: 32 * 1024**2, stopped=lambda: False,
-            projection=PROJECTION, timings=None):
+            projection=PROJECTION, timings=None, **options):
     fd = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
     try:
         return store.prepare(io.BytesIO(gzip.compress(b"id,name\n1,Apple\n2,Bread\n")),
             fd, pdf_source._mount_id(fd), "dataset", DIGEST, projection,
-            available=available, check_mount=lambda: None, stopped=stopped, timings=timings)
+            available=available, check_mount=lambda: None, stopped=stopped, timings=timings, **options)
     finally:
         os.close(fd)
 
@@ -111,3 +111,33 @@ def test_index_timing_reports_actual_storage_guard_calls(tmp_path, caplog):
     assert "structured_index_timing" in caplog.text
     assert "Apple" not in caplog.text
     assert "Bread" not in caplog.text
+
+
+
+def test_new_managed_index_defaults_to_compact_with_frequency_hints(tmp_path):
+    assert prepare(tmp_path) == 2
+    fd = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        with store.open_installed(fd, pdf_source._mount_id(fd), "dataset", DIGEST, PROJECTION) as db:
+            assert db.execute("SELECT value FROM metadata WHERE key='fts_layout'").fetchone() == ("stored-compact",)
+            assert db.execute("SELECT count(*) FROM trigram_hints").fetchone()[0] > 0
+            assert structured_index.page(db, "apple")[0] == [(1, ("1", "Apple"))]
+            assert structured_index.page(db, "bread")[0] == [(2, ("2", "Bread"))]
+    finally:
+        os.close(fd)
+
+
+def test_existing_full_index_is_reused_after_default_change(tmp_path):
+    assert prepare(tmp_path, fts_layout="stored") == 2
+    path, = (tmp_path / store.DIRECTORY).iterdir()
+    before = path.stat()
+    assert prepare(tmp_path) == 2
+    assert path.stat().st_ino == before.st_ino
+    assert path.stat().st_mtime_ns == before.st_mtime_ns
+    fd = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        with store.open_installed(fd, pdf_source._mount_id(fd), "dataset", DIGEST, PROJECTION) as db:
+            assert db.execute("SELECT value FROM metadata WHERE key='fts_layout'").fetchone() == ("stored",)
+            assert structured_index.page(db, "apple")[0] == [(1, ("1", "Apple"))]
+    finally:
+        os.close(fd)

@@ -609,7 +609,7 @@ def _compact_match(query):
     return " AND ".join('"' + token.replace('"', '""') + '"' for token in trigrams)
 
 
-def page(db, query="", *, offset=0, limit=20, compact_strategy="match"):
+def page(db, query="", *, offset=0, limit=20, compact_strategy="frequency"):
     """Return bounded rows and has_more without counting all matches."""
     if (not isinstance(query, str) or not _valid_text(query, 256)
             or type(offset) is not int or not 0 <= offset <= MAX_ROWS
