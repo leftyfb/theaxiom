@@ -6,6 +6,16 @@ USGS National Transportation Dataset products discovered through TNM Access.
 The generic acquisition workflow verifies, stages, publishes, updates, rolls
 back, and removes the packages.
 
+In **Maps → Map overlays**, select one or more states under **USGS trails**.
+Each selection looks up statewide coverage and estimates the download size.
+New downloads prefer GeoPackage, then FileGDB, then Shapefile. Existing
+coverage keeps its original package. If lookup fails, select the state again
+to retry. Installed coverage remains manageable without catalog access.
+
+**Check for updates** checks metadata for selected installed regions.
+**Download updates** counts only confirmed changes with current evidence.
+Review verified replacements and use **Publish** to activate them separately.
+
 New contour downloads and contour display have been removed. Existing contour
 catalog records remain available in Admin as ordinary source records so an
 operator can inspect and remove any remaining downloads or converted artifacts.

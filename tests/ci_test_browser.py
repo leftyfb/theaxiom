@@ -2481,6 +2481,123 @@ def exercise_toolbar_bounds(browser):
         page.close()
 
 
+def exercise_statewide_trails(browser, viewport):
+    """Use the real overlay controls with deterministic TNM and acquisition responses."""
+    from test_admin_page_template import profile, render
+
+    mobile = viewport["width"] <= 640
+    page = browser.new_page(viewport=viewport, is_mobile=mobile, has_touch=mobile)
+    world = profile("openstreetmap-world", format="pmtiles")
+    html = render([world], admin_page="maps", maps_page=True, session_csrf_token="fixture")
+    sources, actions, checks = [], [], []
+    ri, ma = "Rhode Island", "Massachusetts"
+    products = [
+        dict(id=f"{i:024x}"[::-1], role="trails", format=fmt, size=size * 1048576,
+             title=f"NTD for {name} (published 2026-02-12) {fmt}", published="2026-02-12",
+             url=f"https://prd-tnm.s3.amazonaws.com/StagedProducts/{i}.zip")
+        for i, (name, fmt, size) in enumerate([
+            (ri, "Shapefile", 19), (ri, "FileGDB", 21), (ri, "GeoPackage", 22),
+            (ma, "Shapefile", 30), (ma, "FileGDB", 32)])
+    ]
+    token = "a" * 64
+
+    def api(route):
+        path = route.request.url.split("?")[0].split("/")[-1]
+        body = route.request.post_data_json if route.request.method == "POST" else {}
+        sid = body.get("source_id")
+        source = next((item for item in sources if item["source_id"] == sid), None)
+        if path == "map-overlay-status":
+            return route.fulfill(json=dict(revision=len(sources), sources=sources))
+        if path == "map-products":
+            return route.fulfill(json=dict(products=products))
+        if path == "sources" and body.get("operation") == "add":
+            fields = body["fields"]
+            sources.append(dict(source_id=sid, configuration=fields, profile=dict(title=fields["title"]),
+                                installed_verified=False, publication=dict(published=False)))
+            return route.fulfill(json=dict(revision=len(sources), source_id=sid))
+        if path == "action":
+            actions.append(body)
+            if body["action"] == "zim-download":
+                source["installed_verified"] = True
+            elif body["action"] == "zim-replacement-update":
+                source["replacement"] = dict(state="verified", review_token="review")
+        if path == "publication":
+            source["publication"]["published"] = True
+        if path == "update-check":
+            checks.append(sid)
+            if len(checks) == 1:
+                return route.fulfill(status=503, json={"error": "Publisher unavailable"})
+            result = (dict(state="up_to_date") if source is sources[0] else
+                      dict(state="update_available", candidate_token=token, candidate_bytes=1048576))
+            source["update_check"] = result
+            return route.fulfill(json=result)
+        return route.fulfill(json=dict(sources=[world], revision=len(sources)))
+
+    try:
+        page.route("http://fixture.local/admin/maps", lambda route: route.fulfill(content_type="text/html", body=html))
+        page.route("http://fixture.local/api/**", api)
+        mock_idle_update_notifications(page)
+        page.on("dialog", lambda dialog: dialog.accept())
+        page.goto("http://fixture.local/admin/maps")
+        card = page.locator("#source-openstreetmap-world")
+        if card.get_attribute("open") is None:
+            card.locator(":scope > summary").click()
+        manager = card.locator("[data-map-overlays]")
+        picker = manager.locator("[data-overlay-region]")
+        rows = manager.locator("[data-overlay-results]")
+        download = manager.locator('[data-overlay-bulk="download"]')
+        update = manager.locator('[data-overlay-bulk="update"]')
+        check = manager.locator('[data-overlay-bulk="check"]')
+        picker.select_option(ri)
+        expect(rows).to_contain_text("22.0 MiB")
+        picker.select_option(ri)
+        picker.select_option(ma)
+        picker.select_option("Maine")
+        expect(rows).to_contain_text("No statewide coverage")
+        expect(rows.locator("input")).to_have_count(3)
+        expect(manager.locator("[data-overlay-selection-status]")).to_contain_text("54.0 MiB")
+        expect(download).to_have_text("Download (2)")
+        download.click()
+        expect(manager.locator("[data-overlay-feedback]")).to_contain_text("2 requests accepted")
+        expect(picker).to_be_enabled()
+        assert [item["configuration"]["source_url"] for item in sources] == [products[i]["url"] for i in (2, 4)]
+        assert [item["action"] for item in actions] == ["zim-download", "zim-download"]
+        picker.select_option(ri)
+        expect(download).to_be_disabled()
+        manager.locator('[data-overlay-bulk="publish"]').click()
+        expect(rows).to_contain_text("Published")
+        # The published package disappeared from discovery and a preferred format
+        # became available for the other installed state. Both must be reused.
+        products.pop(2)
+        products.append(dict(products[-1], format="GeoPackage", url="https://example.invalid/new.zip"))
+        picker.select_option(ri)
+        expect(check).to_have_text("Check for updates (1)")
+        check.click()
+        expect(rows).to_contain_text("Check unavailable")
+        expect(update).to_be_hidden()
+        expect(picker).to_be_enabled()
+        picker.select_option(ma)
+        expect(rows.locator("input")).to_have_count(3)
+        expect(rows).to_contain_text("Update status unknown")
+        expect(download).to_be_disabled()
+        expect(update).to_be_hidden()
+        expect(check).to_have_text("Check for updates (2)")
+        check.click()
+        expect(rows).to_contain_text("Up to date")
+        expect(rows).to_contain_text("Update available")
+        expect(update).to_have_text("Download updates (1)")
+        assert checks == [sources[0]["source_id"]] + [item["source_id"] for item in sources]
+        assert len(actions) == 2
+        update.click()
+        expect(rows).to_contain_text("Staged update: verified")
+        expect(update).to_be_hidden()
+        assert len(actions) == 3 and actions[-1]["action"] == "zim-replacement-update"
+        assert actions[-1]["candidate_sha256"] == token and actions[-1]["source_id"] == sources[1]["source_id"]
+        assert sources[0]["publication"]["published"] and not sources[1]["publication"]["published"]
+    finally:
+        page.close()
+
+
 def exercise_admin_navigation(browser, viewport, artifacts):
     from test_admin_page_template import profile, render
 
@@ -2507,6 +2624,7 @@ def exercise_admin_navigation(browser, viewport, artifacts):
         page.route("http://fixture.local/admin/*", admin)
         page.route("http://fixture.local/api/sources", lambda route: route.fulfill(json=fixture_catalog))
         page.route("http://fixture.local/api/**", lambda route: route.fulfill(json={}))
+        page.route("http://fixture.local/api/map-overlay-status", lambda route: route.fulfill(json=dict(sources=[], revision=0)))
         mock_idle_update_notifications(page)
         page.goto("http://fixture.local/admin/sources")
         toolbar = page.get_by_role("navigation", name="Administration tools")
@@ -3280,6 +3398,7 @@ def main():
                                         timed_case("compact-sources", name, exercise_compact_sources, browser, viewport)
                                     for scenario, run in (
                                         ("admin-navigation", exercise_admin_navigation),
+                                        ("statewide-trails", exercise_statewide_trails),
                                         ("structured-reader", exercise_structured_reader),
                                         ("source-activity", exercise_source_activity),
                                         ("batch-update", exercise_batch_update_journey),
