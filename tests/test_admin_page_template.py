@@ -64,9 +64,10 @@ def test_map_overlays_follow_source_actions_and_precede_organization():
     assert page.index('data-map-overlays') < page.index('data-source-organization')
     for obsolete in ("data-overlay-alternatives", "data-overlay-find", "data-overlay-search", "preferredFormat"):
         assert obsolete not in page
-    assert 'data-overlay-bulk="check" disabled' in page
-    assert 'data-overlay-bulk="update" hidden disabled' in page
-    assert 'data-overlay-bulk="download" disabled' in page
+    assert "data-overlay-role" not in page
+    assert "Select all installed" in page
+    for operation in ("check", "update", "download", "publish", "remove", "cancel"):
+        assert f'data-overlay-bulk="{operation}" hidden disabled' in page
     assert "if(statusRequest)return statusRequest;" in page
     assert "statusFailureCount=Math.min(statusFailureCount+1,5);" in page
     assert "Date.now()<nextStatusRefresh" in page
