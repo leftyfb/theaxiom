@@ -258,6 +258,9 @@
     .source-expanded .source-actions { align-items: flex-start; gap: .4rem; margin-top: .45rem; }
     .source-expanded .source-actions .button { box-sizing: border-box; min-height: 36px; padding: .25rem .6rem; font-size: .9rem; line-height: 1.25; }
     @media (pointer: coarse) { .source-expanded .source-actions .button { min-height: 44px; } }
+    .map-overlay-manager [data-overlay-feedback]:empty { display:none; }
+    .map-overlay-manager h4 { margin:1rem 0 .25rem; }
+    .map-overlay-manager .layer-option time { white-space:nowrap; }
     .map-overlay-filters { display:flex; flex-wrap:wrap; gap:.5rem; }
     .map-overlay-filters select { max-width:100%; min-height:44px; }
     .map-overlay-manager .layer-option label { display:flex; align-items:center; gap:.5rem; min-height:44px; }
@@ -2035,23 +2038,21 @@
         {% if source.configuration.format == 'pmtiles' and not source.configuration.get('map_overlay') %}
         <details class="map-overlay-manager" data-map-overlays{% if maps_page %} open{% endif %}>
           <summary>Map overlays</summary>
-          <p class="source-note">Choose a trail region and manage its offline map coverage. Downloads continue in the background.</p>
+          <p class="source-note">USGS trails · Downloads continue in the background.</p>
           <div class="map-overlay-filters">
-            <label>Layer <select data-overlay-role><option value="trails">USGS trails</option></select></label>
             <label>Add state or territory <select data-overlay-region><option value="">Choose…</option></select></label>
           </div>
-          <p class="source-note" data-overlay-help>Choose states one at a time. Installed trails are listed below.</p>
           <p class="source-note" data-overlay-feedback role="status" aria-live="polite"></p>
-          <p class="source-note" data-overlay-selection-status role="status">0 selected</p>
+          <p class="source-note" data-overlay-selection-status role="status" hidden></p>
           <div class="source-actions">
-            <button class="button" type="button" data-overlay-select-all disabled>Select all shown</button>
-            <button class="button" type="button" data-overlay-select-none disabled>Deselect all</button>
-            <button class="button" type="button" data-overlay-bulk="download" disabled>Download selected</button>
-            <button class="button" type="button" data-overlay-bulk="publish" disabled>Publish selected</button>
+            <button class="button" type="button" data-overlay-select-all hidden disabled>Select all installed</button>
+            <button class="button" type="button" data-overlay-select-none hidden disabled>Deselect all</button>
+            <button class="button" type="button" data-overlay-bulk="download" hidden disabled>Download selected</button>
+            <button class="button" type="button" data-overlay-bulk="publish" hidden disabled>Publish selected</button>
             <button class="button" type="button" data-overlay-bulk="cancel" hidden disabled>Cancel download</button>
-            <button class="button" type="button" data-overlay-bulk="check" disabled>Check for updates</button>
+            <button class="button" type="button" data-overlay-bulk="check" hidden disabled>Check for updates</button>
             <button class="button" type="button" data-overlay-bulk="update" hidden disabled>Download updates</button>
-            <button class="button danger-action" type="button" data-overlay-bulk="remove" disabled>Remove selected</button>
+            <button class="button danger-action" type="button" data-overlay-bulk="remove" hidden disabled>Remove selected</button>
           </div>
           <div data-overlay-results></div>
         </details>
@@ -6453,7 +6454,8 @@
   };
   const region = manager.querySelector('[data-overlay-region]');
   for (const name of Object.keys(regions).sort()) region.add(new Option(name, name));
-  const role = manager.querySelector('[data-overlay-role]');
+  const selectAll=manager.querySelector('[data-overlay-select-all]');
+  const clear=manager.querySelector('[data-overlay-select-none]');
   const results = manager.querySelector('[data-overlay-results]');
   const feedback = manager.querySelector('[data-overlay-feedback]');
   const choices = new Set();
@@ -6542,26 +6544,60 @@
     const downloads=selected.filter(item=>eligible(item,'download'));
     const total=downloads.reduce((sum,item)=>sum+(item.product?.size||item.source?.acquisition?.expected_bytes||0),0);
     const unknown=downloads.some(item=>!item.product?.size&&!item.source?.acquisition?.expected_bytes);
-    selectionStatus.textContent=selected.length+' selected · '+selected.filter(item=>item.source?.installed_verified).length+
-      ' installed · '+downloads.length+' ready to download'+(pending?' · '+pending+' looking up':'')+
-      (unavailable?' · '+unavailable+' unavailable':'')+(total?' (about '+fmt(total)+(unknown?' + unknown':'')+')':'');
+    const adding=selected.some(item=>!item.source);
+    const managing=selected.length>0&&!adding;
+    const count=selected.length;
+    const summary=[count+' '+(managing&&selected.every(item=>item.source.installed_verified)?'installed ':'')+
+      (count===1?'state':'states')+' selected'];
+    if(pending)summary.push(pending+' looking up');
+    if(unavailable)summary.push(unavailable+' unavailable');
+    if(downloads.length)summary.push(unknown?'Download size incomplete':fmt(total)+' to download');
+    if(adding&&[...entries.values()].some(item=>item.source))summary.push('Deselect all to manage existing trails.');
+    if(managing)summary.push('Deselect all to add states.');
+    selectionStatus.hidden=!count;
+    selectionStatus.textContent=summary.join(' · ');
     for(const button of manager.querySelectorAll('[data-overlay-bulk]')) {
       const operation=button.dataset.overlayBulk;
       const count=selected.filter(entry=>eligible(entry,operation)).length;
       button.disabled=busy||!count||(operation==='download'&&pending);
-      button.hidden=['update','cancel'].includes(operation)&&!count;
+      button.hidden=!count;
       button.textContent=({download:'Download',publish:'Publish',check:'Check for updates',
         update:'Download updates',cancel:'Cancel download',remove:'Remove'}[operation])+(count?' ('+count+')':'');
     }
-    manager.querySelector('[data-overlay-select-all]').disabled=busy||![...entries.keys()].some(key=>!choices.has(key));
-    manager.querySelector('[data-overlay-select-none]').disabled=busy||!choices.size;
-    region.disabled=busy;role.disabled=busy;
-    for(const box of results.querySelectorAll('input,button'))box.disabled=busy;
+    selectAll.hidden=!!count||![...entries.values()].some(item=>item.source?.installed_verified);
+    selectAll.disabled=busy||selectAll.hidden;
+    clear.hidden=!count;
+    clear.disabled=busy||!count;
+    region.disabled=busy||managing||!snapshot;
+    for(const option of region.options)option.disabled=!!entries.get(option.value)?.source;
+    for(const box of results.querySelectorAll('input')){
+      box.disabled=busy||(adding&&!!entries.get(box.value)?.source);
+    }
+    for(const retry of results.querySelectorAll('button'))retry.disabled=busy||managing;
   }
   function render() {
     results.replaceChildren();
     const entries=rows();
-    for(const [key,{name,product,source,loading,error,duplicate}] of entries) {
+    // A refresh may discover a source for a pending lookup. Never transfer
+    // a new-download selection to an existing (possibly published) source.
+    for(const key of choices){
+      if(!entries.has(key)||(catalog.has(key)&&entries.get(key).source))choices.delete(key);
+    }
+    for(const [key,item] of entries)if(item.source)catalog.delete(key);
+    const group=item=>!item.source?'New downloads':item.source.installed_verified||item.source.publication?.published?
+      'Installed trails':'Unfinished downloads';
+    const groups=new Map();
+    for(const [key,item] of entries) {
+      const {name,product,source,loading,error,duplicate}=item;
+      const title=group(item);
+      if(!groups.has(title)){
+        const section=document.createElement('section');
+        const heading=document.createElement('h4');
+        heading.textContent=title;
+        section.append(heading);
+        groups.set(title,section);
+        results.append(section);
+      }
       const row=document.createElement('div');
       row.className='layer-option';
       row.style.cssText='padding:.5rem 0;border-top:1px solid var(--line);overflow-wrap:anywhere';
@@ -6569,6 +6605,7 @@
       const checkbox=document.createElement('input');
       checkbox.type='checkbox';checkbox.checked=choices.has(key);checkbox.value=key;
       checkbox.addEventListener('change',()=>{
+        if(checkbox.disabled){checkbox.checked=choices.has(key);return}
         if(checkbox.checked)choices.add(key);
         else {
           choices.delete(key);
@@ -6584,13 +6621,29 @@
       const state=source?.publication?.published?'Published':source?.installed_verified?'Installed · ready to publish':
         job?.state==='verifying'&&job.conversion_stage?'Converting: '+job.conversion_stage:
         job?.state==='queued'?'Download queued':job?.state==='downloading'?'Downloading':
-        job?.state==='failed'?'Failed':job?.state||(product?'Not downloaded':'');
+        job?.state==='failed'?'Failed':job?.state||'';
       note.textContent=[state,duplicate&&'Duplicate coverage',staged(source)&&'Staged update: '+source.replacement.state, freshness(source),
         loading?'Looking up coverage…':error||(!source&&!product?'No statewide coverage available':''),
-        size&&(source?.installed_verified?'Installed ':'Download ')+fmt(source?.artifact?.bytes||size),
         job?.active&&job.expected_bytes>0&&'Transferred '+fmt(job.downloaded_bytes)+' / '+fmt(job.expected_bytes),
-        job?.detail&&!source.installed_verified&&job.detail,source?.replacement?.error,
-        source?.profile?.edition||product?.published].filter(Boolean).join(' · ');
+        job?.detail&&!source.installed_verified&&job.detail,source?.replacement?.error].filter(Boolean).join(' · ');
+      if(size&&!job?.active){
+        if(note.textContent)note.append(document.createElement('br'));
+        note.append(fmt(source?.artifact?.bytes||size)+(source?.installed_verified?'':' to download'));
+      }
+      const edition=source?.profile?.edition||source?.configuration?.edition;
+      if(edition&&source?.installed_verified){
+        if(note.textContent)note.append(' · ');
+        // Catalog editions use ISO dates. Archive fallback uses HTTP Last-Modified.
+        const date=String(edition).match(/^\d{4}-\d{2}-\d{2}(?=T|$)/)?.[0]||
+          (/ GMT$/.test(edition)&&Number.isFinite(Date.parse(edition))?
+            new Date(edition).toISOString().slice(0,10):null);
+        if(date&&Number.isFinite(Date.parse(date))){
+          const time=document.createElement('time');
+          time.dateTime=date;
+          time.textContent=new Date(date).toLocaleDateString('en-US',{timeZone:'UTC',month:'short',day:'numeric',year:'numeric'});
+          note.append(time);
+        }else note.append(String(edition));
+      }
       row.append(label,note);
       if(error&&!source){
         const retry=document.createElement('button');
@@ -6599,7 +6652,7 @@
         retry.addEventListener('click',()=>lookup(name));
         row.append(retry);
       }
-      results.append(row);
+      groups.get(title).append(row);
     }
     updateButtons();
   }
@@ -6626,11 +6679,12 @@
     })();
     return statusRequest;
   }
-  manager.querySelector('[data-overlay-select-all]').addEventListener('click',()=>{
-    for(const key of rows().keys())choices.add(key);
+  selectAll.addEventListener('click',()=>{
+    if(busy||choices.size)return;
+    for(const [key,item] of rows())if(item.source?.installed_verified)choices.add(key);
     render();
   });
-  manager.querySelector('[data-overlay-select-none]').addEventListener('click',()=>{
+  clear.addEventListener('click',()=>{
     choices.clear();
     catalog.clear();
     render();
@@ -6641,10 +6695,11 @@
     if(name)lookup(name);
   });
   async function lookup(name){
-    if(busy)return;
+    const entries=rows();
+    if(busy||entries.get(name)?.source||[...choices].some(key=>entries.get(key)?.source))return;
     choices.add(name);
     feedback.textContent='';
-    if(rows().get(name)?.source||catalog.get(name)?.loading||catalog.get(name)?.product){render();return}
+    if(catalog.get(name)?.loading||catalog.get(name)?.product){render();return}
     const request={loading:true};
     catalog.set(name,request);
     render();
@@ -6701,7 +6756,7 @@
     const selected=[...choices].filter(key=>eligible(entries.get(key),operation));
     if(!selected.length)return;
     if(operation==='cancel'&&!confirm('Cancel selected downloads and retain partial files for resume?'))return;
-    if(operation==='remove'&&!confirm('Remove '+selected.length+' selected regional packages and their downloaded files?'))return;
+    if(operation==='remove'&&!confirm('Remove trails and downloaded files for '+selected.map(key=>entries.get(key).name).join(', ')+'?'))return;
     if(operation==='download'&&!confirm('Download '+selected.length+' selected regional packages? Review available storage first.'))return;
     if(operation==='publish'&&!confirm('Publish selected verified regions? Confirm the recorded USGS rights and contributor attribution.'))return;
     busy=true;
@@ -6794,7 +6849,7 @@
           }
           // Count accepted work before refreshing; a transient status error
           // must not make an accepted request appear to have failed.
-          done++;choices.delete(key);
+          done++;choices.delete(key);catalog.delete(key);
           await refresh();
         }catch(error){feedback.textContent='Stopped after '+done+' packages were accepted. Refresh status before retrying. '+error.message;return}
       }
@@ -6811,6 +6866,7 @@
       updateButtons();
     }
   }));
+  updateButtons();
   refresh().catch(error=>{feedback.textContent=error.message});
   const pollOverlayStatus=()=>{
     if(document.hidden||!manager.open||busy||Date.now()<nextStatusRefresh)return;

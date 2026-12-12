@@ -2513,7 +2513,9 @@ def exercise_statewide_trails(browser, viewport):
             if "region=Washington" in route.request.url:
                 if len(lookups) == 1:
                     return route.fulfill(status=504, content_type="text/html", body="Gateway timeout")
-                return route.fulfill(json=dict(products=[dict(products[2], title="NTD for Washington")]))
+                return route.fulfill(json=dict(products=[dict(products[2], title="NTD for Washington", size=255695258)]))
+            if "region=Arizona" in route.request.url:
+                return route.fulfill(json=dict(products=[dict(products[2], title="NTD for Arizona", size=284950528)]))
             return route.fulfill(json=dict(products=products))
         if path == "sources" and body.get("operation") == "add":
             fields = body["fields"]
@@ -2577,27 +2579,34 @@ def exercise_statewide_trails(browser, viewport):
         expect(picker).to_be_enabled()
         assert [item["configuration"]["source_url"] for item in sources] == [products[i]["url"] for i in (2, 4)]
         assert [item["action"] for item in actions] == ["zim-download", "zim-download"]
-        picker.select_option(ri)
-        expect(download).to_be_disabled()
+        clear = manager.locator("[data-overlay-select-none]")
+        select_all = manager.locator("[data-overlay-select-all]")
+        ri_box = rows.get_by_role("checkbox", name=ri, exact=True)
+        ma_box = rows.get_by_role("checkbox", name=ma, exact=True)
+        expect(ri_box).to_be_disabled()  # Maine is still pending a choice.
+        clear.click()
+        ri_box.check()
+        expect(picker).to_be_disabled()
+        expect(download).to_be_hidden()
         manager.locator('[data-overlay-bulk="publish"]').click()
         expect(rows).to_contain_text("Published")
         # The published package disappeared from discovery and a preferred format
         # became available for the other installed state. Both must be reused.
         expect(picker).to_be_enabled()
-        manager.locator("[data-overlay-select-none]").click()
+        expect(select_all).to_be_visible()
         expect(rows.locator("input")).to_have_count(2)
         expect(rows).not_to_contain_text("NTD for")
         expect(rows.get_by_role("checkbox", name=ma, exact=True)).to_be_visible()
         before = len(lookups)
         products.pop(2)
         products.append(dict(products[-1], format="GeoPackage", url="https://example.invalid/new.zip"))
-        picker.select_option(ri)
+        ri_box.check()
         expect(check).to_have_text("Check for updates (1)")
         check.click()
         expect(rows).to_contain_text("Check unavailable")
         expect(update).to_be_hidden()
-        expect(picker).to_be_enabled()
-        picker.select_option(ma)
+        expect(picker).to_be_disabled()
+        ma_box.check()
         expect(rows.locator("input")).to_have_count(2)
         assert len(lookups) == before
         expect(rows).to_contain_text("Update status unknown")
@@ -2616,6 +2625,52 @@ def exercise_statewide_trails(browser, viewport):
         assert len(actions) == 3 and actions[-1]["action"] == "zim-replacement-update"
         assert actions[-1]["candidate_sha256"] == token and actions[-1]["source_id"] == sources[1]["source_id"]
         assert sources[0]["publication"]["published"] and not sources[1]["publication"]["published"]
+
+        # Reopen with published Massachusetts and add both states from the mobile screenshots.
+        expect(manager).not_to_have_attribute("aria-busy", "true")
+        sources[1].pop("replacement")
+        sources[1]["publication"]["published"] = True
+        sources[1]["update_check"] = dict(state="up_to_date")
+        page.reload()
+        if card.get_attribute("open") is None:
+            card.locator(":scope > summary").click()
+        expect(ma_box).to_be_enabled()
+        expect(manager.locator("select")).to_have_count(1)
+        expect(picker.locator('option[value="Massachusetts"]')).to_be_disabled()
+        expect(select_all).to_have_text("Select all installed")
+        picker.select_option("Washington")
+        picker.select_option("Arizona")
+        expect(download).to_have_text("Download (2)")
+        expect(manager.locator("[data-overlay-selection-status]")).to_contain_text(
+            "2 states selected · 515.6 MiB to download")
+        expect(rows).to_contain_text("New downloads")
+        expect(rows).to_contain_text("Installed trails")
+        expect(rows.locator("time").first).to_have_text("Feb 12, 2026")
+        expect(ma_box).to_be_disabled()
+        expect(ri_box).to_be_disabled()
+        expect(select_all).to_be_hidden()
+        expect(manager.locator("[data-overlay-bulk]:visible")).to_have_count(1)
+        assert manager.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+        rows.get_by_role("checkbox", name="Washington").click()
+        expect(rows.get_by_role("checkbox", name="Washington")).to_have_count(0)
+        expect(ma_box).to_be_disabled()
+        rows.get_by_role("checkbox", name="Arizona").click()
+        expect(rows.get_by_role("checkbox", name="Arizona")).to_have_count(0)
+        expect(ma_box).to_be_enabled()
+        ma_box.check()
+        expect(picker).to_be_disabled()
+        expect(download).to_be_hidden()
+        expect(update).to_be_hidden()
+        expect(check).to_have_text("Check for updates (1)")
+        ma_box.uncheck()
+        expect(picker).to_be_enabled()
+        select_all.click()
+        expect(rows.locator("input:checked")).to_have_count(2)
+        expect(picker).to_be_disabled()
+        clear.click()
+        expect(picker).to_be_enabled()
+        expect(rows.locator("input")).to_have_count(2)
+        assert len(actions) == 3
     finally:
         page.close()
 
