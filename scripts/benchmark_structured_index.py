@@ -37,6 +37,7 @@ def generate(path, rows):
 
 
 def worker(archive, dest, batch, cache, page_size, *, guarded=False, fts_layout="stored"):
+    frequency_hints = fts_layout == "stored-compact"
     index.BATCH_ROWS, index.CACHE_KIB, index.PAGE_SIZE = batch, cache, page_size
     timings = {}
     projection = dict(columns=FIELDS, title="name", delimiter="\t", compression="gzip")
@@ -68,7 +69,8 @@ def worker(archive, dest, batch, cache, page_size, *, guarded=False, fts_layout=
             start = time.monotonic()
             with archive.open("rb") as source:
                 rows = store.prepare(source, fd, mount_id, "benchmark", digest, projection,
-                                     available=available, check_mount=check_mount, timings=timings, fts_layout=fts_layout)
+                                     available=available, check_mount=check_mount, timings=timings, fts_layout=fts_layout,
+                                     frequency_hints=frequency_hints)
             elapsed = time.monotonic() - start
             dest = dest.parent / store.DIRECTORY / index.index_filename(
                 "benchmark", digest, index.import_digest(**projection))
@@ -77,7 +79,7 @@ def worker(archive, dest, batch, cache, page_size, *, guarded=False, fts_layout=
             with archive.open("rb") as source:
                 rows = index.build_index(source, dest, **projection,
                                          index_limit=min(available(), index.MAX_INDEX_BYTES), timings=timings,
-                                         fts_layout=fts_layout)
+                                         fts_layout=fts_layout, frequency_hints=frequency_hints)
             elapsed = time.monotonic() - start
     finally:
         os.close(fd)
@@ -88,7 +90,7 @@ def worker(archive, dest, batch, cache, page_size, *, guarded=False, fts_layout=
         frequency_seconds = {}
         if fts_layout == "stored-compact":
             pattern_seconds = compare_pattern_queries(db, rows, signature)
-            frequency_seconds = compare_frequency_queries(db, rows, signature)
+            frequency_seconds = compare_persisted_frequency_queries(db, rows, signature)
     print(json.dumps(dict(batch_rows=batch, cache_kib=cache, page_size=page_size, rows=rows,
                           seconds=round(elapsed, 3), rows_per_second=round(rows / elapsed),
                           cpu_seconds=round(usage.ru_utime + usage.ru_stime, 3),
@@ -157,6 +159,23 @@ def compare_pattern_queries(db, rows, baseline):
         samples.extend(index.record(db, n) for n in (1, rows // 2, rows))
         if hashlib.sha256(json.dumps(samples, ensure_ascii=False).encode()).hexdigest() != baseline:
             raise ValueError("Pattern query results differ: " + strategy)
+    return results
+
+
+def compare_persisted_frequency_queries(db, rows, baseline):
+    results = {"match": {}, "frequency": {}}
+    signatures = {strategy: [] for strategy in results}
+    for i, query in enumerate(BENCHMARK_QUERIES):
+        for strategy in (("match", "frequency") if i % 2 == 0 else ("frequency", "match")):
+            start = time.perf_counter()
+            signatures[strategy].extend(index.page(db, query, offset=o, compact_strategy=strategy)
+                                        for o in (0, 20, 100))
+            results[strategy][query] = round(time.perf_counter() - start, 6)
+    for samples in signatures.values():
+        samples.extend(index.record(db, n) for n in (1, rows // 2, rows))
+        if hashlib.sha256(json.dumps(samples, ensure_ascii=False).encode()).hexdigest() != baseline:
+            raise ValueError("Persisted frequency query results differ")
+    results["catalog_terms"] = db.execute("SELECT count(*) FROM trigram_hints").fetchone()[0]
     return results
 
 

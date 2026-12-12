@@ -77,7 +77,7 @@ def open_installed(library_fd, mount_id, source_id, digest, projection, *, deadl
 def prepare(archive, library_fd, mount_id, source_id, digest, projection, *,
             available, check_mount, stopped=lambda: False,
             progress=lambda rows, selected_bytes: None, phase=lambda name: None, timings=None,
-            fts_layout="stored"):
+            fts_layout="stored", frequency_hints=False):
     """Build and atomically retain a private derived index for one edition.
 
     available() returns bytes above the configured reserve, after the staged
@@ -132,7 +132,7 @@ def prepare(archive, library_fd, mount_id, source_id, digest, projection, *,
             count = structured_index.build_index(
                 archive, path, **projection, archive_digest=digest,
                 index_limit=limit, stop=stopped, progress=report, phase=phase, timings=profile,
-                fts_layout=fts_layout)
+                fts_layout=fts_layout, frequency_hints=frequency_hints)
             guarded_mount()
             if stopped():
                 raise structured_index.Cancelled("Index preparation cancelled")
