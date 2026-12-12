@@ -62,7 +62,10 @@ def test_map_overlays_follow_source_actions_and_precede_organization():
     assert 'id="source-map-ma-trails"' not in page
     assert page.index('data-catalog-edit="openstreetmap-world"') < page.index('data-map-overlays')
     assert page.index('data-map-overlays') < page.index('data-source-organization')
-    assert 'data-overlay-alternatives' in page
+    for obsolete in ("data-overlay-alternatives", "data-overlay-find", "data-overlay-search", "preferredFormat"):
+        assert obsolete not in page
+    assert 'data-overlay-bulk="check" disabled' in page
+    assert 'data-overlay-bulk="update" hidden disabled' in page
     assert 'data-overlay-bulk="download" disabled' in page
     assert "if(statusRequest)return statusRequest;" in page
     assert "statusFailureCount=Math.min(statusFailureCount+1,5);" in page
