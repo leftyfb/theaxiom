@@ -1812,7 +1812,9 @@ def exercise_history_poll(browser, viewport):
         expect(card).to_have_attribute("data-filter-publication", "published")
         fail_poll = False
         changed = True
-        expect(feedback).to_be_hidden()
+        # The first retry is scheduled at 5 s. Allow time for the request
+        # and rendering after that timer fires on the self-hosted runner.
+        expect(feedback).to_be_hidden(timeout=10000)
         expect(technical.locator('[data-field="acquisition-history"]')).to_contain_text("Failed")
         expect(details).to_be_hidden()
         expect(technical.locator('[data-field="update-evidence"]')).to_contain_text("Last known candidate 2026-11")
