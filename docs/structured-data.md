@@ -40,7 +40,7 @@ a replaced dataset stop resolving rather than pointing to unrelated records.
 Update discovery is manual or guarded metadata-only HEAD for HTTPS sources. To prepare a replacement, edit the
 candidate URL or pin an independently verified changed SHA-256/size and use
 the existing staged replacement controls. Resume requires a stable publisher
-validator, and rollback retains the previous verified snapshot. HEAD discovery reports only unchanged/changed publisher representation when an exact-URL strong ETag was recorded during the verified acquisition. A changed ETag is not a verified new edition and never queues a transfer or activation. Notify-only periodic checks are supported; automatic or scheduled structured transfers remain disabled until a publisher-authoritative edition and checksum resolver is available. A source with an unchanged URL and no changed pin is not
+validator, and rollback retains the previous verified snapshot. HEAD discovery reports only unchanged/changed publisher representation when an exact-URL strong ETag was recorded during the verified acquisition. An ETag change alone cannot authorize a transfer. Unattended updates also require an explicit policy, a verified matching installation and current evidence with an exact size. A source with an unchanged URL and no changed pin is not
 automatically treated as a new edition.
 
 Optional numeric range labels use a JSON array `["field","label",[[0,10,"Low"],[10,20,"Medium"]]]`.
@@ -82,17 +82,21 @@ checksum or equivalent. Archive header names, current OFF export recency,
 USDA member layout, and source response validators must be checked against
 actual publisher bytes at acquisition; the included synthetic fixtures
 exercise the declared schemas but are not a substitute for live verification.
-No automatic acquisition, publication, image download, or claims of food
+The defaults authorize no automatic acquisition, publication, image download, or claims of food
 safety/medical fitness are made. A food composition reference is not
 validated food-safety or food-preservation guidance.
 
 ### Bounded structured content comparison
 
-For small verified CSV/JSON archives, explicitly select Compare content and Notify. Each check may transfer up to 16 MiB from the exact configured HTTPS URL, with a 30-second transport deadline and the existing per-source worker deadline. It streams a SHA-256 digest without saving the publisher response or modifying the installed archive. A differing digest indicates changed representation, not independently verified newer data. Larger installed archives, disabled policies and mismatched endpoints are rejected before transfer. HEAD remains metadata-only; no unattended replacement is enabled. Endpoint testing remains metadata-only.
+For small verified CSV/JSON archives, explicitly select Compare content and an enabled policy. Each check may transfer up to 16 MiB from the exact configured HTTPS URL, with a 30-second transport deadline and the existing per-source worker deadline. It streams a SHA-256 digest without saving the publisher response or modifying the installed archive. A differing digest indicates changed representation, not independently verified newer data. Larger installed archives, disabled policies and mismatched endpoints are rejected before transfer. HEAD and endpoint tests remain metadata-only.
 
 ### Reviewing mutable snapshot updates
 
-A changed bounded digest, or a changed strong ETag accompanied by an exact supported size, offers an explicit Download update action. The staged archive is checked against that digest or conditional GET validator, verified and indexed by the existing structured adapter before publication. The old snapshot stays published until the administrator activates the candidate. Rollback uses the existing archive lifecycle. Changed content is not represented as a proven newer edition. Automatic and scheduled transfers remain unsupported. Recheck existing metadata to obtain reviewable evidence.
+A changed bounded digest, or a changed strong ETag accompanied by an exact supported size, offers an explicit Download update action. The staged archive is checked against that digest or conditional GET validator, verified and indexed by the existing structured adapter before publication. The serving snapshot stays searchable throughout preparation. The atomic switch preserves publication intent and retains the previous verified snapshot for rollback. A changed file can contain older data. Use Notify only when release order matters.
+
+In Updates, choose Edit update policy for an installed dataset. Disabled stops periodic checks. Notify only leaves download and publication to the operator. Automatic and Scheduled opt into verification and activation of changed snapshots at the exact installed URL. Scheduled requires fresh evidence within the server-local window and can check independently of the global cadence. Work started inside the window may finish after it closes. Global pause blocks new unattended checks and starts. No policy changes on upgrade.
+
+HEAD requires a strong acquisition validator, a different strong publisher ETag and an exact supported length. Compare content requires the bounded SHA-256 check above. Neither method discovers a different release URL. A dated archive with manual discovery still requires release review. Missing or mismatched installation, import settings or pins prevent unattended transfer. The queue reserves space, retries transient transfers and records a durable attempt per representation. Failed or cancelled attempts and explicit rollbacks require operator review before trying that representation again.
 
 
 ### Index performance benchmark
@@ -123,7 +127,7 @@ finalization, syncing and promotion phases; no guessed row total or ETA.
 
 ### Equivalent structured replacements
 
-Reviewed queued indexed CSV updates with unchanged exact origin and import projection
+Queued indexed CSV updates with unchanged exact origin and import projection
 may compare complete expanded plain/gzip content before building a search index.
 The installed compressed archive is independently hashed and its existing index
 must have the exact archive/projection binding. When expanded byte identity
@@ -131,8 +135,8 @@ matches, a durable no-op candidate record binds the reviewed representation to
 the original serving archive; the queue restores the original catalog pins and
 removes only the matching staged inode. Later discovery recognizes that verified
 representation without changing the original acquisition ETag. A new or changed
-representation still requires normal review and verification. ZIP comparisons
-are not yet supported. Unattended structured update policies remain disabled.
+representation still requires verification. Expanded ZIP comparisons
+are not yet supported.
 
 
 ### Managed writer timing breakdown

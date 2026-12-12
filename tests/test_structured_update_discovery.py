@@ -12,16 +12,17 @@ def record(kind="csv"):
     }}
 
 
-def test_structured_head_config_is_explicitly_metadata_only():
+def test_structured_head_policy_requires_exact_endpoint():
     for kind in ("csv", "json"):
         settings = update_discovery_config.settings(record(kind)["configuration"])
         assert settings["method"] == "head"
         assert settings["periodic"]
     with pytest.raises(ValueError):
         update_discovery_config.settings({**record()["configuration"], "update_method": "kiwix"})
-    # No unattended acquisition is authorized by a HEAD result.
+    automatic = {**record()["configuration"], "update_policy": "automatic"}
+    assert update_discovery_config.settings(automatic)["periodic"]
     with pytest.raises(ValueError):
-        update_discovery_config.settings({**record()["configuration"], "update_policy": "automatic"})
+        update_discovery_config.settings(automatic | {"update_endpoint": "https://example.org/other"})
 
 
 def test_missing_installation_makes_no_network_request(monkeypatch):
@@ -107,11 +108,11 @@ def test_content_comparison_is_opt_in_and_bounded(monkeypatch):
     assert len(seen) == 1
 
 
-def test_content_configuration_requires_exact_url_and_notify():
+def test_content_configuration_requires_exact_url_and_supported_format():
     config = {**record()["configuration"], "update_method": "content"}
     assert update_discovery_config.settings(config)["method"] == "content"
     assert update_discovery_config.cache_identity(config, "a" * 64) != "a" * 64
-    for changes in ({"update_endpoint": "https://example.org/other"}, {"format": "pdf"}, {"update_policy": "automatic"}):
+    for changes in ({"update_endpoint": "https://example.org/other"}, {"format": "pdf"}, {"update_policy": "invalid"}):
         with pytest.raises(ValueError):
             update_discovery_config.settings({**config, **changes})
 

@@ -34,7 +34,13 @@ def policy(config, method=None):
         raise ValueError("Invalid update policy")
     if selected in UNATTENDED:
         kind = config.get("format")
-        if kind in {"pdf", "epub"}:
+        if kind in {"csv", "json"}:
+            url = config.get("source_url", "")
+            selected_method = method or config.get("update_method") or "auto"
+            if (selected_method not in {"head", "content", "auto"} or not pdf_source.valid_source_url(url)
+                    or config.get("update_endpoint", "") not in ("", url)):
+                raise ValueError("Unattended datasets require HEAD or bounded content checks at the exact HTTPS download URL")
+        elif kind in {"pdf", "epub"}:
             url = config.get("source_url", "")
             if (method not in {None, "head"} or not pdf_source.valid_source_url(url)
                     or config.get("update_endpoint", "") not in ("", url)):

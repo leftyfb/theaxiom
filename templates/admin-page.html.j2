@@ -1652,6 +1652,7 @@
             <input id="catalog-update-window-start" name="update_window_start" type="time"></div>
           <div><label for="catalog-update-window-end">Maintenance window end (server local)</label>
             <input id="catalog-update-window-end" name="update_window_end" type="time"></div>
+          <p class="source-note editor-wide" id="dataset-policy-help" role="status" hidden></p>
           <p class="source-note editor-wide">Unattended replacement requires installed, verified content and current publisher evidence. PDF and EPUB require a strong validator at the exact configured HTTPS URL; a changed file is not proof of a newer edition. Windows may cross midnight; work that has already started can run past the end.</p>
           <div class="editor-wide"><button class="button" type="button" id="test-update-endpoint">Test endpoint</button>
             <p class="source-note" id="update-endpoint-feedback" role="status"></p>
@@ -3928,14 +3929,27 @@
         const supportsDocuments = isDocument &&
           /^https:\/\//.test(downloadUrl) && (!endpoint.value.trim() || endpoint.value.trim() === downloadUrl);
         const supportsGIS = format.value === 'zip' && downloadUrl.startsWith('https://prd-tnm.s3.amazonaws.com/StagedProducts/') && (!endpoint.value.trim() || endpoint.value.trim() === downloadUrl);
-        const supportsUnattended = !manual && (['zim', 'pmtiles'].includes(format.value) || supportsDocuments || supportsGIS);
+        const installed = structured && form.dataset.operation === 'edit' && sourceAt(rendered, input('source_id').value);
+        const methods = installed?.automatic_update?.snapshot_methods || [];
+        const exact = installed && installed.configuration.format === format.value &&
+          installed.configuration.source_url === downloadUrl && (!endpoint.value.trim() || endpoint.value.trim() === downloadUrl);
+        const supportsDataset = exact && methods.includes(method.value || 'head');
+        const hint = document.getElementById('dataset-policy-help');
+        hint.hidden = !structured;
+        if (structured) hint.textContent = supportsDataset
+          ? 'Automatic and Scheduled verify changed files and activate them after import. A changed file does not prove a newer edition.'
+          : !methods.length ? 'Automatic and Scheduled require a verified installation with matching import settings and a strong ETag or a file up to 16 MiB.'
+          : !exact ? 'Use the exact installed HTTPS download URL for discovery.'
+          : 'Automatic and Scheduled require ' + (methods.includes('head') ? 'HEAD with a strong installed ETag' : 'Compare content (up to 16 MiB)') + '.';
+        const supportsUnattended = !manual && (supportsDataset || ['zim', 'pmtiles'].includes(format.value) || supportsDocuments || supportsGIS);
         for (const option of policy.options) {
           if (['automatic', 'scheduled'].includes(option.value)) option.disabled = !supportsUnattended;
           if (option.value === 'notify') option.disabled = manual;
           if (option.value === 'recommend') option.disabled = !isDocument;
         }
         if (form.dataset.operation === 'add' && !policyTouched) policy.value = isDocument ? 'recommend' : 'disabled';
-        if (policy.selectedOptions[0]?.disabled) policy.value = 'disabled';
+        if (policy.selectedOptions[0]?.disabled && !(structured && !manual &&
+            policy.value === installed?.automatic_update?.policy)) policy.value = 'disabled';
         for (const name of ['update_window_start', 'update_window_end']) {
           input(name).required = policy.value === 'scheduled';
         }
@@ -4372,6 +4386,14 @@
       document.querySelectorAll('[data-catalog-edit]').forEach(button => button.addEventListener('click', () => {
         openForm('edit', button.closest('.source-card'));
       }));
+      if (location.hash.startsWith('#policy-')) {
+        const card = document.getElementById('source-' + location.hash.slice(8));
+        const edit = card?.querySelector('[data-catalog-edit]');
+        if (edit && !edit.disabled) {
+          edit.click();
+          input('update_policy').focus();
+        }
+      }
       document.querySelectorAll('[data-catalog-remove]').forEach(button => button.addEventListener('click', async () => {
         const source_id = button.dataset.catalogRemove;
         const card = button.closest('.source-card');
@@ -5710,6 +5732,7 @@
             evidence:update.evidence, checked:update.checked_at,
             lastSuccessful:update.last_successful_check_at,
             problem:rejected.get(sid), blocked:source.mutation_blocked,
+            snapshot: Array.isArray(auto.snapshot_methods), method:discovery.method,
             auto, periodic:discovery.periodic, canCheck:source.installed_verified && discovery.method && discovery.method !== 'manual',
             checkFeedback:individualFeedback.get(sid)}];
         });
@@ -5779,6 +5802,12 @@
             row.auto.attempt ? 'Last automatic attempt: ' + row.auto.attempt : '',
             'Last check: ' + timeLabel(row.checked),
             row.lastSuccessful ? 'Last successful check: ' + timeLabel(row.lastSuccessful) : ''].filter(Boolean).join(' · '), 'source-note');
+          if (row.snapshot) {
+            const available = row.auto.snapshot_methods.includes(row.method);
+            line(available
+              ? 'Disabled, Notify only, Automatic or Scheduled. A changed file does not prove a newer edition.'
+              : 'Automatic and Scheduled require matching installed content and a strong ETag or bounded content comparison (up to 16 MiB).', 'source-note');
+          }
           if (row.blocked) line('Update actions blocked by current source activity.');
           if (row.evidence && ['unknown','failed','disabled'].includes(row.state)) line(row.evidence);
           if (row.problem || row.job || row.replacement.error) {
@@ -5803,6 +5832,13 @@
           link.textContent = 'Source details';
           link.setAttribute('aria-label','Source details for ' + row.title);
           actions.append(link);
+          if (row.snapshot && !row.blocked) {
+            const edit = document.createElement('a');
+            edit.href = '/admin/sources#policy-' + encodeURIComponent(row.sid);
+            edit.className = 'button';
+            edit.textContent = 'Edit update policy';
+            actions.append(edit);
+          }
           if (row.operation && row.digest) {
             const updateAction = document.createElement('button');
             updateAction.type = 'button';
