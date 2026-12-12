@@ -101,6 +101,62 @@ jobs:
             ${{ runner.temp }}/axiom-junit.xml
           if-no-files-found: ignore
 
+  # Trusted dispatches and main use the same cached Playwright image as WebKit.
+  # Keep untrusted PR jobs off the persistent runner.
+  chromium:
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04' || fromJSON('["self-hosted","Linux","X64","axiom-ci"]') }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [journeys, desktop, mobile, narrow]
+    steps:
+      # Recover from root-owned files left by the previous container-job attempt.
+      - name: Ensure workspace belongs to the runner
+        run: |
+          docker run --rm --user 0 \
+            --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" \
+            --entrypoint chown \
+            mcr.microsoft.com/playwright/python:v1.65.3-noble \
+            -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE"
+      - uses: actions/checkout@v7
+      - name: Run Chromium in the cached Playwright image
+        env:
+          AXIOM_BROWSER_ARTIFACTS: ${{ runner.temp }}/axiom-browser
+          AXIOM_BROWSER_SHARD: ${{ matrix.shard }}
+          AXIOM_PROFILE_BROWSER: '1'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/axiom-chromium-home" "$RUNNER_TEMP/axiom-chromium-userbase" "$RUNNER_TEMP/axiom-browser"
+          docker run --rm --init --shm-size=1g \
+            --user "$(id -u):$(id -g)" \
+            --env HOME="$RUNNER_TEMP/axiom-chromium-home" \
+            --env PYTHONUSERBASE="$RUNNER_TEMP/axiom-chromium-userbase" \
+            --env AXIOM_BROWSER_ARTIFACTS \
+            --env AXIOM_BROWSER_SHARD \
+            --env AXIOM_PROFILE_BROWSER \
+            --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" \
+            --volume "$RUNNER_TEMP:$RUNNER_TEMP" \
+            --workdir "$GITHUB_WORKSPACE" \
+            mcr.microsoft.com/playwright/python:v1.65.3-noble \
+            bash -euc 'python -m pip install --user --ignore-installed -e ".[dev]" "playwright==1.65.3" && python tests/ci_test_browser.py'
+      - name: Upload browser failure screenshots
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reader-regression-failures
+          path: ${{ runner.temp }}/axiom-browser/
+          if-no-files-found: ignore
+      - name: Upload test summary
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pytest-output
+          path: |
+            ${{ runner.temp }}/axiom-pytest.log
+            ${{ runner.temp }}/axiom-junit.xml
+          if-no-files-found: ignore
+
   # The browser journeys use isolated loopback fixtures, not tux services.
   # Run independently of the application/reader tests to avoid competing for tux.
   chromium:
