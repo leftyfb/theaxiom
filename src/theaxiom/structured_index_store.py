@@ -77,13 +77,15 @@ def open_installed(library_fd, mount_id, source_id, digest, projection, *, deadl
 def prepare(archive, library_fd, mount_id, source_id, digest, projection, *,
             available, check_mount, stopped=lambda: False,
             progress=lambda rows, selected_bytes: None, phase=lambda name: None, timings=None,
-            fts_layout="stored", frequency_hints=False):
+            fts_layout="stored-compact", frequency_hints=None):
     """Build and atomically retain a private derived index for one edition.
 
     available() returns bytes above the configured reserve, after the staged
     archive is accounted for. The same check is repeated during preparation;
     the SQLite page ceiling additionally bounds the new file's size.
     """
+    if frequency_hints is None:
+        frequency_hints = fts_layout == "stored-compact"
     if fts_layout not in ("stored", "stored-compact"):
         raise ValueError("Invalid managed FTS layout")
     started = time.perf_counter()

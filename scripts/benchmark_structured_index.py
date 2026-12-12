@@ -126,7 +126,7 @@ def verify_queries(db, rows, layout):
         results, seconds = [], {}
         for query in BENCHMARK_QUERIES:
             start = time.perf_counter()
-            results.extend(index.page(db, query, offset=o) for o in (0, 20, 100))
+            results.extend(index.page(db, query, offset=o, compact_strategy="match") for o in (0, 20, 100))
             seconds[query] = round(time.perf_counter() - start, 6)
         results.extend(index.record(db, n) for n in (1, rows // 2, rows))
         return hashlib.sha256(json.dumps(results, ensure_ascii=False).encode()).hexdigest(), seconds
@@ -327,7 +327,7 @@ def storage_trial(archive, local_parent, remote_parent, *, local_build, rows):
         with archive.open("rb") as file:
             count = store.prepare(file, fd, mount["id"], "benchmark", digest, projection,
                                   available=lambda: min(available(), STORAGE_BUDGET),
-                                  check_mount=check, timings=timings)
+                                  check_mount=check, timings=timings, fts_layout="stored")
         build_seconds = time.monotonic() - start
         result = root / store.DIRECTORY / name
         copy_seconds = 0.0
