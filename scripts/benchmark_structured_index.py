@@ -402,11 +402,19 @@ def managed_fts_trial(archive, remote_parent, *, layout, rows):
         with archive.open("rb") as file:
             count = store.prepare(file, fd, mount["id"], "benchmark", digest, projection,
                                   available=lambda: min(available(), STORAGE_BUDGET),
-                                  check_mount=check, timings=timings, fts_layout=layout)
+                                  check_mount=check, timings=timings, fts_layout=layout,
+                                  frequency_hints=layout == "stored-compact")
         elapsed = time.monotonic() - start
         result = root / store.DIRECTORY / name
         with index.open_index(result, expected_binding=(digest, projection_digest)) as db:
-            signature, queries, selective = verify_queries(db, count, layout)
+            signature, queries, _ = verify_queries(db, count, layout)
+            selective = {}
+            if layout == "stored-compact":
+                paired = compare_persisted_frequency_queries(db, count, signature)
+                queries, selective = paired["match"], paired["frequency"]
+        # The fixed AC report schema uses finalize_seconds (which already
+        # includes hint construction); do not introduce new timing keys.
+        timings.pop("frequency_hint_seconds", None)
         if count != rows:
             raise ValueError("Scratch index row count differs")
         check()
