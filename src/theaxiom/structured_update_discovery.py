@@ -53,6 +53,34 @@ def installed_etag(job):
     return None
 
 
+def supported_methods(config, job):
+    """Methods the verified local snapshot can compare, independent of policy."""
+    if (not job or job.get("state") != "completed" or job.get("verified") is not True
+            or job.get("active") is not False or not zim_jobs.matches(job, config)):
+        return []
+    artifact = job.get("artifact") or {}
+    size = artifact.get("bytes")
+    if (type(size) is not int or size <= 0
+            or not re.fullmatch("[a-f0-9]{64}", artifact.get("sha256") or "")
+            or config.get("sha256") and config["sha256"].lower() != artifact["sha256"]):
+        return []
+    methods = ["head"] if installed_etag(job) else []
+    if size <= MAX_CONTENT_BYTES:
+        methods.append("content")
+    return methods
+
+
+def installed_identity(config, job):
+    if update_discovery_config.settings(config)["method"] not in supported_methods(config, job):
+        return None
+    return dict(sha256=job["artifact"]["sha256"], configuration=job["configuration"],
+                etag=installed_etag(job))
+
+
+def snapshot_token(url, tag, size):
+    return sha256(f"{url}\0{tag}\0{size}".encode()).hexdigest()
+
+
 def check_installed_structured(record, *, probe=None, content_digest=None, persist=True, installed_only=False):
     if not isinstance(record, dict) or not isinstance(record.get("configuration"), dict):
         return dict(UNKNOWN)
@@ -120,7 +148,7 @@ def check_installed_structured(record, *, probe=None, content_digest=None, persi
                     if (isinstance(tag, str) and pdf_transport.STRONG_ETAG.fullmatch(tag)
                             and isinstance(size, str) and re.fullmatch(r"[1-9][0-9]{0,19}", size)
                             and int(size) <= zim_source.byte_limit(config["format"], config)):
-                        token = sha256(f"{url}\0{tag}\0{size}".encode()).hexdigest()
+                        token = snapshot_token(url, tag, size)
                         result.update(candidate_snapshot="head", candidate_url=url,
                                       candidate_etag=tag, candidate_bytes=int(size), candidate_token=token)
                 if response.get("head_status"):

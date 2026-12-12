@@ -880,8 +880,7 @@ def exercise(browser, base, name, viewport, artifacts):
         page.locator("#catalog-format").select_option("pdf")
         page.locator("#catalog-url").fill("https://publisher.org/download.pdf")
         expect(page.locator("#catalog-update-policy")).to_have_value("recommend")
-        # Structured sources support metadata notifications, not unattended
-        # replacements. Selecting Notify must not force Manual/Disabled.
+        # New datasets cannot opt into unattended work before installation.
         for kind in ("json", "csv"):
             page.locator("#catalog-format").select_option(kind)
             page.locator("#catalog-url").fill("https://publisher.org/api/export")
@@ -2680,6 +2679,43 @@ def exercise_source_activity(browser, viewport):
 
 
 
+def exercise_dataset_policy(browser, viewport):
+    from test_admin_page_template import profile, render
+    row = profile("dataset", title="Fruit", format="csv", source_url="https://publisher.org/data.csv",
+                  update_policy="notify", update_method="head")
+    row.update(installed_verified=True, automatic_update={"policy":"notify", "snapshot_methods":["head"]},
+               discovery={"method":"head", "periodic":True}, update_check={"state":"representation_changed",
+               "candidate_token":"a" * 64, "candidate_bytes":128, "candidate_snapshot":"head"})
+    catalog = dict(sources=[row], revision=1, groups=[])
+    page = browser.new_page(viewport=viewport)
+
+    def admin(route):
+        section = route.request.url.split("#")[0].rsplit("/", 1)[-1]
+        route.fulfill(content_type="text/html", body=render(admin_page=section, catalog=catalog))
+
+    try:
+        page.route("http://fixture.local/admin/*", admin)
+        page.route("http://fixture.local/api/**", lambda r: r.fulfill(json=catalog if
+                   r.request.url.endswith("/sources") else {"jobs":[], "paused":False}))
+        mock_idle_update_notifications(page)
+        page.goto("http://fixture.local/admin/updates")
+        expect(page.locator("#update-review")).to_contain_text("does not prove a newer edition")
+        expect(page.locator('[data-update-item-action="dataset"]')).to_be_visible()
+        page.get_by_role("link", name="Edit update policy").click()
+        policy = page.locator("#catalog-update-policy")
+        expect(policy).to_be_visible()
+        for value in ("disabled", "notify", "automatic", "scheduled"):
+            policy.select_option(value)
+            expect(policy).to_have_value(value)
+        expect(page.locator("#catalog-update-window-start")).to_have_js_property("required", True)
+        page.locator("#catalog-update-method").select_option("content")
+        expect(policy.locator('option[value="scheduled"]')).to_be_disabled()
+        expect(page.locator("#dataset-policy-help")).to_contain_text("strong installed ETag")
+        assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 2")
+    finally:
+        page.close()
+
+
 def exercise_batch_update_journey(browser, viewport):
     from test_admin_page_template import profile, render
 
@@ -3247,6 +3283,7 @@ def main():
                                         ("managed-catalog-progress", exercise_managed_catalog_progress),
                                         ("automatic-eligibility", exercise_automatic_eligibility),
                                         ("source-order", exercise_source_order),
+                                        ("dataset-policy", exercise_dataset_policy),
                                         ("source-reconciliation", exercise_source_revision_reconciliation),
                                         ("uncertain-source-save", exercise_uncertain_source_save),
                                     ):

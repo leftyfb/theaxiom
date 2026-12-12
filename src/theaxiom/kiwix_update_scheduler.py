@@ -51,8 +51,7 @@ def _check_source(record, *, manual=False, unattended=None):
         elif config["format"] in {"csv", "json"}:
             if unattended:
                 current = zim_jobs.read(sid)
-                if (not current or kiwix_update_discovery.installed_identity_from_job(
-                        current, current.get("artifact") or {}) != unattended["installed"]):
+                if (not current or structured_update_discovery.installed_identity(config, current) != unattended["installed"]):
                     return None
             outcome = structured_update_discovery.check_installed_structured(record, installed_only=True)
         else:
@@ -157,9 +156,15 @@ def _retry_state(sid, key):
     return {"key": key, "count": 0, "next_at": 0, "outcome": "waiting"}
 
 
+def _archive_identity(config, job):
+    if config.get("format") in {"csv", "json"}:
+        return structured_update_discovery.installed_identity(config, job)
+    return kiwix_update_discovery.installed_identity_from_job(job, job.get("artifact") or {})
+
+
 def unattended_status(sid, config, job, now):
     installed = (job if config.get("format") in document_replacement.FORMATS else
-                 kiwix_update_discovery.installed_identity_from_job(job, job.get("artifact") or {}))
+                 _archive_identity(config, job))
     if not installed or not discovery.settings(config)["periodic"]:
         return ""
     state = _retry_state(sid, _retry_key(config, installed, _window(config, now)))
@@ -190,7 +195,7 @@ def poll_unattended(path):
                 job = zim_jobs.read(sid)
                 if not job:
                     continue
-                installed = kiwix_update_discovery.installed_identity_from_job(job, job.get("artifact") or {})
+                installed = _archive_identity(config, job)
                 if not installed or not zim_jobs.installed(job, job["configuration"]):
                     continue
             evidence = update_check_store.load(sid, discovery.cache_identity(config, installed["sha256"]), now=now.timestamp())

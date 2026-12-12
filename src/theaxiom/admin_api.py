@@ -55,6 +55,7 @@ pmtiles_source = importlib.import_module(f"{__package__ or 'theaxiom'}.pmtiles_s
 tnm_catalog = importlib.import_module(f"{__package__ or 'theaxiom'}.tnm_catalog")
 kolibri_admin = importlib.import_module(f"{__package__ or 'theaxiom'}.kolibri_admin")
 kolibri_publication = importlib.import_module(f"{__package__ or 'theaxiom'}.kolibri_publication")
+structured_update_discovery = importlib.import_module(f"{__package__ or 'theaxiom'}.structured_update_discovery")
 structured_source = importlib.import_module(f"{__package__ or 'theaxiom'}.structured_source")
 zim_source = importlib.import_module(f"{__package__}.zim_source" if __package__ else "theaxiom.zim_source")
 zim_catalog = importlib.import_module(f"{__package__}.zim_catalog" if __package__ else "theaxiom.zim_catalog")
@@ -792,9 +793,8 @@ def _document_update_job(record, reviewed_digest, operation, *, previous=None):
                 configuration=payload, bytes=reservation)
 
 
-def _reviewed_structured_snapshot(record, reviewed_digest):
+def _reviewed_structured_snapshot(record, reviewed_digest, *, unattended_at=None):
     """Resolve explicit snapshot review from current installed-bound evidence."""
-    from . import structured_update_discovery
     sid, config = record["source_id"], record["configuration"]
     selected = update_discovery_config.settings(config)
     live = zim_jobs.read(sid)
@@ -804,6 +804,11 @@ def _reviewed_structured_snapshot(record, reviewed_digest):
         raise ValueError("Verified installed structured snapshot required")
     base = live["artifact"]
     evidence = update_check_store.load(sid, update_discovery_config.cache_identity(config, base["sha256"]))
+    if unattended_at is not None and (
+            not structured_update_discovery.installed_identity(config, live)
+            or not update_discovery_config.window_open(config, unattended_at)
+            or not update_discovery_config.current_unattended_evidence(config, unattended_at, evidence)):
+        raise ValueError("Current publisher evidence and eligible installed dataset required")
     size = evidence.get("candidate_bytes")
     if (evidence.get("state") != "representation_changed" or evidence.get("stale")
             or evidence.get("candidate_snapshot") != selected["method"]
@@ -821,7 +826,9 @@ def _reviewed_structured_snapshot(record, reviewed_digest):
         fields["sha256"] = candidate
     else:
         tag = evidence.get("candidate_etag")
-        if (reviewed_digest != evidence.get("candidate_token") or not isinstance(tag, str)
+        if (not structured_update_discovery.installed_etag(live)
+                or reviewed_digest != evidence.get("candidate_token") or not isinstance(tag, str)
+                or reviewed_digest != structured_update_discovery.snapshot_token(config["source_url"], tag, size)
                 or not re.fullmatch(r'"[\x21\x23-\x7e]{1,200}"', tag) or tag == structured_update_discovery.installed_etag(live)):
             raise ValueError("Reviewed snapshot validator changed")
         fields["map_etag"] = tag
@@ -836,8 +843,6 @@ def _publisher_update_job(record, reviewed_digest, operation, *, rollback_retry=
     structured = config["format"] in {"csv", "json"}
     if config["format"] not in zim_source.ARCHIVE_FORMATS:
         raise ValueError("This source has no verifiable replacement workflow")
-    if structured and operation == "automatic-update":
-        raise ValueError("Structured snapshots require explicit review")
     current = zim_jobs.candidate_status(sid)
     reservation = 0
     if operation == "publish-update":
@@ -847,11 +852,16 @@ def _publisher_update_job(record, reviewed_digest, operation, *, rollback_retry=
     else:
         catalog_store.CatalogStore._validate_id(sid + "-candidate")
         if structured:
-            fields, base, reservation = _reviewed_structured_snapshot(record, reviewed_digest)
+            automatic = operation == "automatic-update"
+            fields, base, reservation = _reviewed_structured_snapshot(record, reviewed_digest,
+                unattended_at=datetime.now(update_schedule.timezone()) if automatic else None)
             if current and current["state"] != "activated" and not (current["state"] == "equivalent" and current["equivalence_finalized"]):
                 raise ValueError("Resolve the existing replacement on its source card")
+            payload = {"original": config, "fields": fields, "base": base}
+            if automatic:
+                payload["digest"] = reviewed_digest
             return dict(source_id=sid, title=record["profile"]["title"], operation=operation,
-                        configuration={"original": config, "fields": fields, "base": base}, bytes=reservation)
+                        configuration=payload, bytes=reservation)
         if update_discovery_config.settings(config)["method"] not in {"kiwix", "archive", "builds", "gis"}:
             raise ValueError("Source does not use a versioned archive update method")
         update = kiwix_update_discovery.cached_checked_source(sid)
@@ -1080,14 +1090,29 @@ def _poll_automatic_updates():
                 _log_automatic_skip(sid, reason, int(time.monotonic() // 900))
 
             try:
-                if config["format"] in document_replacement.FORMATS:
-                    evidence = document_replacement.checked(record)
-                    digest = evidence.get("candidate_token")
+                structured = config["format"] in structured_source.FORMATS
+                if structured or config["format"] in document_replacement.FORMATS:
+                    if structured:
+                        live = zim_jobs.read(sid)
+                        identity = structured_update_discovery.installed_identity(config, live)
+                        if not identity:
+                            continue
+                        evidence = update_check_store.load(sid, update_discovery_config.cache_identity(
+                            config, identity["sha256"]))
+                        digest = _automatic_digest(evidence) if evidence.get("candidate_snapshot") else None
+                    else:
+                        evidence = document_replacement.checked(record)
+                        digest = evidence.get("candidate_token")
                     if not digest or not update_discovery_config.current_unattended_evidence(config, now, evidence):
                         continue
                     actionable = True
                     previous = attempted.get((sid, digest))
-                    job = _document_update_job(record, digest, "automatic-update", previous=previous)
+                    if structured:
+                        if previous:
+                            continue  # No edition ordering. Never re-arm a representation after rollback.
+                        job = _publisher_update_job(record, digest, "automatic-update")
+                    else:
+                        job = _document_update_job(record, digest, "automatic-update", previous=previous)
                     settings = storage_settings.load_settings()
                     available = _batch_available(settings, {config["format"]}) if job["bytes"] else None
                     current_now = datetime.now(update_schedule.timezone())
@@ -1184,6 +1209,8 @@ def _execute_automatic_update(job, payload, stopping, shutdown):
                 current_config = record["configuration"]
                 if update_discovery_config.policy(current_config)[0] == "disabled":
                     return "interrupted", "Automatic updates disabled; retained files preserved"
+                if owned and kind in structured_source.FORMATS and candidate["state"] == "equivalent":
+                    return _finish_equivalent_update(sid, config)
                 if owned and candidate["state"] in {"verified", "activated"}:
                     if not same_configuration(current_config, config):
                         return "interrupted", "Source configuration changed; review manually"
@@ -1204,14 +1231,23 @@ def _execute_automatic_update(job, payload, stopping, shutdown):
                 if rollback_retry and (_matching_rollback(record, candidate, payload["digest"]) != tuple(rollback_retry)
                                        or candidate["base_artifact"] != payload["base"]):
                     raise ValueError("The rollback changed; review manually")
-                evidence = kiwix_update_discovery.cached_checked_source(sid)
-                if (rollback_retry or payload.get("redownload_after") or evidence.get("state") == "update_available") and not (
-                        update_discovery_config.current_unattended_evidence(
-                            current_config, datetime.now(update_schedule.timezone()), evidence)):
-                    return "deferred", "Waiting for current publisher evidence"
-                if _reviewed_update_fields(evidence, payload["digest"]) != {
-                        key: value for key, value in payload["fields"].items() if key != "update_endpoint"}:
-                    raise ValueError("Update evidence changed; review manually")
+                if kind in structured_source.FORMATS:
+                    # Preparation may already have written candidate pins to the
+                    # catalog. Revalidate the serving identity against the queued base.
+                    fields, base, size = _reviewed_structured_snapshot(
+                        dict(record, configuration=original), payload["digest"],
+                        unattended_at=datetime.now(update_schedule.timezone()))
+                    if fields != payload["fields"] or base != payload["base"] or size != job["bytes"]:
+                        raise ValueError("Dataset changed after queuing")
+                else:
+                    evidence = kiwix_update_discovery.cached_checked_source(sid)
+                    if (rollback_retry or payload.get("redownload_after") or evidence.get("state") == "update_available") and not (
+                            update_discovery_config.current_unattended_evidence(
+                                current_config, datetime.now(update_schedule.timezone()), evidence)):
+                        return "deferred", "Waiting for current publisher evidence"
+                    if _reviewed_update_fields(evidence, payload["digest"]) != {
+                            key: value for key, value in payload["fields"].items() if key != "update_endpoint"}:
+                        raise ValueError("Update evidence changed; review manually")
 
                 if payload.get("redownload_after") and not owned:
                     live = zim_jobs.read(sid)
@@ -1243,6 +1279,7 @@ def _execute_automatic_update(job, payload, stopping, shutdown):
                     if shutdown.is_set():
                         return "running", ""
                     zim_jobs.start_candidate_acquisition(sid, config, automatic_job=job_id,
+                        **({"compare_equivalent": True} if kind == "csv" and config.get("data_index") else {}),
                         **({"recovering": True} if owned and candidate.get("restart_pending") else {}))
                 except BlockingIOError:
                     return "deferred", "Waiting for source archive worker or storage maintenance"
@@ -3299,6 +3336,9 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             automatic = _automatic_status(sid, record["configuration"], paused, local_now,
                                           source_attempts[0]["state"] if source_attempts else "",
                                           (artifacts[sid] if record["configuration"]["format"] in document_replacement.FORMATS else local_job) if verified else None, update_check)
+            if record["configuration"]["format"] in structured_source.FORMATS:
+                automatic["snapshot_methods"] = structured_update_discovery.supported_methods(
+                    record["configuration"], local_job if verified else None)
             if update_check:
                 update_check = {key: value for key, value in update_check.items() if key != "candidate_etag"}
 
@@ -3707,7 +3747,6 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                         if record["configuration"]["format"] in {"zim", "pmtiles", "zip"}:
                             result = kiwix_update_discovery.refresh_checked_source(sid)
                         elif record["configuration"]["format"] in {"csv", "json"}:
-                            from . import structured_update_discovery
                             result = structured_update_discovery.check_installed_structured(record)
                         else:
                             result = document_update_discovery.check_installed_document(record)
@@ -4053,6 +4092,20 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                     raise catalog_store.CatalogError("New contour overlays are no longer supported")
                 catalog = SOURCE_CATALOG.get()
                 existing = next((item for item in catalog["sources"] if item["source_id"] == sid), None)
+                if operation in {"edit", "add"} and isinstance(fields, dict):
+                    before = existing["configuration"] if existing else {}
+                    proposed = before | fields
+                    if (isinstance(proposed.get("format"), str) and proposed.get("format") in structured_source.FORMATS
+                            and isinstance(proposed.get("update_policy"), str)
+                            and proposed["update_policy"] in update_discovery_config.UNATTENDED
+                            and any(proposed.get(k) != before.get(k) for k in catalog_store.CONFIG_FIELDS)):
+                        try:
+                            live = zim_jobs.read(sid) if existing else None
+                            if (not structured_update_discovery.installed_identity(proposed, live)
+                                    or not zim_jobs.installed(live, proposed)):
+                                raise ValueError("Select a verified matching dataset with a strong installed ETag or bounded content checks (16 MiB)")
+                        except (ValueError, TypeError, OSError, AttributeError) as exc:
+                            raise catalog_store.CatalogError(str(exc)) from exc
                 is_pdf = (existing and (self._pdf_record(existing) or self._epub_record(existing))) or (
                     existing is None and isinstance(sid, str)
                     and isinstance(fields, dict) and fields.get("format") in {"pdf", "epub"})
