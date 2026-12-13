@@ -260,6 +260,15 @@
     @media (pointer: coarse) { .source-expanded .source-actions .button { min-height: 44px; } }
     .map-overlay-manager [data-overlay-feedback]:empty { display:none; }
     .map-overlay-manager h4 { margin:1rem 0 .25rem; }
+    .map-overlay-manager .selection-locked .layer-option {
+      background:#f2f3f4; color:#61656a; cursor:not-allowed;
+    }
+    .map-overlay-manager .selection-locked .layer-option label,
+    .map-overlay-manager .selection-locked .layer-option small {
+      color:#61656a; cursor:not-allowed;
+    }
+    .map-overlay-manager .selection-locked input { opacity:.5; }
+    .map-overlay-manager .layer-option progress { display:block; height:.65rem; margin:.45rem 0; }
     .map-overlay-manager .layer-option time { white-space:nowrap; }
     .map-overlay-filters { display:flex; flex-wrap:wrap; gap:.5rem; }
     .map-overlay-filters select { max-width:100%; min-height:44px; }
@@ -6552,7 +6561,6 @@
     if(pending)summary.push(pending+' looking up');
     if(unavailable)summary.push(unavailable+' unavailable');
     if(downloads.length)summary.push(unknown?'Download size incomplete':fmt(total)+' to download');
-    if(adding&&[...entries.values()].some(item=>item.source))summary.push('Deselect all to manage existing trails.');
     if(managing)summary.push('Deselect all to add states.');
     selectionStatus.hidden=!count;
     selectionStatus.textContent=summary.join(' · ');
@@ -6570,8 +6578,16 @@
     clear.disabled=busy||!count;
     region.disabled=busy||managing||!snapshot;
     for(const option of region.options)option.disabled=!!entries.get(option.value)?.source;
-    for(const box of results.querySelectorAll('input')){
-      box.disabled=busy||(adding&&!!entries.get(box.value)?.source);
+    for(const section of results.querySelectorAll('section')){
+      const hint=section.querySelector('[data-overlay-lock]');
+      const locked=adding&&!!hint;
+      section.classList.toggle('selection-locked',locked);
+      if(hint)hint.hidden=!locked;
+      for(const box of section.querySelectorAll('input')){
+        box.disabled=busy||locked;
+        if(locked)box.setAttribute('aria-describedby',hint.id);
+        else box.removeAttribute('aria-describedby');
+      }
     }
     for(const retry of results.querySelectorAll('button'))retry.disabled=busy||managing;
   }
@@ -6595,12 +6611,20 @@
         const heading=document.createElement('h4');
         heading.textContent=title;
         section.append(heading);
+        if(source){
+          const hint=document.createElement('p');
+          hint.className='source-note';
+          hint.dataset.overlayLock='';
+          hint.id='overlay-lock-'+groups.size;
+          hint.textContent='Deselect new downloads to select these states.';
+          section.append(hint);
+        }
         groups.set(title,section);
         results.append(section);
       }
       const row=document.createElement('div');
       row.className='layer-option';
-      row.style.cssText='padding:.5rem 0;border-top:1px solid var(--line);overflow-wrap:anywhere';
+      row.style.cssText='padding-block:.5rem;border-top:1px solid var(--line);overflow-wrap:anywhere';
       const label=document.createElement('label');
       const checkbox=document.createElement('input');
       checkbox.type='checkbox';checkbox.checked=choices.has(key);checkbox.value=key;
@@ -6615,18 +6639,20 @@
       });
       label.append(checkbox,document.createTextNode(' '+name));
       const note=document.createElement('small');
-      note.style.cssText='display:block;margin-left:1.5rem;color:var(--muted)';
+      note.style.cssText='display:block;margin-left:1.5rem';
+      note.className='source-note';
       const job=source?.acquisition;
+      const conversion=[job,source?.replacement].find(task=>task?.state==='verifying'&&task.conversion_stage);
       const size=product?.size||job?.expected_bytes||source?.artifact?.bytes;
       const state=source?.publication?.published?'Published':source?.installed_verified?'Installed · ready to publish':
-        job?.state==='verifying'&&job.conversion_stage?'Converting: '+job.conversion_stage:
+        conversion?'':
         job?.state==='queued'?'Download queued':job?.state==='downloading'?'Downloading':
         job?.state==='failed'?'Failed':job?.state||'';
-      note.textContent=[state,duplicate&&'Duplicate coverage',staged(source)&&'Staged update: '+source.replacement.state, freshness(source),
+      note.textContent=[state,duplicate&&'Duplicate coverage',staged(source)&&conversion!==source.replacement&&'Staged update: '+source.replacement.state, freshness(source),
         loading?'Looking up coverage…':error||(!source&&!product?'No statewide coverage available':''),
-        job?.active&&job.expected_bytes>0&&'Transferred '+fmt(job.downloaded_bytes)+' / '+fmt(job.expected_bytes),
-        job?.detail&&!source.installed_verified&&job.detail,source?.replacement?.error].filter(Boolean).join(' · ');
-      if(size&&!job?.active){
+        !conversion&&job?.active&&job.expected_bytes>0&&'Transferred '+fmt(job.downloaded_bytes)+' / '+fmt(job.expected_bytes),
+        !conversion&&job?.detail&&!source.installed_verified&&job.detail,source?.replacement?.error].filter(Boolean).join(' · ');
+      if(size&&!job?.active&&!conversion){
         if(note.textContent)note.append(document.createElement('br'));
         note.append(fmt(source?.artifact?.bytes||size)+(source?.installed_verified?'':' to download'));
       }
@@ -6643,6 +6669,19 @@
           time.textContent=new Date(date).toLocaleDateString('en-US',{timeZone:'UTC',month:'short',day:'numeric',year:'numeric'});
           note.append(time);
         }else note.append(String(edition));
+      }
+      if(conversion){
+        const stage=({extracting:'Extracting trail data',generating:'Building map tiles',
+          packaging:'Packaging map tiles',ready:'Finishing conversion'})[conversion.conversion_stage]||'Converting trail data';
+        const elapsed=Number.isFinite(conversion.conversion_started_at)?
+          Math.floor(Date.now()/1000-conversion.conversion_started_at):0;
+        if(note.textContent)note.append(document.createElement('br'));
+        note.append((conversion===source.replacement?'Update · ':'')+stage+'…'+
+          (elapsed>=60?' · '+Math.floor(elapsed/60)+' min elapsed':''));
+        // Archive bytes only measure transfer. Conversion has no measurable total.
+        const bar=document.createElement('progress');
+        bar.setAttribute('aria-label',name+' — '+stage);
+        note.append(bar);
       }
       row.append(label,note);
       if(error&&!source){
