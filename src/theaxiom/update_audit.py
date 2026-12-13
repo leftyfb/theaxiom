@@ -28,6 +28,7 @@ from . import (
     pdf_transport,
     source_catalog,
     storage_settings,
+    structured_update_discovery,
     update_discovery_config,
     update_check_store,
     zim_jobs,
@@ -190,8 +191,18 @@ def _installed_identity(record):
     except (OSError, ValueError, KeyError, TypeError):
         job = None
     if (not job or job.get("state") != "completed" or job.get("verified") is not True
-            or job.get("active") is True or not zim_jobs.matches(job, config)):
+            or job.get("active") is True):
         return None, edition, None
+    if not zim_jobs.matches(job, config):
+        # A failed replacement can leave a reviewed pin on the profile.
+        # Verify the serving file by its own ledger without opening the candidate payload.
+        try:
+            if (kind not in {"json", "csv"} or not structured_update_discovery.failed_content_base(
+                    sid, config, job, zim_jobs.read_candidate(sid))
+                    or not zim_jobs.installed(job, job["configuration"])):
+                return None, edition, None
+        except (OSError, ValueError, KeyError, TypeError):
+            return None, edition, None
     artifact = job.get("artifact")
     if not isinstance(artifact, dict):
         return None, edition, None
@@ -298,6 +309,7 @@ def inventory(*, now=None, catalog_path: Path | None = None):
     shipped = source_catalog.builtin_sources()
     shipped_by_id = {row["source_id"]: row for row in shipped}
     check_root = settings_path.with_name("update-checks")
+    publication = _read_json(settings_path.with_name("publication.json"), MAX_CATALOG_BYTES)
     rows = []
     for record in active:
         sid = record.get("source_id")
@@ -347,6 +359,8 @@ def inventory(*, now=None, catalog_path: Path | None = None):
             "format": kind,
             "shipped_kind": seed.get("kind") if seed else None,
             "installed": digest is not None,
+            **({"publication_enabled": publication.get(sid) is True}
+               if kind in {"json", "csv"} and publication is not None else {}),
             "installed_edition": _safe_text(installed_edition, 128),
             "installed_bytes": installed_bytes if type(installed_bytes) is int else None,
             "update_policy": policy,

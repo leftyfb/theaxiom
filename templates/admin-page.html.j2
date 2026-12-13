@@ -1,5 +1,12 @@
 {% from "branding.html.j2" import product_name %}{% macro transfer_helpers() %}
-      function checksumSample(job) {
+      function datasetMessage(message, replacement) {
+  if (replacement?.can_recheck_content && ['PDF exceeds download limit','PDF response size exceeds limits',
+      'Publisher ZIM size changed','ZIM exceeds download limit or expected size','ZIM SHA-256 differs from expected digest',
+      'Incomplete ZIM download'].includes(message))
+    return 'Dataset does not match the size or checksum recorded during the update check.';
+  return message;
+}
+function checksumSample(job) {
         if (job?.state !== 'verifying' ||
             !Number.isFinite(job.checksum_bytes) || job.checksum_bytes < 0 ||
             !Number.isFinite(job.expected_bytes) || job.expected_bytes <= 0 ||
@@ -1557,7 +1564,8 @@ function nestedSummary(card, kind, text, percent) {
             <option value="staged">Verified / staged</option>
             <option value="applied">Applied</option>
             <option value="failed">Failed / rolled back</option>
-            <option value="unknown">Unknown / needs review</option>
+            <option value="unchecked">Awaiting first check</option>
+        <option value="unknown">Unknown / needs review</option>
             <option value="current">Current</option>
             <option value="disabled">Disabled</option>
           </select>
@@ -4719,7 +4727,8 @@ function nestedSummary(card, kind, text, percent) {
         if (button.disabled) return;
         const card = button.closest('.source-card');
         const operation = button.dataset.zimReplacement;
-        if (operation === 'restart' && !window.confirm('Restart update from zero? Retained replacement bytes will be overwritten once the new transfer starts. The installed edition will be kept.')) return;
+        const snapshot = operation === 'restart' && button.dataset.snapshot;
+    if (operation === 'restart' && !window.confirm((snapshot ? 'Download the newly checked dataset instead of the failed version? ' : '')+'Restart update from zero? Retained replacement bytes will be overwritten once the new transfer starts. The installed edition will be kept.')) return;
         if (['activate','rollback'].includes(operation) &&
             !window.confirm(operation === 'activate' ? 'Switch to the verified update? The source will keep its current publication setting.' : 'Restore the previous verified content?')) return;
         const feedback = card.querySelector('[data-replacement-feedback]');
@@ -4727,8 +4736,11 @@ function nestedSummary(card, kind, text, percent) {
         card.querySelectorAll('[data-zim-replacement]').forEach(b => b.disabled = true);
         try {
           await sourceMutation('/api/action', card, {action:'zim-replacement-' + operation,
-            ...(['activate','rollback','restart'].includes(operation) ? {confirm_restart:true} : {})}, 'Replacement operation failed', current => {
-              if (['activate','rollback'].includes(operation) && current.replacement?.review_token)
+            ...(snapshot ? {snapshot_sha256:snapshot} : {}),
+          ...(['activate','rollback','restart'].includes(operation) ? {confirm_restart:true} : {})}, 'Replacement operation failed', current => {
+              if (snapshot && current.replacement?.restart_sha256 !== snapshot)
+            throw new Error('The checked file changed. Review it before restarting.');
+          if (['activate','rollback'].includes(operation) && current.replacement?.review_token)
                 return {expected_replacement:current.replacement.review_token};
               return {};
             });
@@ -5313,14 +5325,15 @@ function nestedSummary(card, kind, text, percent) {
           const replacementText = replacementState ?
             (transfer?.text || replacementLabels[replacementState] || 'Update status unavailable') +
             (replacement.automatic_retry_count ? ' · automatic retries: ' + replacement.automatic_retry_count + ' of 3' : '') +
-            (replacement.error ? ' · ' + replacement.error : '') : '';
+            (replacement.error ? ' · ' + datasetMessage(replacement.error,replacement) : '') +
+            (replacement.can_recheck_content && !replacement.restart_sha256 ? ' · Check for updates before retrying.' : '') : '';
           if (replacementStatus.textContent !== replacementText) replacementStatus.textContent = replacementText;
           for (const button of (card.querySelectorAll?.('[data-zim-replacement]') || [])) {
             const op = button.dataset.zimReplacement;
             button.hidden = op === 'prepare' ? !source?.replacement_available || !!replacement ||
               source?.update_check?.state === 'update_available' :
               op === 'download' ? !['prepared','failed','interrupted','cancelled','equivalent'].includes(replacementState) :
-              op === 'restart' ? replacement?.can_restart !== true :
+              op === 'restart' ? !replacement?.restart_sha256 && replacement?.can_restart !== true :
               op === 'cancel' ? !['downloading','retrying','verifying'].includes(replacementState) :
               op === 'activate' ? !(replacementState === 'verified' || (['pdf','epub'].includes(source?.adapter) && replacementState === 'rolled_back' && !!replacement?.sha256)) :
               op === 'rollback' ? replacementState !== 'activated' :
@@ -5329,6 +5342,11 @@ function nestedSummary(card, kind, text, percent) {
             // Replacement controls use their own durable state and backend
             // preconditions. A changed catalog URL makes the old acquisition
             // appear unmatched; it must not disable a safe replacement action.
+            if (op === 'restart') {
+              button.dataset.snapshot = replacement?.restart_sha256 || '';
+              button.textContent = replacement?.restart_sha256 ? 'Restart with checked file' : 'Restart update from zero';
+            }
+            if (op === 'download' && replacement?.restart_sha256) button.hidden = true;
             if (op === 'download') button.textContent = replacementState === 'equivalent' ? 'Finish unchanged update' : ['failed','interrupted','cancelled'].includes(replacementState) ? 'Retry update download' : 'Download replacement';
             button.disabled = (['pdf','epub'].includes(source?.adapter) && blocked) || card.dataset.zimReplacementPosting === 'true' ||
               card.dataset.stagedDeletePosting === 'true' ||
@@ -5810,12 +5828,17 @@ function nestedSummary(card, kind, text, percent) {
             if (update.state === 'no_newer_edition_listed') label = 'No newer edition found';
           } else if (discovery.method === 'manual') {
             state = 'unknown'; label = 'Manual check required · no automatic endpoint';
-          } else if (update.state === 'unable_to_determine') {
+          } else if (discovery.method === 'gis' && source.configuration?.map_overlay === 'trails' &&
+          update.state === 'unable_to_determine' && update.evidence === 'no current check evidence' &&
+          !update.checked_at && !update.last_successful_check_at && !update.stale) {
+        state = 'unchecked'; label = 'Awaiting first check';
+      } else if (update.state === 'unable_to_determine') {
             state = 'unknown'; label = 'Update check inconclusive';
           } else if (replacement.state === 'prepared') label = 'Update prepared · review source';
           return [{sid, title:source.profile.title, operation, digest, state, label:label || stateLabels[state],
             key:sid + ':' + operation + ':' + digest, job, replacement, documentProgress:source.document_progress, disabled,
-            installed:source.installed_edition || update.installed_edition || 'Unknown',
+            installed:source.installed_edition || update.installed_edition ||
+          (!replacement.state && source.configuration?.edition) || '',
             edition:verified ? source.configuration.edition || update.candidate_edition : update.candidate_edition,
             bytes:verified ? 0 : update.candidate_bytes,
             stagedBytes:replacement.expected_bytes || replacement.downloaded_bytes || update.candidate_bytes,
@@ -5882,7 +5905,7 @@ function nestedSummary(card, kind, text, percent) {
             p.textContent = value;
             item.append(p);
           };
-          line('Installed ' + row.installed + (row.edition ? ' · Update ' + row.edition : '') +
+          line((row.installed ? 'Installed ' + row.installed : 'Edition not reported') + (row.edition ? ' · Update ' + row.edition : '') +
             (row.state === 'staged' ? ' · Verified on disk' + (row.stagedBytes ? ' · ' + byteSize(row.stagedBytes) : '') :
               row.bytes ? ' · ' + byteSize(row.bytes) + ' download and additional storage' +
                 (Number.isFinite(row.installedBytes) ? ' · ' + byteSize(row.installedBytes + row.bytes) + ' with both editions retained' : '') :
@@ -5893,7 +5916,7 @@ function nestedSummary(card, kind, text, percent) {
             row.auto.attempt ? 'Last automatic attempt: ' + row.auto.attempt : '',
             'Last check: ' + timeLabel(row.checked),
             row.lastSuccessful ? 'Last successful check: ' + timeLabel(row.lastSuccessful) : ''].filter(Boolean).join(' · '), 'source-note');
-          if (row.snapshot) {
+          if (row.snapshot && !row.replacement.can_recheck_content) {
             const available = row.auto.snapshot_methods.includes(row.method);
             line(available
               ? 'Disabled, Notify only, Automatic or Scheduled. A changed file does not prove a newer edition.'
@@ -5903,8 +5926,12 @@ function nestedSummary(card, kind, text, percent) {
           if (row.evidence && ['unknown','failed','disabled'].includes(row.state)) line(row.evidence);
           if (row.problem || row.job || row.replacement.error) {
             const action = row.job?.operation === 'publish-update' ? 'Publication' : row.job?.operation === 'automatic-update' ? 'Automatic update' : 'Download';
-            line([row.problem, row.job ? action + ' ' + row.job.state + (row.job.detail ? ' · ' + row.job.detail : '') : '',
-              row.replacement.error].filter(Boolean).join(' · '));
+          const details = [row.problem, row.job ? action + ' ' + row.job.state : '',
+            row.job?.detail, row.replacement.error].filter(Boolean).map(value=>datasetMessage(value,row.replacement));
+          line([...new Set(details)].join(' · '));
+          if (row.replacement.can_recheck_content) line(row.replacement.restart_sha256 ?
+            'Updated file found. Open Source details to restart with the checked file.' :
+            'Check for updates again before retrying. The installed copy is retained.');
           }
           const transfer = transferStatus(row.documentProgress || row.replacement, true) ||
         (row.state === 'active' ? transferStatus({state:row.job?.operation==='publish-update'?'publishing':'preparing'}) : null);

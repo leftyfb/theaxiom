@@ -81,6 +81,24 @@ def snapshot_token(url, tag, size):
     return sha256(f"{url}\0{tag}\0{size}".encode()).hexdigest()
 
 
+def failed_content_base(sid, config, job, candidate):
+    """A failed content pin may differ from the serving job only by size and hash."""
+    if (not job or job.get("source_id") != sid or job.get("active") is not False or job.get("verified") is not True
+            or job.get("state") != "completed" or not job.get("artifact")
+            or not candidate or candidate.get("source_id") != sid or candidate.get("state") != "failed" or candidate.get("artifact")
+            or candidate.get("base_artifact") != job["artifact"]
+            or config.get("format") not in {"json", "csv"} or not config.get("sha256")
+            or not zim_jobs.matches(candidate, config)):
+        return False
+    selected = update_discovery_config.settings(config)
+    if (selected["method"] != "content" or not selected["periodic"]
+            or selected["endpoint"] != config["source_url"]):
+        return False
+    live = job["configuration"]
+    return candidate["configuration"] == dict(live, sha256=config["sha256"],
+                                               expected_size_bytes=config["expected_size_bytes"])
+
+
 def check_installed_structured(record, *, probe=None, content_digest=None, persist=True, installed_only=False):
     if not isinstance(record, dict) or not isinstance(record.get("configuration"), dict):
         return dict(UNKNOWN)
@@ -93,7 +111,10 @@ def check_installed_structured(record, *, probe=None, content_digest=None, persi
             return dict(UNKNOWN)
         job = zim_jobs.read(sid)
         if (not job or job.get("state") != "completed" or job.get("verified") is not True
-                or not zim_jobs.matches(job, config) or not zim_jobs.installed(job, config)):
+                or not (zim_jobs.matches(job, config) or (
+                    selected["method"] == "content" and failed_content_base(
+                        sid, config, job, zim_jobs.read_candidate(sid))))
+                or not zim_jobs.installed(job, job["configuration"])):
             return None if installed_only else dict(UNKNOWN)
         artifact = job["artifact"]
         digest = artifact["sha256"]
