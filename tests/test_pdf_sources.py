@@ -249,6 +249,9 @@ def test_pdf_download_metadata_and_explicit_publication(pdf_app, disk, monkeypat
     def download(sid, url, **kwargs):
         assert url == "https://publisher.example.org/guide.pdf"
         assert kwargs.pop("capture_validator") is True
+        report = kwargs.pop("progress")
+        report("downloading", len(data), len(data))
+        assert admin_api.acquisition_progress.document(sid)["downloaded_bytes"] == len(data)
         return pdf_source.install_stream(sid, BytesIO(data), **kwargs), '"etag-from-get"'
     monkeypatch.setattr(admin_api.pdf_transport, "download", download)
     catalog = mutate(request, request("/api/sources"), "add",
@@ -284,7 +287,7 @@ def test_pdf_download_creates_missing_pdf_leaf_directories(pdf_app, disk, monkey
     data = document()
     monkeypatch.setattr(admin_api.pdf_transport, "download",
                         lambda sid, url, **kwargs: (pdf_source.install_stream(sid, BytesIO(data),
-                            **{k: v for k, v in kwargs.items() if k != "capture_validator"}), None))
+                            **{k: v for k, v in kwargs.items() if k not in {"capture_validator", "progress"}}), None))
     catalog = mutate(request, request("/api/sources"), "add", fields(data), sid=SID)
     result = request("/api/action", dict(source_id=SID, action="pdf-download", revision=catalog["revision"]))
     assert result["installed_verified"]
@@ -645,7 +648,7 @@ def test_download_capability_recommends_without_overriding_explicit_policy(pdf_a
     monkeypatch.setattr(admin_api.pdf_transport, "probe_document_metadata", probe)
     monkeypatch.setattr(admin_api.pdf_transport, "download",
                         lambda sid, url, **kwargs: (pdf_source.install_stream(sid, BytesIO(data),
-                            **{k:v for k,v in kwargs.items() if k != "capture_validator"}), tag))
+                            **{k:v for k,v in kwargs.items() if k not in {"capture_validator", "progress"}}), tag))
     catalog = mutate(request, request("/api/sources"), "add",
                      dict(title="Guide", format="pdf", source_url="https://publisher.org/guide.pdf",
                           update_policy=policy), sid=SID)

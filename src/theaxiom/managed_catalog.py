@@ -466,7 +466,7 @@ def source_status(provider, queue_rows=()):
     for job in queue_rows:
         if job["source_id"] in selected_ids and job["operation"].startswith("catalog-"):
             latest.setdefault(job["source_id"], job)
-    if latest:
+    if any(row["state"] != "completed" for row in latest.values()):
         with _LOCK:
             meters = dict(_TRANSFERS)
         result["jobs"] = [dict(state=job["state"], title=job["title"],

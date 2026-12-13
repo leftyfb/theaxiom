@@ -5187,7 +5187,7 @@ function nestedSummary(card, kind, text, percent) {
         progress.value = valid ? transfer.transferPercent : 0;
         const compact = field('summary-progress');
     paintProgress(compact, transfer, transfer?.label);
-        put('metrics', transfer ? 'Download: ' + transfer.progress : '');
+        put('metrics', transfer?.progress ? 'Download: ' + transfer.progress : '');
         const checking = !stale && (job?.state === 'verifying' || job?.state === 'publishing');
         const verify = field('verification');
         verify.hidden = !checking;
@@ -5910,7 +5910,7 @@ function nestedSummary(card, kind, text, percent) {
         (row.state === 'active' ? transferStatus({state:row.job?.operation==='publish-update'?'publishing':'preparing'}) : null);
           if (row.state === 'active' && transfer) {
             const progress = document.createElement('progress');
-        paintProgress(progress, transfer, transfer.label+' progress for '+row.title);
+        paintProgress(progress, transfer, (transfer.verification ? 'Verification' : 'Download')+' progress for '+row.title);
             item.append(progress);
             line(transfer.text);
           }
@@ -6719,28 +6719,7 @@ function nestedSummary(card, kind, text, percent) {
           choices.delete(key);
           if(!source){catalog.delete(key);render();return}
         }
-        const measured=tasks.length && tasks.every(({sample})=>sample.transferPercent!=null);
-    const sum=key=>tasks.reduce((value,{job})=>value+job[key],0);
-    const percent=measured ? measuredPercent(sum('downloaded_bytes'),sum('expected_bytes')) : null;
-    const headline=[tasks.length && tasks.length+' active',
-      tasks.length===1 ? tasks[0].name+' · '+tasks[0].sample.text :
-      measured ? 'Downloading · '+percent.toFixed(1)+'% · '+size(sum('downloaded_bytes'))+' / '+size(sum('expected_bytes')) :
-      tasks.map(({name,sample})=>name+' · '+sample.label).join(', '), ...outcomes].filter(Boolean).join(' · ');
-    nestedSummary(manager.closest('.source-card'),'Trails',headline?'Trails · '+headline:'',
-      !tasks.length ? undefined : tasks.length===1 ? tasks[0].sample.percent : percent);
-    // Preserve the live controls and progress bars when only measurements change.
-    const layout=root=>JSON.stringify(Array.from(root.querySelectorAll('.layer-option'),
-      row=>[row.dataset.key,row.parentNode.firstChild.textContent,row.firstChild.textContent,!!row.querySelector('button')]));
-    if(layout(next)!==layout(results))results.replaceChildren(next);
-    else for(const row of next.querySelectorAll('.layer-option')){
-      const existing=previous.get(row.dataset.key);
-      existing.querySelector('input').checked=choices.has(row.dataset.key);
-      const before=existing.querySelector('small'), after=row.querySelector('small');
-      const bar=before.querySelector('progress'), sample=after.querySelector('progress');
-      if(bar&&sample)paintProgress(bar,{percent:sample.hasAttribute('value')?sample.value:null},sample.getAttribute('aria-label'));
-      if(before.innerHTML!==after.innerHTML)before.replaceWith(after);
-    }
-    updateButtons();
+        updateButtons();
       });
       label.append(checkbox,document.createTextNode(' '+name));
       const note=document.createElement('small');
@@ -6800,6 +6779,27 @@ function nestedSummary(card, kind, text, percent) {
         row.append(retry);
       }
       groups.get(title).append(row);
+    }
+    const measured=tasks.length && tasks.every(({sample})=>sample.transferPercent!=null);
+    const sum=key=>tasks.reduce((value,{job})=>value+job[key],0);
+    const percent=measured ? measuredPercent(sum('downloaded_bytes'),sum('expected_bytes')) : null;
+    const headline=[tasks.length && tasks.length+' active',
+      tasks.length===1 ? tasks[0].name+' · '+tasks[0].sample.text :
+      measured ? 'Downloading · '+percent.toFixed(1)+'% · '+size(sum('downloaded_bytes'))+' / '+size(sum('expected_bytes')) :
+      tasks.map(({name,sample})=>name+' · '+sample.label).join(', '), ...outcomes].filter(Boolean).join(' · ');
+    nestedSummary(manager.closest('.source-card'),'Trails',headline?'Trails · '+headline:'',
+      !tasks.length ? undefined : tasks.length===1 ? tasks[0].sample.percent : percent);
+    // Preserve the live controls and progress bars when only measurements change.
+    const layout=root=>JSON.stringify(Array.from(root.querySelectorAll('.layer-option'),
+      row=>[row.dataset.key,row.parentNode.firstChild.textContent,row.firstChild.textContent,!!row.querySelector('button')]));
+    if(layout(next)!==layout(results))results.replaceChildren(next);
+    else for(const row of next.querySelectorAll('.layer-option')){
+      const existing=previous.get(row.dataset.key);
+      existing.querySelector('input').checked=choices.has(row.dataset.key);
+      const before=existing.querySelector('small'), after=row.querySelector('small');
+      const bar=before.querySelector('progress'), sample=after.querySelector('progress');
+      if(bar&&sample)paintProgress(bar,{percent:sample.hasAttribute('value')?sample.value:null},sample.getAttribute('aria-label'));
+      if(before.innerHTML!==after.innerHTML)before.replaceWith(after);
     }
     updateButtons();
   }
