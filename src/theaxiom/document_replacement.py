@@ -12,7 +12,7 @@ import os
 import sqlite3
 from uuid import uuid4
 
-from . import (acquisition_queue, catalog_store, document_origin_evidence,
+from . import (acquisition_progress, acquisition_queue, catalog_store, document_origin_evidence,
                epub_source, pdf_source, pdf_transport, source_activity, update_check_store,
                update_discovery_config, job_logging)
 
@@ -220,10 +220,16 @@ def reviewed(record, review_token, result):
 
 def download(record, review_token, result, *, job="", stopped=None, on_retry=None, trigger="manual"):
     with job_logging.operation(record["source_id"], job, "document-replacement", "download", cancelled=(acquisition_queue.Cancelled,)):
-        return _download(record, review_token, result, job=job, stopped=stopped, on_retry=on_retry, trigger=trigger)
+        with acquisition_progress.measure(record["source_id"]) as report:
+            def retry(count, delay, error):
+                report("retrying", 0, None, retry=count, delay=delay)
+                if on_retry:
+                    on_retry(count, delay, error)
+            return _download(record, review_token, result, job=job, stopped=stopped, on_retry=retry,
+                             trigger=trigger, report=report)
 
 
-def _download(record, review_token, result, *, job="", stopped=None, on_retry=None, trigger="manual"):
+def _download(record, review_token, result, *, job="", stopped=None, on_retry=None, trigger="manual", report=None):
     """Verify incoming bytes without mutating the serving catalog."""
     pin, tag, size = reviewed(record, review_token, result)
     sid, config = record["source_id"], record["configuration"]
@@ -236,12 +242,15 @@ def _download(record, review_token, result, *, job="", stopped=None, on_retry=No
     old_tag = validator(record, pin)
 
     def transfer():
+        if report:
+            report("connecting", 0, None)
         with pdf_transport.open_pdf(pin["source_url"], format_name=config["format"],
                                     required_etag=tag) as stream:
             # Also check here, before installing any bytes.
             if stream.etag != tag:
                 raise ValueError("Publisher validator changed")
-            result = adapter.install_stream(sid, stream, expected_size=size, stop=stopped)
+            body = pdf_transport.ProgressBody(stream, report) if report else stream
+            result = adapter.install_stream(sid, body, expected_size=size, stop=stopped)
             return result[0] if config["format"] == "epub" else result
 
     artifact = pdf_transport.run_with_download_retries(transfer, stopped=stopped, on_retry=on_retry)

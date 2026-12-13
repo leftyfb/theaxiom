@@ -140,7 +140,7 @@ def status(manager, record):
     if selection and selection["channel_id"] != channel(record):
         return {"configured": True, "error": "Installed channel does not match profile"}
     transfer = {key: job[key] for key in ("state", "active", "downloaded_bytes", "expected_bytes",
-                "sampled_at", "speed_bytes_per_second", "detail", "phase", "reused_bytes", "network_bytes") if key in job}
+                "sampled_at", "speed_bytes_per_second", "detail", "phase", "reused_bytes", "network_bytes", "resources", "transfer_started_at") if key in job}
     transfer.pop("speed_bytes_per_second", None)
     transfer.update(zim_jobs.current_transfer(job))
     return {"configured": True, "active": sid in manager.active,

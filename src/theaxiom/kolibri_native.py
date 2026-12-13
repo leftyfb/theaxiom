@@ -230,7 +230,7 @@ def _copy_reused(root, target, item, record, guard, stop):
 
 def acquire(root, selection, *, progress=lambda n, total: None, guard=lambda n: None,
             stop=lambda: False, resume=False, workers=8, phase=lambda label: None,
-            reuse=None, transfer=lambda reused, network: None):
+            reuse=None, transfer=lambda reused, network: None, resource=lambda index, done, total: None):
     """Acquire the reviewed scope; only verified resources contribute to progress."""
     if type(workers) is not int or not 1 <= workers <= 8:
         raise ValueError("Invalid acquisition worker count")
@@ -357,8 +357,9 @@ def acquire(root, selection, *, progress=lambda n, total: None, guard=lambda n: 
             raise pdf_transport.Cancelled()
         guard(n * workers)
 
-    def fetch(item):
+    def fetch(entry):
         nonlocal done, network
+        index, item = entry
         target = _file(root, item)
         checked_guard(0)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -367,11 +368,13 @@ def acquire(root, selection, *, progress=lambda n, total: None, guard=lambda n: 
             nonlocal network
             checked_guard(0)
             previous = 0
+            resource(index, 0, item.size)
             def received(count):
                 nonlocal previous, network
                 with lock:
                     network += count-previous
                     previous = count
+                    resource(index, count, item.size)
                     transfer(reused, network)
             return _download(selection.base_url + "storage/" + item.storage_path,
                 target, item.size, exact=item.size, md5=item.checksum,
@@ -392,11 +395,13 @@ def acquire(root, selection, *, progress=lambda n, total: None, guard=lambda n: 
         except BaseException:
             stopped.set()
             raise
+        finally:
+            resource(index, None, item.size)
 
     first_error = None
     with pdf_transport.ConnectionPool(maximum=workers) as connections:
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            items = iter(remaining)
+            items = enumerate(remaining, 1)
             futures = {pool.submit(fetch, item) for item in
                        (next(items, None) for _ in range(workers)) if item is not None}
             while futures:

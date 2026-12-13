@@ -34,6 +34,7 @@ class Jobs:
         self.lock = threading.RLock()
         self._ledger_lock = threading.RLock()
         self._download_samples = {}
+        self._resources = {}
         self.active = set()
         self.reservations = {}
         self.publication_phase = {}
@@ -57,6 +58,9 @@ class Jobs:
                 data = dict(data, state="interrupted", active=False)
             elif data.get("state") in {"downloading", "verifying"} and sid in self.active:
                 data.update(self._download_samples.get(sid, {}))
+            if self._resources.get(sid):
+                data["resources"] = [dict(index=index, downloaded_bytes=value[0], expected_bytes=value[1])
+                                     for index, value in sorted(self._resources[sid].items())]
             return data
 
     def _write(self, sid, data):
@@ -299,6 +303,7 @@ class Jobs:
                 self.active.remove(sid)
                 self.reservations.pop(sid, None)
                 self._download_samples.pop(sid, None)
+                self._resources.pop(sid, None)
 
     def validate_replacement(self, old, selected, edit_topics):
         if old.channel_id != selected.channel_id or old.base_url != selected.base_url:
@@ -336,7 +341,7 @@ class Jobs:
             target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             job = dict(job, state="downloading", active=True, speed_bytes_per_second=0,
                        downloaded_bytes=0, expected_bytes=selection.media_bytes, detail="",
-                       phase="Preparing download", sampled_at=time.time(), reused_bytes=0, network_bytes=0,
+                       phase="Preparing download", transfer_started_at=time.time(), sampled_at=time.time(), reused_bytes=0, network_bytes=0,
                        partial=dict(artifact, update=update, edit_topics=edit_topics))
             self._write(sid, job)
             started = time.monotonic()
@@ -344,6 +349,16 @@ class Jobs:
             checkpoint = 0
             baseline = None
             transfer_counts = dict(reused_bytes=0, network_bytes=0)
+
+            def resource(index, received, total):
+                # Worker ordinals avoid exposing paths or incorrectly attributing
+                # a shared resource to a single lesson.
+                with self.lock:
+                    resources = self._resources.setdefault(sid, {})
+                    if received is None:
+                        resources.pop(index, None)
+                    else:
+                        resources[index] = (received, total)
 
             def transfers(reused, network):
                 transfer_counts.update(reused_bytes=reused, network_bytes=network)
@@ -383,7 +398,7 @@ class Jobs:
                 artifact["manifest_sha256"] = native.acquire(target, selection,
                     progress=progress, guard=checked_guard, stop=stop, resume=bool(partial), phase=phase,
                     reuse=(self._package(sid, job["installed"]), job["installed"]["manifest_sha256"]) if update else None,
-                    transfer=transfers)
+                    transfer=transfers, resource=resource)
                 # Acquisition can take substantial time to verify after all
                 # network bytes are received. Distinguish it from transfer.
                 with self.lock:
