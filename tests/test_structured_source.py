@@ -296,3 +296,58 @@ def test_indexed_csv_replacement_and_rollback_retains_both_searchable_indexes(di
         assert titles(activated["artifact"]["sha256"], "Carrots") == ["Carrots"]
     finally:
         os.close(fd)
+
+
+def test_failed_content_snapshot_can_recheck_and_restart_without_unpublishing(app, disk, monkeypatch):
+    import threading
+    from theaxiom import structured_update_discovery
+    request, _ = app
+    sid = "snapshot-recovery"
+    raw = json_fixture()
+    old, failed, latest = [selected(raw + b" " * n) for n in range(3)]
+    fields = dict(failed, title="Directory", publisher="Fixture", license="CC0",
+                  update_policy="notify", update_method="content", provenance="Synthetic test fixture")
+    catalog = mutate(request, request("/api/sources"), "add", fields, sid=sid)
+    artifact = zim_source.install_stream(sid, old, io.BytesIO(raw))
+    live = dict(source_id=sid, state="completed", active=False, verified=True,
+                configuration=zim_jobs.identity(old), artifact=artifact)
+    zim_jobs.save(live)
+    admin_api.publication.save(sid, True)
+    zim_jobs.prepare_candidate(sid, fields)
+    candidate = zim_jobs.read_candidate(sid)
+    candidate.update(state="failed", error="PDF exceeds download limit")
+    zim_jobs._save_candidate(candidate)
+    assert not structured_update_discovery.failed_content_base(
+        sid, fields, live, dict(candidate, base_artifact={}))
+    assert not structured_update_discovery.failed_content_base(
+        sid, fields, live, dict(candidate, state="downloading"))
+    monkeypatch.setattr(structured_update_discovery, "_content_digest",
+                        lambda url: (latest["sha256"], len(raw) + 2))
+    check = request("/api/update-check", dict(source_id=sid, revision=catalog["revision"]))
+    assert check["candidate_sha256"] == latest["sha256"]
+    row = next(r for r in request("/api/sources")["sources"] if r["source_id"] == sid)
+    assert row["installed_verified"] and row["publication"]["published"]
+    assert row["replacement"]["restart_sha256"] == latest["sha256"]
+    restart = dict(source_id=sid, revision=catalog["revision"], action="zim-replacement-restart",
+                   snapshot_sha256=latest["sha256"], confirm_restart=True)
+    request("/api/action", dict(restart, confirm_restart=False), status=400)
+    request("/api/action", dict(restart, snapshot_sha256=failed["sha256"]), status=409)
+    assert zim_jobs.read_candidate(sid) == candidate
+    seen = []
+    @contextmanager
+    def transport(url, **kwargs):
+        seen.append(kwargs["limit"])
+        stream = io.BytesIO(raw + b"  ")
+        stream.total_size, stream.etag, stream.last_modified = len(raw) + 2, None, None
+        yield stream
+    monkeypatch.setattr(zim_source.pdf_transport, "open_pdf", transport)
+    request("/api/action", restart, status=202)
+    for thread in threading.enumerate():
+        if thread.name == "zim-replacement":
+            thread.join(5)
+    assert seen == [len(raw) + 2]
+    result = zim_jobs.read_candidate(sid)
+    assert result["state"] == "verified", result
+    assert result["artifact"]["sha256"] == latest["sha256"]
+    assert zim_jobs.read(sid) == live
+    assert "Alpha repeater" in request("/api/library/data/" + sid + "?q=Lowell")

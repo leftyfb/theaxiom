@@ -3260,6 +3260,25 @@ def exercise_batch_update_journey(browser, viewport):
         sources[1]["discovery"]["method"] = "head"
         expect(review.locator('[data-update-state="unknown"] .badge')).to_have_text(
             "Update check inconclusive")
+        sources[1]["configuration"].update(map_overlay="trails", format="zip")
+        sources[1]["discovery"].update(method="gis", periodic=True)
+        sources[1]["update_check"] = dict(state="unable_to_determine", evidence="no current check evidence")
+        pending = review.locator('[data-update-state="unchecked"]')
+        expect(pending).to_contain_text("Awaiting first check", timeout=10000)
+        expect(pending.get_by_role("button", name="Check for updates for Second archive")).to_be_enabled()
+        filters.select_option("attention")
+        expect(pending).to_have_count(0)
+        sources[1]["update_check"] = dict(state="unable_to_determine", evidence="Publisher unavailable",
+                                          checked_at=1795000000)
+        expect(review.locator('[data-update-state="unknown"]')).to_contain_text("Publisher unavailable", timeout=10000)
+        sources[1]["replacement"] = dict(state="failed", can_recheck_content=True,
+                                         error="PDF exceeds download limit")
+        jobs.append(dict(source_id="second", state="failed", operation="download-update",
+                         detail="PDF exceeds download limit"))
+        failed = review.locator('[data-update-state="failed"]')
+        expect(failed).to_contain_text("Dataset does not match", timeout=10000)
+        expect(failed).not_to_contain_text("PDF exceeds")
+        assert failed.inner_text().count("Dataset does not match") == 1
         assert len(calls) == 2
     finally:
         page.close()

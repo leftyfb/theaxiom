@@ -287,7 +287,7 @@ def acquire_candidate(sid, config):
 
 
 def start_candidate_acquisition(sid, config, *, automatic_job=None, activity_trigger=None, recovering=False, restart=False,
-                                compare_equivalent=False):
+                                compare_equivalent=False, refreshed_snapshot=None):
     """Queue a replacement download without blocking the HTTP request."""
     configuration = identity(config)
     with LOCK:
@@ -302,6 +302,19 @@ def start_candidate_acquisition(sid, config, *, automatic_job=None, activity_tri
                 raise ValueError("Replacement candidate is not ready for acquisition")
             if recovering and (candidate["state"] != "interrupted" or not candidate.get("restart_pending")):
                 raise ValueError("No interrupted replacement awaiting recovery")
+            revision = None
+            if refreshed_snapshot is not None:
+                previous, proposed, commit = refreshed_snapshot
+                if (not restart or recovering or automatic_job is not None or candidate != previous
+                        or candidate["state"] != "failed" or candidate.get("artifact")
+                        or configuration["format"] not in {"json", "csv"}):
+                    raise ValueError("Failed dataset update changed during review")
+                updated = identity(proposed)
+                if (not updated["sha256"] or not updated["expected_size_bytes"]
+                        or updated != dict(configuration, sha256=updated["sha256"],
+                                           expected_size_bytes=updated["expected_size_bytes"])):
+                    raise ValueError("Dataset update must keep the reviewed source and schema")
+                configuration = candidate["configuration"] = updated
             if automatic_job is None:
                 candidate.pop("automatic_job", None)
             elif candidate.get("automatic_job") != automatic_job:
@@ -318,7 +331,7 @@ def start_candidate_acquisition(sid, config, *, automatic_job=None, activity_tri
             if recovering and not offset and candidate.get("downloaded_bytes"):
                 raise ValueError("Previously retained replacement bytes are missing")
             if restart:
-                if recovering or automatic_job or candidate["state"] not in {"failed", "interrupted", "cancelled"} or not offset or candidate.get("artifact"):
+                if recovering or automatic_job or candidate["state"] not in {"failed", "interrupted", "cancelled"} or (not offset and refreshed_snapshot is None) or candidate.get("artifact"):
                     raise ValueError("Restart requires an inactive replacement with retained staging")
                 restart_from, offset, validator = offset, 0, None
             complete = zim_source.complete_pinned_staging(configuration, offset, validator=validator,
@@ -360,8 +373,14 @@ def start_candidate_acquisition(sid, config, *, automatic_job=None, activity_tri
             for field in (*TRANSFER_FIELDS, *CHECKSUM_FIELDS, *INDEX_FIELDS, "checksum_sampled_at"):
                 candidate.pop(field, None)
             signal = threading.Event()
-            CANDIDATE_CONTROLS[sid] = signal
             _save_candidate(candidate)
+            if refreshed_snapshot is not None:
+                try:
+                    revision = commit()
+                except BaseException:
+                    _save_candidate(previous)
+                    raise
+            CANDIDATE_CONTROLS[sid] = signal
             if not automatic_job and candidate.get("transfer_activity_trigger") == "manual":
                 try:
                     source_activity.record(sid, "update_started", key=source_activity.event_id(
@@ -382,7 +401,10 @@ def start_candidate_acquisition(sid, config, *, automatic_job=None, activity_tri
         except BaseException:
             guard.__exit__(None, None, None)
             raise
-    return {"accepted": True, "source_id": sid, "state": "downloading"}
+    result = {"accepted": True, "source_id": sid, "state": "downloading"}
+    if revision is not None:
+        result["revision"] = revision
+    return result
 
 
 def _retry_archive(transfer, staging_id, signal, offset, validator, load, persist, *, restart_from=0) -> dict:
@@ -573,7 +595,13 @@ def _run_candidate(sid, configuration, guard, signal, offset, validator, *, rest
                     candidate["downloaded_bytes"] = staged_size(sid + "-candidate")
                 except (OSError, ValueError):
                     pass
-                candidate["error"] = str(exc)[:512]
+                message = str(exc)[:512]
+                if (configuration["format"] in {"json", "csv"} and configuration.get("sha256") and
+                        message in {"PDF exceeds download limit", "PDF response size exceeds limits",
+                                    "Publisher ZIM size changed", "ZIM exceeds download limit or expected size",
+                                    "ZIM SHA-256 differs from expected digest", "Incomplete ZIM download"}):
+                    message = "Dataset does not match the size or checksum recorded during the update check."
+                candidate["error"] = message
                 _save_candidate(candidate)
     finally:
         with LOCK:

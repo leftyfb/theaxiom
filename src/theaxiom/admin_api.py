@@ -851,6 +851,28 @@ def _reviewed_structured_snapshot(record, reviewed_digest, *, unattended_at=None
     return fields, base, size
 
 
+def _restart_content_snapshot(record, digest, revision):
+    """Re-pin a failed, explicitly reviewed snapshot without touching the serving archive."""
+    sid, config = record["source_id"], record["configuration"]
+    live = zim_jobs.read(sid)
+    failed = zim_jobs.read_candidate(sid)
+    if not structured_update_discovery.failed_content_base(sid, config, live, failed):
+        raise ValueError("The failed dataset update changed. Review the source again.")
+    if any(row["source_id"] == sid and row["state"] in acquisition_queue.PENDING
+           for row in acquisition_queue.status()):
+        raise ValueError("Wait for the queued operation to finish")
+    # Reuse the normal digest, origin, freshness and size checks against the
+    # installed identity. Never accept a URL or a byte count from the browser.
+    original = dict(config, **live["configuration"])
+    fields, base, size = _reviewed_structured_snapshot(dict(record, configuration=original), digest)
+    if base != failed["base_artifact"] or digest == config["sha256"]:
+        raise ValueError("Check for updates and review the changed dataset first")
+    def commit():
+        return SOURCE_CATALOG.mutate("edit", sid, fields, revision)["revision"]
+    return zim_jobs.start_candidate_acquisition(sid, config, restart=True,
+        refreshed_snapshot=(failed, dict(config, **fields), commit))
+
+
 def _publisher_update_job(record, reviewed_digest, operation, *, rollback_retry=None) -> dict[str, Any]:
     sid = record["source_id"]
     config = record["configuration"]
@@ -3343,6 +3365,15 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 try:
                     candidate = zim_jobs.candidate_status(sid)
                     replacement = _public_zim_replacement(candidate)
+                    if (replacement and replacement["state"] == "failed" and verified
+                            and structured_update_discovery.failed_content_base(
+                                sid, record["configuration"], local_job, candidate)):
+                        replacement["can_recheck_content"] = True
+                        if (update_check and update_check.get("state") == "representation_changed"
+                                and update_check.get("candidate_snapshot") == "content"
+                                and not update_check.get("stale") and update_check.get("candidate_sha256")
+                                and update_check["candidate_sha256"] != candidate["configuration"]["sha256"]):
+                            replacement["restart_sha256"] = update_check["candidate_sha256"]
                     if replacement and replacement["state"] in {"failed", "cancelled", "interrupted"}:
                         # Never offer discard while partial or promoted bytes
                         # remain. Use the same candidate snapshot as the UI.
@@ -4708,6 +4739,13 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         expected_keys = ({"source_id", "action", "revision", "confirm_restart"}
                          if data.get("action") in {"zim-restart", "zim-replacement-restart", "zim-replacement-activate", "zim-replacement-rollback", "zim-delete-installed"}
                          else {"source_id", "action", "revision"})
+        snapshot = data.get("snapshot_sha256")
+        if "snapshot_sha256" in data:
+            if (data.get("action") != "zim-replacement-restart" or not isinstance(snapshot, str)
+                    or not re.fullmatch(r"[a-f0-9]{64}", snapshot)):
+                self._send_json(400, {"error": "Invalid dataset snapshot review"})
+                return
+            expected_keys.add("snapshot_sha256")
         reviewed = data.get("expected_replacement")
         if "expected_replacement" in data:
             if (data.get("action") not in {"zim-replacement-activate", "zim-replacement-rollback"}
@@ -4767,7 +4805,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                     else:
                         result = zim_jobs.start_candidate_acquisition(sid, record["configuration"])
                 elif operation == "zim-replacement-restart":
-                    result = zim_jobs.start_candidate_acquisition(sid, record["configuration"], restart=True)
+                    result = (_restart_content_snapshot(record, snapshot, catalog["revision"]) if snapshot else
+                              zim_jobs.start_candidate_acquisition(sid, record["configuration"], restart=True))
                 elif operation == "zim-replacement-activate":
                     result = zim_jobs.activate_candidate(sid, record["configuration"], **review_kwargs)
                 elif operation == "zim-replacement-rollback":
