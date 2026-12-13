@@ -32,43 +32,82 @@
           (elapsed > 0 ? ' · ' + Math.floor(elapsed / 60) + ' min elapsed' : '');
       }
 
-      function transferStatus(job, replacement = false) {
-        const state = job?.state;
-        if (!['downloading','retrying','verifying','cancelling','publishing','queued','pausing'].includes(state)) return null;
-        const stage = {extracting:'Extracting GIS features', generating:'Generating vector tiles',
-          packaging:'Packaging PMTiles', ready:'Ready to publish'}[job.conversion_stage];
-        if (stage && state === 'verifying') {
-          const elapsed = Number.isFinite(job.conversion_started_at) ?
-            ' · ' + Math.max(0, Math.floor((Date.now()/1000 - job.conversion_started_at)/60)) + ' min elapsed' : '';
-          return {label:stage, text:stage + elapsed, progress:stage + elapsed,
-            percent:null, transferPercent:null, verification:true};
-        }
-        const bytes = job.downloaded_bytes, total = job.expected_bytes;
-        const knownBytes = Number.isFinite(bytes) && bytes >= 0;
-        const knownTotal = Number.isFinite(total) && total > 0;
-        const valid = knownBytes && knownTotal && bytes <= total;
-        const percent = valid ? 100 * bytes / total : null;
-        const progress = valid ? percent.toFixed(1) + '% · ' + size(bytes) + ' / ' + size(total) :
-          knownBytes ? size(bytes) + ' downloaded' + (knownTotal ? ' · expected ' + size(total) : ' · total unknown') :
-          knownTotal ? 'Expected ' + size(total) + ' · transferred size unknown' : 'Transfer size unknown';
-        const rate = state === 'downloading' && Number.isFinite(job.speed_bytes_per_second) && job.speed_bytes_per_second > 0 ?
-          size(job.speed_bytes_per_second) + '/s' +
-          (Number.isFinite(job.eta_seconds) && job.eta_seconds >= 0 ?
-            ' · ' + Math.ceil(job.eta_seconds / 60) + ' min remaining (transfer only)' : '') : '';
-        const indexing = indexStatus(job);
-        const label = indexing ? "Building search index" : (replacement ?
-          {downloading:'Downloading update', retrying:'Waiting to retry update',
-            verifying:'Verifying update', cancelling:'Cancelling update download'} :
-          {downloading:'Downloading', retrying:'Waiting to retry', verifying:'Verifying checksum',
-            cancelling:'Cancelling download', publishing:'Installing', queued:'Queued', pausing:'Pausing'})[state] || 'Transfer in progress';
-        const checksum = checksumSample(job);
-        const verification = state === 'verifying' || state === 'publishing';
-        return {label, progress, rate, transferPercent: percent, checksum,
-          text: indexing || (verification ? label + ' · ' +
-            (checksum ? checksumLabel(checksum) : 'Checksum percentage unavailable.') :
-            [label, progress, rate].filter(Boolean).join(' · ')),
-          percent: indexing ? null : verification ? checksum?.percent ?? null : percent, verification};
-      }
+// Progress is scoped to one phase. A byte counter from a previous phase
+// must never set the current bar, including during retry and publication.
+function measuredPercent(done, total) {
+  return Number.isFinite(done) && Number.isFinite(total) && total > 0 &&
+    done >= 0 && done <= total ? 100 * (done / total) : null;
+}
+function paintProgress(bar, sample, name) {
+  if (!bar) return;
+  bar.hidden = !sample;
+  if (!sample) return;
+  if (name && bar.setAttribute) bar.setAttribute('aria-label', name);
+  bar.max = 100;
+  if (Number.isFinite(sample.percent) && sample.percent >= 0 && sample.percent <= 100) {
+    if (bar.value !== sample.percent || !bar.hasAttribute?.('value')) bar.value = sample.percent;
+  } else bar.removeAttribute('value');
+}
+function elapsedLabel(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return '';
+  return (seconds < 60 ? Math.floor(seconds)+' s' : Math.floor(seconds/60)+' min')+' elapsed';
+}
+function transferStatus(job, replacement = false) {
+  const state = job?.state;
+  const stage = {extracting:'Extracting GIS features', generating:'Generating vector tiles',
+    packaging:'Packaging PMTiles', ready:'Finishing conversion'}[job?.conversion_stage];
+  const indexing = indexStatus(job);
+  const checksum = checksumSample(job);
+  const converting = stage && state === 'verifying';
+  const verification = state === 'verifying' || state === 'publishing';
+  const label = converting ? stage : indexing ? 'Building search index' : ({
+    preparing:'Preparing', queued:'Queued', downloading:replacement?'Downloading update':'Downloading',
+    retrying:replacement?'Waiting to retry update':'Waiting to retry',
+    verifying:replacement?'Verifying update':'Verifying checksum', publishing:'Publishing',
+    cancelling:replacement?'Cancelling update download':'Cancelling download', pausing:'Pausing'
+  })[state];
+  if (!label) return null;
+  const elapsed = elapsedLabel(converting && Number.isFinite(job.conversion_started_at) ?
+    Date.now()/1000-job.conversion_started_at : job.elapsed_seconds ??
+    (Number.isFinite(job.transfer_started_at) ? Date.now()/1000-job.transfer_started_at : null));
+  const bytes = job.downloaded_bytes, total = job.expected_bytes;
+  const transferring = state === 'downloading';
+  const transferPercent = transferring ? measuredPercent(bytes,total) : null;
+  const percent = indexing || converting ? null : verification ? checksum?.percent ?? null : transferPercent;
+  const knownBytes = Number.isFinite(bytes) && bytes >= 0;
+  const knownTotal = Number.isFinite(total) && total > 0;
+  const progress = !transferring ? '' : transferPercent != null ?
+    (transferPercent < 100 && transferPercent >= 99.95 ? '<100' : transferPercent.toFixed(1))+'% · '+size(bytes)+' / '+size(total) :
+    knownBytes ? size(bytes)+' downloaded'+(knownTotal?' · expected '+size(total):' · total unknown') :
+    knownTotal ? 'Expected '+size(total)+' · transferred size unknown' : 'Transfer size unknown';
+  const idle = transferring && Number.isFinite(job.last_progress_age_seconds) && job.last_progress_age_seconds >= 30;
+  const speed = job.speed_bytes_per_second;
+  const rate = transferring && !idle && Number.isFinite(speed) && speed > 0 && (!knownTotal || bytes < total) ?
+    size(speed)+'/s'+(transferPercent != null && Number.isFinite(job.eta_seconds) && job.eta_seconds > 0 ?
+      ' · '+Math.ceil(job.eta_seconds / 60)+' min remaining (transfer only)' : '') : '';
+  const operation = converting ? (job.conversion_stage==='extracting' ? stage : 'Converting · '+stage) :
+    indexing ? 'Indexing · '+indexing : state==='queued' ? 'Preparing · Queued' :
+    state==='verifying' ? (checksum ? label+' · '+checksumLabel(checksum) : 'Verifying'+(replacement?' update':'')+' · Checksum percentage unavailable.') :
+    label;
+  const text = [operation, transferring && job.resume_offset > 0 && job.resume_offset <= bytes && 'Resumed from '+size(job.resume_offset),
+    progress, rate, idle && 'No recent byte progress · may be stalled', !indexing && elapsed].filter(Boolean).join(' · ');
+  return {label, progress, rate, transferPercent, checksum, text, percent, verification};
+}
+function itemProgress(sample) {
+  const phase = sample?.phase || 'connecting';
+  if (phase === 'checking') return {text:'Verifying · Checking content',percent:measuredPercent(sample.received,sample.total)};
+  const state = {connecting:'preparing', installing:'publishing'}[phase] || phase;
+  return transferStatus({...sample, state, downloaded_bytes:sample?.received, expected_bytes:sample?.total}) ||
+    {text:'Preparing',percent:null};
+}
+function nestedSummary(card, kind, text, percent) {
+  const node = card?.querySelector('[data-nested="'+kind+'"]');
+  if (!node) return;
+  node.hidden = !text;
+  const label = node.querySelector('span');
+  if (label.textContent !== text) label.textContent = text;
+  paintProgress(node.querySelector('progress'), text && percent !== undefined ? {percent} : null, kind+' progress');
+}
 {% endmacro %}
 <!doctype html>
 <html lang="en">
@@ -154,7 +193,10 @@
     [data-zim-replacement="activate"] { background:var(--dark); color:white; }
     .source-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
     .button:disabled { opacity: .55; cursor: not-allowed; }
-    .source-card progress { width: 100%; accent-color: var(--green); height: .9rem; }
+    [data-nested], [data-field="transfer-summary"], .item-row-status, [data-resource-progress] { overflow-wrap:anywhere; font-variant-numeric:tabular-nums; min-width:0; }
+.source-card [data-nested] progress, .source-card [data-resource-progress] progress { display:block; height:.55rem; margin:.25rem 0; max-width:100%; }
+.source-card[open]:has([data-items-panel]:not([hidden])) [data-nested="Catalog"] { display:none; }
+.source-card progress { width: 100%; accent-color: var(--green); height: .9rem; }
     .item-catalog { min-width:0; margin:0; font-size:.9rem; }
     .item-catalog [hidden] { display:none !important; }
     .item-row-progress { grid-column:2; width:100%; height:.45rem; }
@@ -1851,7 +1893,10 @@
             {% set native_total = native_job.get('expected_bytes', 0) %}
             {% set native_done = native_job.get('downloaded_bytes', 0) %}
             {% set native_measured = native_transfer and native_total is number and native_total > 0 and native_done is number and 0 <= native_done <= native_total %}
-            <p class="source-note" data-field="transfer-summary"{% if not native_active %} hidden{% endif %}>{% if native_active %}{% if native_measured %}{{ native_job.get('phase') or ('Downloading update' if source.installed_verified else 'Downloading') }} · {{ ('%.1f' % (100 * native_done / native_total)) }}% · {{ native_done|filesizeformat }} / {{ native_total|filesizeformat }}{% else %}{{ native_job.get('phase') or 'Preparing operation' }}{% endif %}{% endif %}</p>
+            {% if source.adapter == 'catalog' or source.configuration.format == 'pmtiles' %}
+    <div class="source-note" data-nested="{{ 'Catalog' if source.adapter == 'catalog' else 'Trails' }}" hidden><span></span><progress max="100"></progress></div>
+    {% endif %}
+    <p class="source-note" data-field="transfer-summary"{% if not native_active %} hidden{% endif %}>{% if native_active %}{% if native_measured %}{{ native_job.get('phase') or ('Downloading update' if source.installed_verified else 'Downloading') }} · {{ ('%.1f' % (100 * native_done / native_total)) }}% · {{ native_done|filesizeformat }} / {{ native_total|filesizeformat }}{% else %}{{ native_job.get('phase') or 'Preparing operation' }}{% endif %}{% endif %}</p>
             <progress data-field="replacement-summary-progress" max="100" aria-label="Replacement update progress"{% if not (native_active and source.installed_verified) %} hidden{% endif %}{% if native_measured %} value="{{ 100 * native_done / native_total }}"{% endif %}></progress>
             {% if pub %}<span class="compact-publication" data-field="publication-summary">{{ "Published" if pub.published else (pub.publication_reason or "Reader unavailable") if pub.enabled and pub.ready_for_publication else "Reader unavailable" if pub.enabled else "" }}</span>{% endif %}
           </div>
@@ -1991,7 +2036,8 @@
             <a class="button" data-kolibri-browse href="/kolibri/en/learn/" hidden>Browse</a>
             <p class="source-note" data-kolibri-feedback role="status"></p>
             <progress data-kolibri-loading aria-label="Loading educational selection" hidden></progress>
-            <progress data-kolibri-publication-progress max="100" aria-label="Current publication phase progress" hidden></progress>
+            <div data-resource-progress hidden></div>
+        <progress data-kolibri-publication-progress max="100" aria-label="Current publication phase progress" hidden></progress>
             <p class="source-note" data-kolibri-publication-metrics hidden></p>
             <section data-kolibri-selector hidden>
               <button class="button" data-kolibri-root type="button">Channel root</button>
@@ -2282,14 +2328,12 @@
         let downloadSummary = null;
         const operationMessage = message => {el('operation').textContent=message;el('operation').hidden=!message;};
         const bytesLabel = bytes => bytes < 1048576 ? (bytes/1024).toFixed(0)+' KiB' : (bytes/1048576).toFixed(1)+' MiB';
-        const transferLabel = transfer => {
-          if (!transfer || transfer.phase==='connecting') return 'Connecting to publisher…';
-          if (transfer.phase==='retrying') return 'Retry '+transfer.retry+' of 3 · waiting '+transfer.delay+'s';
-          if (transfer.phase==='verifying') return 'Verifying · '+bytesLabel(transfer.received);
-          if (transfer.phase==='installing') return 'Installing · '+bytesLabel(transfer.received);
-          return (transfer.phase==='checking'?'Checking content · ':'Downloading · ')+bytesLabel(transfer.received)+(transfer.total?' / '+bytesLabel(transfer.total)+' ('+Math.min(100,Math.floor(100*transfer.received/transfer.total))+'%)':' received · total size unknown');
-        };
-        const renderDownload = summary => {
+    const transferLabel = transfer => {
+      const sample = itemProgress(transfer);
+      if (transfer?.phase==='retrying') return 'Retry '+transfer.retry+' of 3 · waiting '+transfer.delay+'s';
+      return sample.text;
+    };
+        const renderDownload = (summary, visibleIds) => {
           downloadSummary=summary;
           if (!summary) return;
           const pending=summary.queued+summary.running;
@@ -2303,8 +2347,13 @@
             ...(summary.cancelled ? [summary.cancelled+' cancelled'] : []),
             ...(summary.interrupted ? [summary.interrupted+' interrupted'] : []),
             summary.published+' published', ...(summary.updatable?[summary.updatable+' updates available']:[])].filter(Boolean).join(' · ');
-          if(summary.active_transfer) el('download-label').textContent += ' — '+summary.active_transfer.title+': '+transferLabel(summary.active_transfer);
-          const bar=el('download-progress');bar.hidden=!total;bar.max=Math.max(1,total);bar.value=finished;
+      const percent = measuredPercent(finished,total);
+      paintProgress(el('download-progress'), total ? {percent} : null);
+      if (pending) el('download-label').textContent += ' · '+percent.toFixed(1)+'% of jobs finished';
+      const current = summary.active_transfer;
+      if (current && !visibleIds.has(current.id)) {
+        el('download-label').textContent += ' — '+current.title+': '+transferLabel(current);
+      }
           el('publish').disabled=!summary.publishable;
           el('download').disabled=!summary.downloadable;
           el('update').disabled=!summary.checkable;
@@ -2321,7 +2370,7 @@
         const browse = () => send({action:'browse',...filters,page,count:25});
         const render = result => {
           revision = result.revision;
-          renderDownload(result.download_summary);
+          renderDownload(result.download_summary, new Set(result.items.map(item=>item.id)));
           el('feedback').textContent = (result.catalog_count ? result.match_count+' matching / '+result.catalog_count+' catalog items · ' : 'No cached catalog · ')+
             result.selected_count+' selected'+(result.checked_at ? ' · Refreshed '+new Date(result.checked_at*1000).toLocaleString() : '')+
             (result.stale ? ' · Cache stale' : '')+(result.refresh==='running' ? ' · Refreshing…' :
@@ -2336,7 +2385,7 @@
           for (const item of result.items) {
             const active = item.job && ['queued','running'].includes(item.job.state);
             const transfer = item.job?.transfer;
-            const statusText = active?(item.job.state==='running'?(item.job.operation==='catalog-check'?'Checking content…':transferLabel(transfer)):'Queued'):
+            const statusText = active?(item.job.state==='running'?(item.job.operation==='catalog-check'&&!transfer?'Checking content…':transferLabel(transfer)):'Queued'):
               item.update_available?'Update available'+(item.published?' · Published':' · Downloaded'):
               item.published?'Published':item.installed?'Downloaded':item.job && ['failed','cancelled','interrupted'].includes(item.job.state)?'Download '+item.job.state+(item.job.detail?' · '+item.job.detail:''):
               (item.supported===false || (item.supported===undefined && item.format!=='pdf'))?'Not yet supported for download':'Not downloaded';
@@ -2347,9 +2396,7 @@
             const updateProgress=row=>{
               row.querySelector('.item-row-status').textContent=finalStatus;
               const bar=row.querySelector('.item-row-progress');
-              bar.hidden=!(active && item.job.state==='running');
-              if(transfer?.total && ['downloading','checking'].includes(transfer.phase)) {bar.max=transfer.total;bar.value=transfer.received;}
-              else bar.removeAttribute('value');
+          paintProgress(bar, active ? itemProgress(transfer) : null, item.title+' progress');
             };
             const previous=existing.get(item.id);
             if(previous?.dataset.signature===signature) {
@@ -2530,7 +2577,7 @@
               details.push('Last byte progress '+duration(idle)+' ago');
               if (idle >= 30) details.push('No recent byte progress; may be stalled');
             } else if (p.phase_elapsed_seconds+age >= 30) details.push('No byte progress reported; may be stalled');
-          } else if (Number.isFinite(p.native_done) && Number.isFinite(p.native_total) && p.native_total > 0 &&
+          } else if (Number.isFinite(p.native_done) && Number.isFinite(p.native_total) && p.native_total > 0 && p.native_done >= 0 && p.native_done <= p.native_total &&
               !(p.phase === 'Annotating imported lessons' && p.native_done === p.native_total)) {
             publicationBar.value = 100*p.native_done/p.native_total;
             const nativeTransfer = p.phase === 'Downloading selected native resources';
@@ -2539,7 +2586,7 @@
               p.phase === 'Copying selected resources' ? 'Native resource copying' : 'Native import work (includes annotation)'));
             if (nativeTransfer && !stale && p.native_speed_bytes_per_second > 0 && p.native_done < p.native_total) details.push(size(p.native_speed_bytes_per_second)+'/s');
             if (nativeTransfer) details.push('Publisher checksums verified per resource');
-            if (!stale && Number.isFinite(p.native_eta_seconds)) details.push(duration(p.native_eta_seconds)+' remaining (transfer phase only)');
+            if (nativeTransfer && !stale && p.native_speed_bytes_per_second > 0 && p.native_done < p.native_total && Number.isFinite(p.native_eta_seconds) && p.native_eta_seconds > 0) details.push(duration(p.native_eta_seconds)+' remaining (transfer phase only)');
             const idle = (p.last_progress_age_seconds ?? p.phase_elapsed_seconds)+age;
             if (p.last_progress_age_seconds != null) details.push('Last measured progress '+duration(idle)+' ago');
             if (idle >= 30) details.push('No recent measured progress');
@@ -2561,14 +2608,14 @@
             details.push('Status stale · cannot confirm current activity');
           }
           publicationMetrics.textContent = details.join(' · ');
-          header.textContent = p.phase+' · '+publicationMetrics.textContent;
+          header.textContent = 'Publishing · '+p.phase+' · '+publicationMetrics.textContent;
           header.hidden = false;
           const compact = status?.installed ? updateBar : initialBar;
           const other = status?.installed ? initialBar : updateBar;
           other.hidden = true;
-          compact.hidden = publicationBar.hidden;
-          if (publicationBar.hasAttribute('value')) compact.value = publicationBar.value;
-          else compact.removeAttribute('value');
+      paintProgress(compact, publicationBar.hidden ? null : {
+        percent:publicationBar.hasAttribute('value') ? publicationBar.value : null
+      }, 'Publishing · '+p.phase);
         };
         setInterval(renderPublication, 1000);
         const selector = panel.querySelector('[data-kolibri-selector]');
@@ -2604,7 +2651,27 @@
         const renderTransfer = (stale = false) => {
           const job = status?.job || {};
           const active = status?.active && !status.publication_phase;
-          const transfer = active && job.active ? transferStatus(job, !!status.installed) : null;
+          const transfer = active && job.active ? transferStatus(stale ? {...job,speed_bytes_per_second:null} : job, !!status.installed) : null;
+      const resources = panel.querySelector('[data-resource-progress]');
+      const current = active ? job.resources || [] : [];
+      resources.hidden = !current.length;
+      const old = new Map(Array.from(resources.children, node=>[node.dataset.index,node]));
+      for (const resource of current) {
+        const key = String(resource.index);
+        let row = old.get(key);
+        if (!row) {
+          row = document.createElement('div');
+          row.dataset.index = key;
+          row.append(document.createElement('span'),document.createElement('progress'));
+          resources.append(row);
+        }
+        old.delete(key);
+        const name = 'Resource '+key;
+        const sample = transferStatus({...resource, state:'downloading'});
+        row.firstChild.textContent = name+' · '+(sample.percent===100?'Verifying':sample.text);
+        paintProgress(row.lastChild, sample.percent===100 ? {percent:null} : sample, name);
+      }
+      for (const node of old.values()) node.remove();
           const preparing = active && !transfer;
           let label = transfer?.text || (preparing ? job.phase || 'Preparing operation' : '');
           if (transfer && job.phase && job.phase !== 'Downloading resources') {
@@ -2618,9 +2685,9 @@
           header.hidden = !label;
           const visible = !!(transfer || preparing);
           for (const [bar, replacement] of [[initialBar,false],[updateBar,true]]) {
-            bar.hidden = !visible || !!status?.installed !== replacement;
-            if (transfer?.percent != null && (!job.phase || job.phase === 'Downloading resources')) bar.value = transfer.percent;
-            else bar.removeAttribute('value');
+        const show = visible && !!status?.installed === replacement;
+        paintProgress(bar, !show ? null : job.phase && job.phase!=='Downloading resources' ?
+          {percent:null} : transfer || {percent:null}, job.phase || transfer?.label);
           }
           if (status?.installed) {
             const badge = card.querySelector('[data-field="status"]');
@@ -3397,7 +3464,10 @@
             }
           }
       }
-      async function loadQueue() {
+      let queueLoading = false;
+  async function loadQueue() {
+    if (queueLoading || document.hidden) return;
+    queueLoading = true;
         try {
           const response = await axiomFetch('/api/acquisition-batch', {cache: 'no-store'});
           if (!response.ok) return;
@@ -3406,6 +3476,7 @@
           queueSnapshot = data;
           renderQueue();
         } catch (_) { /* Keep the last queue status available on each card. */ }
+    finally { queueLoading=false; }
       }
       window.axiomRenderQueue = renderQueue;
       document.querySelectorAll('[data-batch-cancel]').forEach(button => {
@@ -5115,10 +5186,8 @@
         progress.hidden = !valid;
         progress.value = valid ? transfer.transferPercent : 0;
         const compact = field('summary-progress');
-        compact.hidden = !transfer;
-        if (transfer?.percent != null) compact.value = transfer.percent;
-        else compact.removeAttribute('value');
-        put('metrics', transfer ? 'Download: ' + transfer.progress : '');
+    paintProgress(compact, transfer, transfer?.label);
+        put('metrics', transfer?.progress ? 'Download: ' + transfer.progress : '');
         const checking = !stale && (job?.state === 'verifying' || job?.state === 'publishing');
         const verify = field('verification');
         verify.hidden = !checking;
@@ -5212,30 +5281,25 @@
         const replacementState = replacement?.state || '';
         const replacementStatus = card.querySelector('[data-zim-replacement-status]');
         const native = source?.adapter === 'kolibri' && card.dataset.nativeStatusOwned === 'true';
-        const replacementTransfer = transferStatus(replacement, true);
-        const initialTransfer = source?.acquisition?.active === true && !source?.installed_verified &&
-          (source?.zim_download || source?.adapter === "kolibri" || !acquisitionStale) ? transferStatus(source.acquisition) : null;
+    const replacementTransfer = transferStatus(source?.installed_verified && source.document_progress || replacement, true);
+    const initialTransfer = !source?.installed_verified && source?.document_progress ?
+      transferStatus(source.document_progress) : source?.acquisition?.active === true &&
+      (source?.zim_download || source?.adapter === "kolibri" || !acquisitionStale) ? transferStatus(source.acquisition) : null;
         const summary = field('transfer-summary');
         if (summary && !native) {
-          const text = (replacementTransfer || initialTransfer)?.text || '';
+          const terminal = {failed:'Failed', interrupted:'Interrupted', cancelled:'Cancelled', paused:'Paused',
+        verified:'Verified · ready to publish'}[replacementState];
+      const text = (replacementTransfer || initialTransfer)?.text || (terminal ? 'Update · '+terminal : '');
           summary.hidden = !text;
-          summary.textContent = text;
+          if (summary.textContent !== text) summary.textContent = text;
         }
-        if (!native && replacementTransfer) field('summary-progress').hidden = true;
-        else if (!native && initialTransfer) {
-          const compact = field('summary-progress');
-          compact.hidden = false;
-          if (initialTransfer.percent != null) compact.value = initialTransfer.percent;
-          else compact.removeAttribute('value');
-        } else if (['pdf','epub'].includes(source?.adapter)) field('summary-progress').hidden = true;
+    if (!native) paintProgress(field('summary-progress'), replacementTransfer ? null : initialTransfer, initialTransfer?.label);
         if (replacementStatus) {
           const transfer = replacementTransfer;
           for (const name of ['replacement-progress','replacement-summary-progress']) {
             const bar = field(name);
             if (!bar || native) continue;
-            bar.hidden = !transfer;
-            if (transfer?.percent != null) bar.value = transfer.percent;
-            else bar.removeAttribute('value');
+        paintProgress(bar, transfer, transfer?.label);
           }
           const replacementLabels = {
             prepared: 'Update ready to download', downloading: 'Downloading update', retrying: 'Waiting to retry update',
@@ -5347,6 +5411,20 @@
               card.querySelector('[data-field="status"]').textContent = 'Not yet supported';
             } else if (source?.adapter === 'catalog') {
               const counts = source.catalog_status;
+            const children = counts?.jobs || [];
+            const pending = children.filter(child=>['queued','running'].includes(child.state));
+            const finished = children.length-pending.length;
+            const problems = children.filter(child=>['failed','cancelled','interrupted'].includes(child.state));
+            const activeItems = pending.filter(child=>child.state==='running');
+            const caption = [pending.length && finished+' of '+children.length+' jobs finished',
+              pending.length > activeItems.length && (pending.length-activeItems.length)+' queued',
+              ...activeItems.map(child=>child.title+' · '+itemProgress(child.transfer).text),
+              ...['failed','cancelled','interrupted'].map(state=>{
+                const count=problems.filter(child=>child.state===state).length;
+                return count && count+' '+state;
+              })].filter(Boolean).join(' · ');
+            nestedSummary(card,'Catalog',caption,!pending.length ? undefined : pending.length===1 && activeItems.length ?
+              itemProgress(activeItems[0].transfer).percent : measuredPercent(finished,children.length));
               const badge = card.querySelector('[data-field="status"]');
               badge.textContent = !counts || counts.error ? 'Status unavailable' :
                 counts.downloaded ? counts.downloaded+' downloaded · '+counts.published+' published' :
@@ -5500,6 +5578,7 @@
             card.dataset.filterDownload = download;
           });
           window.axiomMarkSourcesRendered?.(data);
+      window.axiomOverlaySnapshot?.(data);
           window.axiomRenderQueue?.();
           window.axiomSourceFilters?.setOrder(data.library_order || [], data.library_layout);
           window.axiomSourceFilters?.apply(true);
@@ -5735,7 +5814,7 @@
             state = 'unknown'; label = 'Update check inconclusive';
           } else if (replacement.state === 'prepared') label = 'Update prepared · review source';
           return [{sid, title:source.profile.title, operation, digest, state, label:label || stateLabels[state],
-            key:sid + ':' + operation + ':' + digest, job, replacement, disabled,
+            key:sid + ':' + operation + ':' + digest, job, replacement, documentProgress:source.document_progress, disabled,
             installed:source.installed_edition || update.installed_edition || 'Unknown',
             edition:verified ? source.configuration.edition || update.candidate_edition : update.candidate_edition,
             bytes:verified ? 0 : update.candidate_bytes,
@@ -5827,12 +5906,11 @@
             line([row.problem, row.job ? action + ' ' + row.job.state + (row.job.detail ? ' · ' + row.job.detail : '') : '',
               row.replacement.error].filter(Boolean).join(' · '));
           }
-          const transfer = transferStatus(row.replacement, true);
+          const transfer = transferStatus(row.documentProgress || row.replacement, true) ||
+        (row.state === 'active' ? transferStatus({state:row.job?.operation==='publish-update'?'publishing':'preparing'}) : null);
           if (row.state === 'active' && transfer) {
             const progress = document.createElement('progress');
-            progress.max = 100;
-            if (transfer.percent != null) progress.value = transfer.percent;
-            progress.setAttribute('aria-label', (transfer.verification ? 'Verification' : 'Download') + ' progress for ' + row.title);
+        paintProgress(progress, transfer, (transfer.verification ? 'Verification' : 'Download')+' progress for '+row.title);
             item.append(progress);
             line(transfer.text);
           }
@@ -6379,10 +6457,13 @@
         const detail=document.createElement('p');
         detail.textContent=(row.installed_edition||'Installed edition unknown')+(row.candidate_edition?' → '+row.candidate_edition:'')+' · '+row.label;
         li.append(detail);
-        const transfer=transferStatus(row.transfer,true);
+        const transfer=transferStatus(row.transfer,true) ||
+          (['queued','running'].includes(row.state) ? transferStatus({state:'preparing'}) : null);
         if(transfer){
           const p=document.createElement('p');p.textContent=transfer.text;li.append(p);
-          if(Number.isFinite(transfer.percent)){const progress=document.createElement('progress');progress.max=100;progress.value=transfer.percent;progress.setAttribute('aria-label','Update progress for '+row.title);li.append(progress)}
+        const progress=document.createElement('progress');
+        paintProgress(progress,transfer,'Update progress for '+row.title);
+        li.append(progress);
         }
         if(row.error){const p=document.createElement('p');p.textContent=row.error;li.append(p)}
         list.append(li);
@@ -6592,7 +6673,9 @@
     for(const retry of results.querySelectorAll('button'))retry.disabled=busy||managing;
   }
   function render() {
-    results.replaceChildren();
+    const previous=new Map(Array.from(results.querySelectorAll('.layer-option'),row=>[row.dataset.key,row]));
+    const next=document.createDocumentFragment();
+    const tasks=[], outcomes=[];
     const entries=rows();
     // A refresh may discover a source for a pending lookup. Never transfer
     // a new-download selection to an existing (possibly published) source.
@@ -6620,10 +6703,11 @@
           section.append(hint);
         }
         groups.set(title,section);
-        results.append(section);
+        next.append(section);
       }
       const row=document.createElement('div');
       row.className='layer-option';
+      row.dataset.key=key;
       row.style.cssText='padding-block:.5rem;border-top:1px solid var(--line);overflow-wrap:anywhere';
       const label=document.createElement('label');
       const checkbox=document.createElement('input');
@@ -6643,16 +6727,23 @@
       note.className='source-note';
       const job=source?.acquisition;
       const conversion=[job,source?.replacement].find(task=>task?.state==='verifying'&&task.conversion_stage);
+      const update=transferStatus(source?.replacement,true);
+      const sample=update || (active(source) && transferStatus(job));
+      if(sample)tasks.push({name,sample,job:update?source.replacement:job});
+      else if(source){
+        const outcome=(staged(source)?source.replacement:job)?.state;
+        if(['paused','failed','cancelled','interrupted'].includes(outcome))outcomes.push(name+' '+outcome);
+      }
       const size=product?.size||job?.expected_bytes||source?.artifact?.bytes;
       const state=source?.publication?.published?'Published':source?.installed_verified?'Installed · ready to publish':
-        conversion?'':
+        sample?'':
         job?.state==='queued'?'Download queued':job?.state==='downloading'?'Downloading':
         job?.state==='failed'?'Failed':job?.state||'';
-      note.textContent=[state,duplicate&&'Duplicate coverage',staged(source)&&conversion!==source.replacement&&'Staged update: '+source.replacement.state, freshness(source),
+      note.textContent=[state,duplicate&&'Duplicate coverage',staged(source)&&!update&&'Staged update: '+source.replacement.state, freshness(source),
         loading?'Looking up coverage…':error||(!source&&!product?'No statewide coverage available':''),
-        !conversion&&job?.active&&job.expected_bytes>0&&'Transferred '+fmt(job.downloaded_bytes)+' / '+fmt(job.expected_bytes),
+
         !conversion&&job?.detail&&!source.installed_verified&&job.detail,source?.replacement?.error].filter(Boolean).join(' · ');
-      if(size&&!job?.active&&!conversion){
+      if(size&&!job?.active&&!sample){
         if(note.textContent)note.append(document.createElement('br'));
         note.append(fmt(source?.artifact?.bytes||size)+(source?.installed_verified?'':' to download'));
       }
@@ -6670,17 +6761,13 @@
           note.append(time);
         }else note.append(String(edition));
       }
-      if(conversion){
-        const stage=({extracting:'Extracting trail data',generating:'Building map tiles',
-          packaging:'Packaging map tiles',ready:'Finishing conversion'})[conversion.conversion_stage]||'Converting trail data';
-        const elapsed=Number.isFinite(conversion.conversion_started_at)?
-          Math.floor(Date.now()/1000-conversion.conversion_started_at):0;
+      if(sample){
+        const stage=conversion && ({extracting:'Extracting trail data',generating:'Building map tiles',
+          packaging:'Packaging map tiles',ready:'Finishing conversion'})[conversion.conversion_stage];
         if(note.textContent)note.append(document.createElement('br'));
-        note.append((conversion===source.replacement?'Update · ':'')+stage+'…'+
-          (elapsed>=60?' · '+Math.floor(elapsed/60)+' min elapsed':''));
-        // Archive bytes only measure transfer. Conversion has no measurable total.
+        note.append((update?'Update · ':'')+(stage?sample.text.replace(sample.label,stage):sample.text));
         const bar=document.createElement('progress');
-        bar.setAttribute('aria-label',name+' — '+stage);
+        paintProgress(bar,sample,name+' — '+(stage||sample.label));
         note.append(bar);
       }
       row.append(label,note);
@@ -6693,9 +6780,36 @@
       }
       groups.get(title).append(row);
     }
+    const measured=tasks.length && tasks.every(({sample})=>sample.transferPercent!=null);
+    const sum=key=>tasks.reduce((value,{job})=>value+job[key],0);
+    const percent=measured ? measuredPercent(sum('downloaded_bytes'),sum('expected_bytes')) : null;
+    const headline=[tasks.length && tasks.length+' active',
+      tasks.length===1 ? tasks[0].name+' · '+tasks[0].sample.text :
+      measured ? 'Downloading · '+percent.toFixed(1)+'% · '+size(sum('downloaded_bytes'))+' / '+size(sum('expected_bytes')) :
+      tasks.map(({name,sample})=>name+' · '+sample.label).join(', '), ...outcomes].filter(Boolean).join(' · ');
+    nestedSummary(manager.closest('.source-card'),'Trails',headline?'Trails · '+headline:'',
+      !tasks.length ? undefined : tasks.length===1 ? tasks[0].sample.percent : percent);
+    // Preserve the live controls and progress bars when only measurements change.
+    const layout=root=>JSON.stringify(Array.from(root.querySelectorAll('.layer-option'),
+      row=>[row.dataset.key,row.parentNode.firstChild.textContent,row.firstChild.textContent,!!row.querySelector('button')]));
+    if(layout(next)!==layout(results))results.replaceChildren(next);
+    else for(const row of next.querySelectorAll('.layer-option')){
+      const existing=previous.get(row.dataset.key);
+      existing.querySelector('input').checked=choices.has(row.dataset.key);
+      const before=existing.querySelector('small'), after=row.querySelector('small');
+      const bar=before.querySelector('progress'), sample=after.querySelector('progress');
+      if(bar&&sample)paintProgress(bar,{percent:sample.hasAttribute('value')?sample.value:null},sample.getAttribute('aria-label'));
+      if(before.innerHTML!==after.innerHTML)before.replaceWith(after);
+    }
     updateButtons();
   }
   let statusRequest=null, statusFailureCount=0, nextStatusRefresh=0;
+  window.axiomOverlaySnapshot=data=>{
+    if(!manager.open&&!busy&&!statusRequest&&Array.isArray(data.sources)){
+      snapshot=data;
+      render();
+    }
+  };
   function refresh(){
     if(statusRequest)return statusRequest;
     statusRequest=(async()=>{

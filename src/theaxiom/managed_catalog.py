@@ -7,7 +7,7 @@ import re
 import threading
 import time
 
-from . import acquisition_queue, catalog_asset, catalog_content_check, catalog_store, item_catalog, nps_catalog, pdf_source, pdf_transport, publication, storage, storage_settings, job_logging
+from . import acquisition_progress, acquisition_queue, catalog_asset, catalog_content_check, catalog_store, item_catalog, nps_catalog, pdf_source, pdf_transport, publication, storage, storage_settings, job_logging
 
 LOG = logging.getLogger(__name__)
 PROVIDERS = {nps_catalog.PROVIDER: nps_catalog}
@@ -251,10 +251,12 @@ def queue(provider, parent_id, revision, ids=None, *, replacing=False, checking=
 def execute_job(job, payload, stopping, shutdown, *, catalog, acquire):
     job_id = job["id"]
     diagnostic = job_logging.JobLog(job["source_id"], job_id, job["operation"])
+    meter = acquisition_progress.Meter()
     def progress(phase, received, total, **extra):
         diagnostic.progress(phase, received, total)
-        with _LOCK:
-            _TRANSFERS[job_id] = dict(phase=phase, received=received, total=total, **extra)
+        meter.report(phase, received, total, **extra)
+    with _LOCK:
+        _TRANSFERS[job_id] = meter
     try:
         return _execute_job(job, payload, stopping, shutdown, catalog=catalog, acquire=acquire,
                             progress=progress)
@@ -445,7 +447,7 @@ def publish_selected(provider, revision):
     return dict(published=published, already_published=already, skipped=skipped, failed=0)
 
 
-def source_status(provider):
+def source_status(provider, queue_rows=()):
     """Aggregate local child state without changing selection or publication.
 
     Retained downloads count even if deselected. Published counts require
@@ -459,6 +461,18 @@ def source_status(provider):
     selected_ids = {child_id(provider, item_id) for item_id, item in (retained | selected).items()
                     if item["rights_confirmed"]}
     result = dict(downloaded=0, published=0, bytes=0, unavailable=0)
+    # Reuse the existing bounded queue snapshot even when no catalog panel is open.
+    latest = {}
+    for job in queue_rows:
+        if job["source_id"] in selected_ids and job["operation"].startswith("catalog-"):
+            latest.setdefault(job["source_id"], job)
+    if any(row["state"] != "completed" for row in latest.values()):
+        with _LOCK:
+            meters = dict(_TRANSFERS)
+        result["jobs"] = [dict(state=job["state"], title=job["title"],
+                               transfer=meters[job["id"]].snapshot()
+                               if job["state"] == "running" and job["id"] in meters else None)
+                          for job in latest.values()]
     candidates = {}
     for sid, record in records(provider).items():
         artifact = pin(record)
@@ -569,7 +583,7 @@ def decorate(provider, result):
         transfers = dict(_TRANSFERS)
     for job in acquisition_queue.status():
         if job["state"] == "running" and job["id"] in transfers:
-            job["transfer"] = transfers[job["id"]]
+            job["transfer"] = transfers[job["id"]].snapshot()
         jobs.setdefault(job["source_id"], job)
     _, selected, current, retained = item_catalog.selection_state(provider)
     # Counts include retained downloads and queued work; bulk eligibility
@@ -585,7 +599,7 @@ def decorate(provider, result):
         if job and job["state"] in ("queued", "running", "completed", "failed", "cancelled", "interrupted"):
             summary[job["state"]] += 1
         if job and job["state"] == "running" and job["operation"] in {"catalog-pdf", "catalog-asset"}:
-            summary["active_transfer"] = dict(title=item["title"], **job.get("transfer", dict(
+            summary["active_transfer"] = dict(id=item_id, title=item["title"], **job.get("transfer", dict(
                 phase="connecting", received=0, total=None)))
         if job and job["operation"] == "catalog-check" and job["state"] in acquisition_queue.PENDING:
             summary["checking"] += 1

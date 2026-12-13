@@ -1522,6 +1522,7 @@ def exercise_kolibri_transfer_poll(browser, viewport):
 
     def snapshot():
         job = {"state": "downloading" if active else "completed", "active": active,
+               "resources": [{"index": n, "downloaded_bytes": n, "expected_bytes": 10} for n in (1, 2)] if active else [],
                "downloaded_bytes": done, "expected_bytes": 100,
                "speed_bytes_per_second": 5, "eta_seconds": (100-done)/5}
         status = {"configured": True, "active": active, "job": job,
@@ -1564,6 +1565,7 @@ def exercise_kolibri_transfer_poll(browser, viewport):
         expect(summary).to_contain_text("25.0% · 25 B / 100 B")
         expect(summary).to_contain_text("5 B/s")
         expect(card.locator('[data-field="summary-progress"]')).to_be_visible()
+        expect(card.locator('[data-resource-progress] progress')).to_have_count(2)
         expect(card.locator('[data-field="transfer"]')).to_be_hidden()
         expect(card.locator('[data-field="metrics"]')).to_be_hidden()
         expect(card.locator('[data-kolibri-feedback]')).to_have_text("")
@@ -2695,6 +2697,11 @@ def exercise_statewide_trails(browser, viewport):
         assert bar.get_attribute("value") is None
         expect(rows).to_contain_text("min elapsed")
         expect(rows).not_to_contain_text("Transferred")
+        card.locator(":scope > summary").click()
+        expect(card.locator('[data-nested="Trails"]')).to_be_visible()
+        expect(card.locator('[data-nested="Trails"]')).to_contain_text("Washington")
+        card.locator(":scope > summary").click()
+        expect(bar).to_be_visible()
         picker.select_option("Arizona")
         expect(locked).to_have_count(2)
         expect(bar).to_be_visible()
@@ -3397,10 +3404,10 @@ def exercise_managed_catalog_progress(browser, viewport):
         summary.update(queued=1,running=1)
         expect(card.locator("[data-items-download-label]")).to_contain_text("1 downloading",timeout=10000)
         row=card.locator('[data-item-id="fixture-map"]')
-        expect(row.locator(".item-row-status")).to_contain_text("1 KiB / 4 KiB (25%)")
+        expect(row.locator(".item-row-status")).to_contain_text("25.0% · 1.02 kB / 4.1 kB")
         row.evaluate("(node) => window.fixtureProgressRow=node")
         summary["received"]=2048
-        expect(row.locator(".item-row-status")).to_contain_text("2 KiB / 4 KiB (50%)",timeout=10000)
+        expect(row.locator(".item-row-status")).to_contain_text("50.0% · 2.05 kB / 4.1 kB",timeout=10000)
         assert row.evaluate("(node) => node === window.fixtureProgressRow")
         expect(row.get_by_role("button", name="Cancel download")).to_be_enabled()
         summary.update(queued=0,running=0,completed=2,downloaded=2,publishable=2)
@@ -3422,6 +3429,82 @@ def exercise_managed_catalog_progress(browser, viewport):
         expect(card.locator("[data-items-download-label]")).to_contain_text("2 of 2 jobs finished",timeout=10000)
         assert calls.count("check-content")==0 and calls.count("update-selected")==1
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    finally:
+        page.close()
+
+
+def exercise_phase_progress(browser, viewport):
+    """Drive the real monitor across polling, navigation and mixed phase boundaries."""
+    from test_admin_page_template import profile, render
+    page = browser.new_page(viewport=viewport)
+    archive = dict(profile("progress-archive", format="zim", source_url="https://example.org/test.zim"),
+                   publication={}, acquisition=dict(state="downloading", active=True, downloaded_bytes=40,
+                   expected_bytes=100, resume_offset=20, elapsed_seconds=83, speed_bytes_per_second=4, eta_seconds=15))
+    document = dict(profile("progress-guide", format="epub", source_url="https://example.org/test.epub"),
+                    document_progress=dict(state="downloading", active=True, downloaded_bytes=300,
+                                           speed_bytes_per_second=0, eta_seconds=120))
+    sources = [archive, document]
+
+    def refresh():
+        page.evaluate("() => window.axiomRefreshSources()")
+
+    try:
+        page.route("http://fixture.local/admin/sources", lambda route: route.fulfill(
+            content_type="text/html", body=render(sources, admin_page="sources")))
+        page.route("http://fixture.local/api/sources", lambda route: route.fulfill(
+            json=dict(sources=sources, acquisition_stale=False, revision=0)))
+        mock_idle_update_notifications(page)
+        page.goto("http://fixture.local/admin/sources")
+        card = page.locator("#source-progress-archive")
+        header = card.locator(":scope > summary")
+        label = card.locator('[data-field="transfer-summary"]')
+        bar = card.locator('[data-field="summary-progress"]')
+        guide = page.locator("#source-progress-guide")
+        unknown = guide.locator('[data-field="transfer-summary"]')
+        expect(label).to_contain_text("Resumed from 20 B")
+        expect(label).to_contain_text("1 min elapsed")
+        expect(bar).to_be_visible()
+        expect(bar).to_have_attribute("value", "40")
+        expect(unknown).to_contain_text("total unknown")
+        expect(unknown).not_to_contain_text("remaining")
+        assert guide.locator('[data-field="summary-progress"]').get_attribute("value") is None
+        for node in (label, unknown, bar):
+            assert node.evaluate("""el => {
+                const r=el.getBoundingClientRect();
+                return r.width>0 && r.left>=-1 && r.right<=innerWidth+1 && el.scrollWidth<=el.clientWidth+1;
+            }""")
+        header.click()
+        expect(card.locator("progress:visible")).to_have_count(1)
+        archive["acquisition"].update(last_progress_age_seconds=45)
+        refresh()
+        expect(label).to_contain_text("may be stalled")
+        expect(label).not_to_contain_text("remaining")
+        archive["acquisition"].update(state="verifying", downloaded_bytes=100, checksum_bytes=35)
+        refresh()
+        expect(bar).to_have_attribute("value", "35")
+        expect(label).not_to_contain_text("100.0%")
+        archive["acquisition"].update(index_rows=500, index_elapsed_seconds=64)
+        page.reload()
+        expect(label).to_contain_text("Indexing")
+        assert bar.get_attribute("value") is None
+        expect(label).not_to_contain_text("remaining")
+        archive["acquisition"] = dict(state="publishing", active=True)
+        refresh()
+        expect(label).to_contain_text("Publishing")
+        assert bar.get_attribute("value") is None
+        for state in ("paused", "interrupted", "failed", "cancelled"):
+            archive["acquisition"] = dict(state=state, active=False)
+            refresh()
+            expect(card.locator('[data-field="status"]')).to_have_text(state.capitalize())
+            expect(bar).to_be_hidden()
+        archive["acquisition"] = dict(state="retrying", active=True)
+        refresh()
+        expect(label).to_contain_text("Waiting to retry")
+        expect(bar).to_be_visible()
+        archive["acquisition"] = dict(state="completed", active=False)
+        refresh()
+        expect(label).to_be_hidden()
+        expect(bar).to_be_hidden()
     finally:
         page.close()
 
@@ -3504,6 +3587,7 @@ def main():
                                         finally:
                                             mobile_page.close()
                                         timed_case("compact-sources", name, exercise_compact_sources, browser, viewport)
+                                    timed_case("phase-progress", name, exercise_phase_progress, browser, viewport)
                                     for scenario, run in (
                                         ("admin-navigation", exercise_admin_navigation),
                                         ("statewide-trails", exercise_statewide_trails),
@@ -3540,6 +3624,8 @@ if __name__ == "__main__":
             browser = playwright.webkit.launch(headless=True)
             try:
                 timed_case("toolbar-bounds", "webkit", exercise_toolbar_bounds, browser)
+                for width in (390, 1366):
+                    timed_case("phase-progress", "webkit", exercise_phase_progress, browser, {"width": width, "height": 850})
             finally:
                 browser.close()
     else:

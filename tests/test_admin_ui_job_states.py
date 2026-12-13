@@ -75,7 +75,11 @@ def test_live_states_and_read_only_polling():
     assert states[3]["transfer-summary"]["hidden"]
     assert not states[1]["verification"]["hidden"]
     assert not states[2]["verification"]["hidden"]
-    assert "100.0%" in states[1]["metrics"]["textContent"]
+    for phase in states[1:3]:
+        assert phase["metrics"]["hidden"]
+        assert "100.0%" not in phase["transfer-summary"]["textContent"]
+    assert "Verifying" in states[1]["transfer-summary"]["textContent"]
+    assert "Publishing" in states[2]["transfer-summary"]["textContent"]
     assert states[3]["transfer"]["hidden"]
     assert states[3]["summary-progress"]["hidden"]
     assert states[4]["summary-progress"]["hidden"]

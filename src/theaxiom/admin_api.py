@@ -50,6 +50,7 @@ document_capability = importlib.import_module(f"{__package__}.document_capabilit
 document_origin_evidence = importlib.import_module(f"{__package__}.document_origin_evidence" if __package__ else "theaxiom.document_origin_evidence")
 document_update_discovery = importlib.import_module(f"{__package__}.document_update_discovery" if __package__ else "theaxiom.document_update_discovery")
 document_replacement = importlib.import_module(f"{__package__}.document_replacement" if __package__ else "theaxiom.document_replacement")
+acquisition_progress = importlib.import_module(f"{__package__ or 'theaxiom'}.acquisition_progress")
 zim_jobs = importlib.import_module(f"{__package__}.zim_jobs" if __package__ else "theaxiom.zim_jobs")
 pmtiles_source = importlib.import_module(f"{__package__ or 'theaxiom'}.pmtiles_source")
 tnm_catalog = importlib.import_module(f"{__package__ or 'theaxiom'}.tnm_catalog")
@@ -273,11 +274,21 @@ def _public_acquisition(job):
     for field in zim_jobs.INDEX_FIELDS:
         job.pop(field, None)
     job.update(index)
+    if job.get("state") == "downloading" and type(job.get("sampled_at")) in (int, float):
+        job["last_progress_age_seconds"] = max(0, time.time() - job["sampled_at"])
     if "attempt_history" not in job:
         return job
     history = job["attempt_history"]
     if not isinstance(history, list):
         history = []
+    if job.get("active") and history and isinstance(history[-1], dict):
+        current = history[-1]
+        start = current.get("started_at")
+        offset = current.get("resume_offset")
+        if not current.get("finished_at") and type(start) in (float, int) and 0 < start <= time.time():
+            job["elapsed_seconds"] = time.time() - start
+            if type(offset) is int and type(job.get("downloaded_bytes")) is int and 0 < offset <= job["downloaded_bytes"]:
+                job["resume_offset"] = offset
     outcomes = {"completed", "failed", "paused", "cancelled", "interrupted"}
     attempts = []
     for entry in history[-zim_jobs.HISTORY_LIMIT:]:
@@ -334,7 +345,7 @@ def _update_stage(source):
 
 
 UPDATE_ACTIVE_LABELS = {
-    "queued": "Update queued", "running": "Updating…", "downloading": "Downloading update",
+    "preparing": "Preparing update", "queued": "Update queued", "running": "Updating…", "downloading": "Downloading update",
     "retrying": "Retrying update", "verifying": "Verifying update", "publishing": "Publishing update",
     "activating": "Publishing update", "cancelling": "Cancelling update", "pausing": "Pausing update",
 }
@@ -388,7 +399,7 @@ def _header_update_status(catalog, *, archive_checks=None, document_checks=None)
                 pin = (document_replacement.installed(record, verified_pin=verified_pin)
                        if verified_pin is not None else document_replacement.installed(record))
                 installed = bool(pin)
-                replacement = document_replacement.status(record) or {}
+                replacement = acquisition_progress.document(sid) or document_replacement.status(record) or {}
                 if pin and update_discovery_config.settings(config)["method"] == "head":
                     check = update_check_store.load(sid, update_discovery_config.cache_identity(config, pin["sha256"]))
                 edition = config.get("edition") if not replacement else check.get("installed_edition")
@@ -453,7 +464,8 @@ def _header_update_status(catalog, *, archive_checks=None, document_checks=None)
             "transfer": {key: replacement[key] for key in (
                 "state", "downloaded_bytes", "expected_bytes", "checksum_bytes", "checksum_pass",
                 "checksum_passes", "index_rows", "index_phase", "index_elapsed_seconds", "speed_bytes_per_second",
-                "eta_seconds", "phase") if key in replacement},
+                "eta_seconds", "phase", "conversion_stage", "conversion_started_at", "elapsed_seconds",
+                "last_progress_age_seconds") if key in replacement},
             "error": replacement.get("error") or (job.get("detail") if state in failed else None),
         })
     header = _update_header_summary(rows)
@@ -555,10 +567,11 @@ def _acquire_document(sid, record, config, revision, is_epub, fields, *, adding=
     diagnostic = job_logging.JobLog(sid, None, "document-acquisition")
     diagnostic.progress("preparation")
     try:
-        result = _acquire_document_impl(sid, record, config, revision, is_epub, fields,
-            adding=adding, auto_title=auto_title, stop=stop, activity_trigger=activity_trigger,
-            store=store, stream_limit=stream_limit, before_commit=before_commit, progress=progress,
-            diagnostic=diagnostic)
+        with acquisition_progress.measure(sid) as report:
+            result = _acquire_document_impl(sid, record, config, revision, is_epub, fields,
+                adding=adding, auto_title=auto_title, stop=stop, activity_trigger=activity_trigger,
+                store=store, stream_limit=stream_limit, before_commit=before_commit, progress=progress,
+                diagnostic=diagnostic, report=report)
     except acquisition_queue.Cancelled:
         diagnostic.finish("cancelled")
         raise
@@ -572,7 +585,7 @@ def _acquire_document(sid, record, config, revision, is_epub, fields, *, adding=
 
 def _acquire_document_impl(sid, record, config, revision, is_epub, fields, *, adding=False,
                       auto_title=False, stop=None, activity_trigger="manual", store=None, stream_limit=None, before_commit=None,
-                      progress=None, diagnostic=None):
+                      progress=None, diagnostic=None, report=None):
     """Acquire and commit a document using the caller's publication lock."""
     store = SOURCE_CATALOG if store is None else store
     stopping = stop or (lambda: False)
@@ -586,6 +599,9 @@ def _acquire_document_impl(sid, record, config, revision, is_epub, fields, *, ad
         raise acquisition_queue.Cancelled()
     settings = storage_settings.load_settings()
 
+    catalog_transfer = progress is not None
+    progress = progress or report
+
     def transfer():
         diagnostic.progress("download")
         if progress:
@@ -598,7 +614,7 @@ def _acquire_document_impl(sid, record, config, revision, is_epub, fields, *, ad
             raise ValueError("Document storage settings changed during acquisition")
         if is_epub:
             with pdf_transport.open_pdf(url, format_name="epub") as stream:
-                observed, extracted = epub_source.install_stream(sid, stream,
+                observed, extracted = epub_source.install_stream(sid, pdf_transport.ProgressBody(stream, progress) if progress else stream,
                     expected_size=int(size) if size else None, expected_sha256=digest, **stop_options)
                 return observed, extracted, getattr(stream, "etag", None)
         observed, etag = pdf_transport.download(
@@ -606,7 +622,7 @@ def _acquire_document_impl(sid, record, config, revision, is_epub, fields, *, ad
             expected_sha256=digest, capture_validator=True, **stop_options,
             **({"limit": stream_limit} if stream_limit is not None else {}),
             **(dict(progress=progress, total_seconds=pdf_transport.CATALOG_TOTAL_SECONDS,
-                     idle_seconds=pdf_transport.CATALOG_IDLE_SECONDS) if progress else {}))
+                     idle_seconds=pdf_transport.CATALOG_IDLE_SECONDS) if catalog_transfer else dict(progress=progress)))
         if progress:
             progress("installing", observed["bytes"], observed["bytes"])
         return observed, {}, etag
@@ -3166,14 +3182,16 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             except (OSError, sqlite3.Error):
                 pass  # Source profiles remain available when queue status is unknown.
         sources = []
+        queue_rows = ()
         document_pending = set()
         try:
             deletions = {row["source_id"]: row for row in acquisition_queue.deletion_jobs()}
         except (OSError, sqlite3.Error):
             deletions = {}
-        if any(row["configuration"]["format"] in document_replacement.FORMATS for row in catalog["sources"]):
+        if any(row["configuration"]["format"] in document_replacement.FORMATS or row["configuration"]["format"] == "catalog" for row in catalog["sources"]):
             try:
-                document_pending = {job["source_id"] for job in acquisition_queue.status()
+                queue_rows = acquisition_queue.status()
+                document_pending = {job["source_id"] for job in queue_rows
                                     if job["state"] in acquisition_queue.PENDING}
             except (OSError, sqlite3.Error):
                 document_pending = {row["source_id"] for row in catalog["sources"]}
@@ -3279,7 +3297,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             catalog_status = None
             if lifecycles[sid]["adapter"] == "catalog":
                 try:
-                    catalog_status = managed_catalog.source_status(managed_catalog.provider_for(record["configuration"]))
+                    catalog_status = managed_catalog.source_status(managed_catalog.provider_for(record["configuration"]), queue_rows)
                     verified = catalog_status["downloaded"] > 0
                 except (catalog_store.CatalogError, OSError, ValueError, sqlite3.Error):
                     catalog_status = {"error": "Catalog status unavailable"}
@@ -3345,7 +3363,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             if update_check:
                 update_check = {key: value for key, value in update_check.items() if key != "candidate_etag"}
 
-            sources.append(dict(record, **lifecycles[sid], acquisition=_public_acquisition(job), replacement=replacement, replacement_available=replacement_available,
+            sources.append(dict(record, **lifecycles[sid], document_progress=acquisition_progress.document(sid)
+                                if record["configuration"]["format"] in document_replacement.FORMATS else None, acquisition=_public_acquisition(job), replacement=replacement, replacement_available=replacement_available,
                                 update_check=update_check if discovery["method"] != "manual" else None,
                                 discovery=discovery, automatic_update=automatic, rights=source_rights.describe(record),
                                 document_capability=document_capability.status(record), kolibri=native_status, catalog_status=catalog_status,
