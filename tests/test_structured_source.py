@@ -328,6 +328,8 @@ def test_failed_content_snapshot_can_recheck_and_restart_without_unpublishing(ap
     row = next(r for r in request("/api/sources")["sources"] if r["source_id"] == sid)
     assert row["installed_verified"] and row["publication"]["published"]
     assert row["replacement"]["restart_sha256"] == latest["sha256"]
+    from theaxiom import update_audit
+    assert update_audit._installed_identity(row)[::2] == (old["sha256"], len(raw))
     restart = dict(source_id=sid, revision=catalog["revision"], action="zim-replacement-restart",
                    snapshot_sha256=latest["sha256"], confirm_restart=True)
     request("/api/action", dict(restart, confirm_restart=False), status=400)
