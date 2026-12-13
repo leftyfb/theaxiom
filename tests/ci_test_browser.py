@@ -2648,6 +2648,11 @@ def exercise_statewide_trails(browser, viewport):
         expect(rows.locator("time").first).to_have_text("Feb 12, 2026")
         expect(ma_box).to_be_disabled()
         expect(ri_box).to_be_disabled()
+        locked = rows.locator(".selection-locked")
+        expect(locked.locator("[data-overlay-lock]")).to_be_visible()
+        expect(locked.locator(".layer-option").first).to_have_css("background-color", "rgb(242, 243, 244)")
+        expect(locked.locator("label").first).to_have_css("color", "rgb(97, 101, 106)")
+        expect(locked.locator("input")).to_have_count(2)
         expect(select_all).to_be_hidden()
         expect(manager.locator("[data-overlay-bulk]:visible")).to_have_count(1)
         assert manager.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
@@ -2657,6 +2662,8 @@ def exercise_statewide_trails(browser, viewport):
         rows.get_by_role("checkbox", name="Arizona").click()
         expect(rows.get_by_role("checkbox", name="Arizona")).to_have_count(0)
         expect(ma_box).to_be_enabled()
+        expect(locked).to_have_count(0)
+        expect(rows.locator("[data-overlay-lock]")).to_be_hidden()
         ma_box.check()
         expect(picker).to_be_disabled()
         expect(download).to_be_hidden()
@@ -2670,6 +2677,30 @@ def exercise_statewide_trails(browser, viewport):
         clear.click()
         expect(picker).to_be_enabled()
         expect(rows.locator("input")).to_have_count(2)
+        assert len(actions) == 3
+
+        # A fully transferred archive does not mean extraction has finished.
+        started = page.evaluate("Date.now()/1000 - 135")
+        sources.append(dict(source_id="map-wa-trails", profile=dict(title="Washington"),
+                            configuration=dict(map_overlay="trails", map_region="Washington"),
+                            installed_verified=False, publication=dict(published=False),
+                            acquisition=dict(active=True, state="verifying", conversion_stage="extracting",
+                                             conversion_started_at=started, downloaded_bytes=255695258,
+                                             expected_bytes=255695258)))
+        page.reload()
+        if card.get_attribute("open") is None:
+            card.locator(":scope > summary").click()
+        bar = rows.get_by_role("progressbar", name="Washington — Extracting trail data")
+        expect(bar).to_be_visible()
+        assert bar.get_attribute("value") is None
+        expect(rows).to_contain_text("min elapsed")
+        expect(rows).not_to_contain_text("Transferred")
+        picker.select_option("Arizona")
+        expect(locked).to_have_count(2)
+        expect(bar).to_be_visible()
+        clear.click()
+        expect(locked).to_have_count(0)
+        expect(bar).to_be_visible()
         assert len(actions) == 3
     finally:
         page.close()
