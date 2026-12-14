@@ -3059,7 +3059,13 @@ def exercise_batch_update_journey(browser, viewport):
     try:
         page.route("http://fixture.local/admin/*", admin)
         page.route("http://fixture.local/api/**", api)
-        page.on("dialog", lambda dialog: dialog.accept())
+        dialogs = []
+
+        def record_dialog(dialog):
+            dialogs.append(dialog.message)
+            dialog.accept()
+
+        page.on("dialog", record_dialog)
         mock_idle_update_notifications(page)
         page.goto("http://fixture.local/admin/sources")
         toolbar = page.get_by_role("navigation", name="Administration tools")
@@ -3142,7 +3148,9 @@ def exercise_batch_update_journey(browser, viewport):
         expect(individual).to_have_text("Download")
         individual.click()
         expect(individual).to_have_text("Publish")
+        assert not dialogs
         individual.click()
+        assert len(dialogs) == 1 and dialogs[0].startswith("Publish ")
         expect(review.locator('[data-update-state="staged"]')).to_have_count(0)
         review.get_by_text("Update history", exact=True).click()
         expect(review.get_by_text("OSM World · Publication completed")).to_be_visible()
@@ -3310,8 +3318,10 @@ def exercise_batch_update_journey(browser, viewport):
         expect(review.get_by_role("checkbox", name="Select all available updates")).to_have_js_property("indeterminate", True)
         assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 2")
         expect(review.locator("#update-selection-size")).to_contain_text("4 KiB")
+        dialogs.clear()
         download.click()
         expect(review.locator('[data-update-item-action="first"]')).to_have_text("Publish")
+        assert not dialogs
         assert calls[-1] == {"operation": "download-update", "revision": 1,
                              "selection": {"first": digest, "second": digest}, "publish_once": ["second"]}
     finally:
