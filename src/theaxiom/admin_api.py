@@ -3223,6 +3223,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             except (OSError, sqlite3.Error):
                 pass  # Source profiles remain available when queue status is unknown.
         sources = []
+        staged_ids = {}
         queue_rows = ()
         document_pending = set()
         try:
@@ -3384,6 +3385,9 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 try:
                     candidate = zim_jobs.candidate_status(sid)
                     replacement = _public_zim_replacement(candidate)
+                    if (replacement and replacement["state"] == "verified" and candidate.get("transfer_activity_id")
+                            and not record["configuration"].get("edition")):
+                        staged_ids[sid] = candidate["transfer_activity_id"]
                     if (replacement and replacement["state"] == "failed" and verified
                             and structured_update_discovery.failed_content_base(
                                 sid, record["configuration"], local_job, candidate)):
@@ -3430,6 +3434,16 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 timings[key] = timings.get(key, 0) + time.perf_counter() - row_started
         if timings is not None:
             timings["profiles"] = time.perf_counter() - profile_started
+        missing = {s["source_id"] for s in sources if s["installed_verified"] and not s["installed_edition"]
+                   and ((s.get("update_check") or {}).get("state") in {"update_available", "representation_changed"}
+                        or (s.get("replacement") or {}).get("state") == "verified")}
+        installed_dates, staged_dates = source_activity.update_dates(missing, staged_ids)
+        for source in sources:
+            sid = source["source_id"]
+            if sid in installed_dates:
+                source["installed_event"] = installed_dates[sid]
+            if sid in staged_dates:
+                source["replacement"]["staged_at"] = staged_dates[sid]
         published_ids = {source["source_id"] for source in sources if source["publication_filter"] == "published"}
         stages = [stage for stage in map(_update_stage, sources) if stage]
         return dict(catalog, sources=sources, library_order=self._library_order(catalog, published_ids),

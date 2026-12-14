@@ -5811,6 +5811,12 @@ function nestedSummary(card, kind, text, percent) {
       }
 
 
+      function localVersion(label, timestamp, digest) {
+        const date = new Date(typeof timestamp === 'number' ? timestamp*1000 : timestamp);
+        if (label && timestamp && Number.isFinite(date.getTime()))
+          return label+' '+date.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});
+        return /^[a-f0-9]{64}$/i.test(digest || '') ? 'SHA-256 '+digest.slice(0,12) : '';
+      }
       function rowsFromSources() {
         const latest = new Map();
         for (const job of jobs) {
@@ -5874,8 +5880,11 @@ function nestedSummary(card, kind, text, percent) {
           return [{sid, overlay, title:overlay?.region || source.profile.title, changed:update.state==='representation_changed', direct:source.kolibri?.direct_lifecycle, operation, digest, state, label:label || stateLabels[state],
             key:sid + ':' + operation + ':' + digest + ':' + (source.artifact?.sha256 || ''), job, replacement, documentProgress:source.document_progress, disabled,
             installed:source.installed_edition || update.installed_edition ||
-          (!replacement.state && source.configuration?.edition) || '',
-            edition:verified ? source.configuration.edition || update.candidate_edition : update.candidate_edition,
+              (!replacement.state && source.configuration?.edition) ||
+              localVersion(({updated:'Updated',uploaded:'Uploaded',downloaded:'Downloaded'})[source.installed_event?.action],
+                source.installed_event?.timestamp,source.artifact?.sha256) || 'Installed',
+            edition:verified ? source.configuration.edition || update.candidate_edition ||
+              localVersion('Downloaded',replacement.staged_at,replacement.sha256) || 'Verified' : update.candidate_edition,
             bytes:verified ? 0 : update.candidate_bytes,
             stagedBytes:replacement.expected_bytes || replacement.downloaded_bytes || update.candidate_bytes,
             installedBytes:source.artifact?.bytes,
@@ -5994,8 +6003,8 @@ function nestedSummary(card, kind, text, percent) {
               details.append(' · ',edit);
             }
             if (downloading || publishing) {
-              cell(tr,row.installed || 'Not reported','Installed');
-              cell(tr,downloading && row.changed ? 'File changed · newer edition unverified' : row.edition || 'Not reported',columns[2]);
+              cell(tr,row.installed,'Installed');
+              cell(tr,downloading && row.changed ? 'File changed · newer edition unverified' : row.edition || 'Edition unavailable',columns[2]);
               cell(tr,byteSize(downloading?row.bytes:row.stagedBytes),'Size');
               if (downloading) {
                 const once = cell(tr);
@@ -6203,6 +6212,7 @@ function nestedSummary(card, kind, text, percent) {
           if (!window.confirm('Publish '+target+'? Current publication settings will be preserved.')) return;
         }
         posting = true;
+        batchFeedback.textContent = 'Submitting…';
         for(const row of picked){publishOnce.delete(row.key);selectedKeys.delete(row.key);}
         selectionChanged();
         try {
@@ -6211,9 +6221,8 @@ function nestedSummary(card, kind, text, percent) {
             selection:Object.fromEntries(picked.map(item => [item.sid, item.digest]))});
           for (const item of picked) rejected.delete(item.sid);
           for (const [sid, message] of Object.entries(result.rejected)) rejected.set(sid, message);
-          const queuedIds = Object.keys(result.queued);
-          const failures = Object.keys(result.rejected).length;
-          batchFeedback.textContent = queuedIds.length + ' queued' + (failures ? ' · ' + failures + ' need attention' : '');
+          // Live queue rows own status after submission, including fast completions.
+          batchFeedback.textContent = '';
           await refreshReview();
         } catch (error) {
           batchFeedback.textContent = error.message;

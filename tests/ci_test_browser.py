@@ -3028,7 +3028,11 @@ def exercise_batch_update_journey(browser, viewport):
             jobs.insert(0, {"source_id": "first", "operation": operation, "state": "completed"})
             sources[0]["replacement"] = {"state": "verified" if operation == "download-update" else "activated",
                                          "sha256": digest, "expected_bytes": 2048}
-            sources[0]["configuration"]["edition"] = "2026-11"
+            sources[0]["configuration"]["edition"] = ""
+            sources[0]["installed_edition"] = ""
+            sources[0]["update_check"].pop("candidate_edition", None)
+            sources[0]["installed_event"] = dict(action="updated", timestamp="2026-12-11T12:00:00Z")
+            sources[0]["replacement"]["staged_at"] = "2026-12-14T12:00:00Z"
             sources[1]["update_check"] = {"state": "up_to_date"}
             if operation == "publish-update":
                 sources[0]["update_check"] = {"state": "up_to_date"}
@@ -3148,6 +3152,11 @@ def exercise_batch_update_journey(browser, viewport):
         expect(individual).to_have_text("Download")
         individual.click()
         expect(individual).to_have_text("Publish")
+        staged_row = review.locator('[data-update-state="staged"]')
+        expect(staged_row).to_contain_text("Updated ")
+        expect(staged_row).to_contain_text("Downloaded ")
+        expect(staged_row).not_to_contain_text("Not reported")
+        expect(page.locator("#update-batch-feedback")).to_be_empty()
         assert not dialogs
         individual.click()
         assert len(dialogs) == 1 and dialogs[0].startswith("Publish ")
