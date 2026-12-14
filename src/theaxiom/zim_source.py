@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from . import catalog_store, pdf_source, pdf_transport, storage, storage_settings
 
-from . import structured_source
+from . import structured_source, reviewed_content_cache
 
 ARCHIVE_FORMATS = {"zim", "pmtiles", "zip"} | structured_source.FORMATS
 
@@ -350,13 +350,18 @@ def download_resumable(source_id, config, *, offset=0, validator=None,
                 raise TransferStopped()
             # This network context re-validates every redirect destination and pins TLS
             # to the DNS result, just like normal document acquisition.
-            with pdf_transport.open_pdf(url, format_name="zim", limit=expected or byte_limit(config["format"], config),
+            # Reuse only the exact content-pinned replacement checked earlier.
+            # Normal storage, checksum and promotion checks still apply.
+            cached = (reviewed_content_cache.open_snapshot(source_id, url, expected_digest, expected)
+                      if kind in structured_source.FORMATS and staging_id == source_id + "-candidate"
+                      and not offset and not config.get("map_etag") else None)
+            with (cached or pdf_transport.open_pdf(url, format_name="zim", limit=expected or byte_limit(config["format"], config),
                                 **({"media_type": structured_source.media_type(config)} if config["format"] in structured_source.FORMATS else {}),
                                         total_seconds=TOTAL_SECONDS, offset=offset,
                                         validator=validator,
                                         **({"required_etag": config["map_etag"],
                                     **({"reviewed_archive_redirects": True} if config["format"] in structured_source.FORMATS else {})}
-                                   if config.get("map_etag") else {})) as stream:
+                                   if config.get("map_etag") else {}))) as stream:
                 total = stream.total_size or expected
                 if expected and total and total != expected:
                     raise ValueError("Publisher ZIM size changed")
