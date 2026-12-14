@@ -3019,6 +3019,8 @@ def exercise_batch_update_journey(browser, viewport):
                 row["label"] = admin_api._update_status_label(row["state"])
             header = admin_api._update_header_summary(rows)
             route.fulfill(json={"revision": 1, "available_updates": header["ready"], "rows": rows, "header": header})
+        elif path == "storage-status":
+            route.fulfill(json={"ready": True, "free_bytes": 1048576})
         elif path == "update-batch":
             data = route.request.post_data_json
             calls.append(data)
@@ -3077,6 +3079,7 @@ def exercise_batch_update_journey(browser, viewport):
         expect(review).to_be_visible()
         expect(page.locator("#source-cards")).to_have_count(0)
         expect(review.get_by_text("Everything is up to date")).to_be_visible()
+        expect(review).to_contain_text("Available storage: 1 MiB")
         expect(download).to_have_count(0)
         expect(publish).to_have_count(0)
         expect(filters).to_have_count(0)
@@ -3156,7 +3159,7 @@ def exercise_batch_update_journey(browser, viewport):
         expect(page.locator("#updates-pause")).to_have_text("Resume automatic updates")
         review.get_by_role("button", name="Check for updates for Second archive").click()
         expect(review.locator('[data-update-item-action="second"]')).to_have_text("Download")
-        review.locator('[data-update-state="available"] summary').click()
+        expect(review.locator('[data-update-state="available"] details')).to_have_js_property("open", True)
         assert checks == ["all", {"source_id": "second", "revision": 1}]
         assert pause_calls == [True]
 
@@ -3265,14 +3268,27 @@ def exercise_batch_update_journey(browser, viewport):
         jobs.clear()
         sources[1].update(replacement=None, update_check=candidate())
         sources[0]["configuration"].update(format="pmtiles")
+        sources[1]["configuration"].update(map_parent_id="first")
+        import copy
+        other = copy.deepcopy(sources[0])
+        other.update(source_id="alternate", replacement=None, update_check={"state": "up_to_date"})
+        other["profile"]["title"] = "City map"
+        same_region = copy.deepcopy(sources[1])
+        same_region["source_id"] = "other-region"
+        same_region["configuration"]["map_parent_id"] = "alternate"
+        sources.extend([other, same_region])
         sources[0]["replacement"] = None
         sources[0]["update_check"] = candidate()
         group = review.get_by_role("button", name="OSM World — Trail overlays (1)", exact=True)
         expect(group).to_be_visible(timeout=12000)
         expect(group).to_have_attribute("aria-expanded", "false")
         group.click()
-        review.get_by_role("checkbox", name="Select all available updates").check()
+        expect(review.get_by_role("button", name="City map — Trail overlays (1)", exact=True)).to_be_visible()
+        review.get_by_role("checkbox", name="OSM World", exact=True).check()
+        review.get_by_role("checkbox", name="Select OSM World — Trail overlays (1)", exact=True).check()
         review.get_by_role("checkbox", name="Publish after download for OSM World — Trail overlays — Second archive").check()
+        expect(review.get_by_role("checkbox", name="Select all available updates")).to_have_js_property("indeterminate", True)
+        assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 2")
         expect(review.locator("#update-selection-size")).to_contain_text("4 KiB")
         download.click()
         expect(review.locator('[data-update-item-action="first"]')).to_have_text("Publish")

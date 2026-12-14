@@ -411,6 +411,7 @@ class Jobs:
                 self._write(sid, dict(job, state="completed", verified=True, active=False,
                     downloaded_bytes=selection.media_bytes, speed_bytes_per_second=0, phase="", **transfer_counts,
                     **{"candidate" if update else "installed": artifact}))
+                return artifact["token"]
             except BaseException as exc:
                 # Retain recovery identity; incomplete packages are never published.
                 job = self.read(sid)
@@ -501,7 +502,7 @@ class Jobs:
                 self._phase(sid, "Acknowledging publication")
                 self._acknowledge(acknowledge, published)
 
-    def switch(self, sid, *, rollback=False):
+    def switch(self, sid, *, rollback=False, expected_token=None):
         """Promote or roll back the selected artifact without replacing learner DBs."""
         with self._operation(sid):
             job = self.read(sid)
@@ -513,6 +514,8 @@ class Jobs:
             old = job.get("installed")
             if not artifact or not old:
                 raise ValueError("No verified educational replacement")
+            if expected_token is not None and artifact["token"] != expected_token:
+                raise ValueError("Downloaded educational replacement changed before publication")
             # Preserve full rollback validation, but hash the target last to
             # minimize the interval between its verification and native import.
             self._phase(sid, "Verifying installed package")

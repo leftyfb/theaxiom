@@ -71,3 +71,13 @@ class UpdateOnceTests(unittest.TestCase):
                 else:
                     self.assertEqual(outcome, state)
                     publish.assert_not_called()
+
+    def test_staged_native_publication_uses_exact_download_token(self):
+        manager = Mock(active=set(), lock=threading.RLock())
+        manager.read.return_value = {"installed": {"version": 1}}
+        manager.download.return_value = "fresh-package"
+        with patch.object(api.kolibri_admin.threading, "Thread") as thread:
+            api.kolibri_admin.start_download(manager, {"source_id": "lessons"}, Mock(),
+                                             update=True, publish_once=True)
+            thread.call_args.kwargs["target"]()
+        manager.switch.assert_called_once_with("lessons", expected_token="fresh-package")

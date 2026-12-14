@@ -1212,7 +1212,7 @@ def _poll_automatic_updates():
 def _execute_automatic_update(job, payload, stopping, shutdown):
     # Both flows bind acquisition and activation to this exact job and base artifact.
     # Only scheduler-created work is subject to unattended discovery and windows.
-    manual = job.get("operation") == "download-update"
+    manual = payload.get("publish_once") is True and job["operation"] == "download-update"
     trigger = "batch" if manual else None
     sid, job_id = job["source_id"], job["id"]
     original = update_discovery_config.migrate_periodic(payload["original"])
@@ -1300,7 +1300,7 @@ def _execute_automatic_update(job, payload, stopping, shutdown):
                             or live["artifact"] != payload["base"]):
                         return "interrupted", "Re-download requires the same verified older archive and no replacement"
                 if not rollback_retry and _batch_available(settings, {kind}) < job["bytes"]:
-                    return "deferred", "Waiting for free storage"
+                    return ("failed", "Insufficient free storage") if manual else ("deferred", "Waiting for free storage")
                 try:
                     if rollback_retry:
                         if not same_configuration(current_config, config):
@@ -2440,9 +2440,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                                 selected, review = kolibri_admin.selection(manager, records[sid], list(old.nodes), old.allow_full)
                                 if review["metadata_sha256"] != digest or selected.version <= old.version:
                                     raise ValueError("Reviewed educational update changed")
-                                if sid in publish_once:
-                                    raise ValueError("Native content uses its own installation workflow")
-                                kolibri_admin.start_download(manager, records[sid], selected, update=True)
+                                kolibri_admin.start_download(manager, records[sid], selected, update=True,
+                                                             **({"publish_once": True} if sid in publish_once else {}))
                             else:
                                 if (native_job.get("candidate") or {}).get("manifest_sha256") != digest:
                                     raise ValueError("Reviewed educational replacement changed")

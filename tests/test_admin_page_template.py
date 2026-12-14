@@ -126,8 +126,10 @@ def test_page_specific_scripts_and_navigation():
         assert 'href="/admin/updates"' in page
         assert 'id="update-review-script"' not in page
     for marker in ("update-review-script", "download-updates", "publish-updates",
-                   "update-filter-state", "updates-pause", "Check settings and filters"):
+                   "Update check problems", "updates-pause", "Update settings", "Publish after download"):
         assert marker in updates
+    assert "update-filter-state" not in updates
+    assert "All installed sources" not in updates
     for marker in ("source-cards", "acquisition-monitor-script", "storage-form", "source-catalog-script"):
         assert marker not in updates
     assert 'id="source-reorder-toggle" aria-pressed="false"' in sources

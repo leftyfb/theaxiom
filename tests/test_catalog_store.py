@@ -686,7 +686,8 @@ def test_internet_archive_starter_is_bounded_opt_in_and_preserves_custom_configu
     assert row["profile"]["author"] == setup["author"]
     assert row["profile"]["icon_png"]
     assert update_discovery_config.settings(row["configuration"]) == dict(
-        method="head", endpoint=pin["source_url"], periodic=True)
+        method="head", endpoint=pin["source_url"], periodic=False)
+    assert row["configuration"]["update_policy"] == "disabled"
     # An old unconfigured placeholder gets the defaults on an existing install.
     saved = json.loads(store.path.read_bytes())
     old = next(r for r in saved["sources"] if r["source_id"] == sid)
@@ -701,7 +702,9 @@ def test_internet_archive_starter_is_bounded_opt_in_and_preserves_custom_configu
     assert current["profile"]["title"] == setup["title"]
     assert upgraded["groups"] == saved["groups"]
     custom = store.mutate("edit", sid, {"title": "My archive",
-        "source_url": "https://example.org/other.pdf"}, upgraded["revision"])
+                                        "source_url": "https://example.org/other.pdf",
+                                        "update_policy": "notify"}, upgraded["revision"])
+    assert next(r for r in store.get()["sources"] if r["source_id"] == sid)["configuration"]["update_policy"] == "notify"
     assert store.get() == custom
     removed = store.mutate("remove", sid, {}, custom["revision"])
     assert store.get() == removed

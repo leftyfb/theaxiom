@@ -161,11 +161,15 @@ def status(manager, record):
             "job": transfer}
 
 
-def start_download(manager, record, selected, *, update=False, edit_topics=False):
+def start_download(manager, record, selected, *, update=False, edit_topics=False, publish_once=False):
+    if publish_once and (not update or edit_topics or isinstance(manager, DirectJobs)):
+        raise ValueError("One-time publication requires a staged educational update")
     sid = record["source_id"]
     def worker():
         try:
-            manager.download(sid, selected, update=update, edit_topics=edit_topics, reserved=True)
+            token = manager.download(sid, selected, update=update, edit_topics=edit_topics, reserved=True)
+            if publish_once and token:
+                manager.switch(sid, expected_token=token)
         except (OSError, ValueError, RuntimeError):
             # The private job ledger records terminal failures.
             pass
