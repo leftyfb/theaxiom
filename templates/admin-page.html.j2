@@ -6198,12 +6198,10 @@ function nestedSummary(card, kind, text, percent) {
         if (posting || checking() || !picked.length) return;
         const downloading=operation==='download-update';
         const once=downloading?picked.filter(r=>publishOnce.has(r.key)).map(r=>r.sid):[];
-        const message=(downloading?'Download':'Publish')+' '+(picked.length===1?picked[0].title:picked.length+' updates')+'?'+
-          (downloading?' Estimated download: '+estimate(picked)+'. Staging and conversion may require additional space.':'')+
-          (once.length?' Publish after verification: '+picked.filter(r=>once.includes(r.sid)).map(r=>r.title).join(', ')+'.':'')+
-          (picked.some(r=>r.direct)?' Native content updates in place.':'')+
-          ' Current publication settings will be preserved.';
-        if (!window.confirm(message)) return;
+        if (!downloading) {
+          const target=picked.length===1?picked[0].title:picked.length+' updates';
+          if (!window.confirm('Publish '+target+'? Current publication settings will be preserved.')) return;
+        }
         posting = true;
         for(const row of picked){publishOnce.delete(row.key);selectedKeys.delete(row.key);}
         selectionChanged();
