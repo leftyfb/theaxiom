@@ -173,6 +173,16 @@ function nestedSummary(card, kind, text, percent) {
     .update-filters label { display:grid; gap:.25rem; font-weight:650; min-width:0; }
     .update-filters input, .update-filters select { width:100%; min-width:0; min-height:44px; padding:.45rem; font:inherit; border:1px solid #aac5b7; border-radius:.4rem; background:white; color:var(--dark); }
     #update-review {min-width:0}
+    .update-refresh {display:inline-grid;place-items:center;vertical-align:middle;width:2rem;height:2rem;
+      margin-left:.25rem;padding:0;background:transparent;border:0;border-radius:50%;color:var(--green);cursor:pointer}
+    .update-refresh:is(:hover,:focus-visible) {background:#e0f1e9;outline:2px solid currentColor}
+    .update-refresh span {font:600 1.25rem/1 sans-serif}
+    .update-refresh:disabled {cursor:wait;opacity:.65}
+    @media (pointer:coarse) { .update-refresh {width:44px;height:44px} }
+    @media (prefers-reduced-motion:no-preference) {
+      .update-refresh[aria-busy=true] span {animation:source-check-spin 1s linear infinite}
+      @keyframes source-check-spin {to {transform:rotate(360deg)}}
+    }
     #update-review [hidden] {display:none!important}
     #update-review p:empty {display:none}
     #update-review-list section, #update-review-list > details {margin:1.3rem 0;border-top:1px solid var(--line);padding-top:1rem}
@@ -1574,6 +1584,7 @@ function nestedSummary(card, kind, text, percent) {
         <p id="updates-pause-feedback" class="source-note" role="status"></p>
       </details>
       <p id="update-sweep-feedback" role="status"></p>
+      <p id="source-check-result" role="status" aria-live="polite"></p>
       <p id="update-batch-feedback" role="status"></p>
       <p id="updates-refresh-feedback" role="status">Loading installed sources…</p>
       <div id="update-review-list"></div>
@@ -5711,7 +5722,13 @@ function nestedSummary(card, kind, text, percent) {
       const selectedKeys = new Set();
       const rejected = new Map();
       const individualChecks = new Set();
-      const individualFeedback = new Map();
+      const checkResult = byId('source-check-result');
+      let resultTimeout;
+      function announceCheck(message) {
+        clearTimeout(resultTimeout);
+        checkResult.textContent = message;
+        if (message) resultTimeout = setTimeout(() => { checkResult.textContent=''; }, 8000);
+      }
       const stateLabels = {available:'Update available', active:'Queued / downloading', staged:'Verified / staged',
         applied:'Applied', failed:'Failed / needs attention', unknown:'Update status unknown', current:'Up to date', disabled:'Update policy disabled'};
       const currentStates = ['up_to_date','no_newer_edition_listed','older_candidate','representation_unchanged'];
@@ -5867,7 +5884,7 @@ function nestedSummary(card, kind, text, percent) {
             problem:rejected.get(sid), blocked:source.mutation_blocked,
             snapshot: Array.isArray(auto.snapshot_methods), method:discovery.method,
             auto, periodic:discovery.periodic, canCheck:source.installed_verified && discovery.method && discovery.method !== 'manual',
-            checkFeedback:individualFeedback.get(sid)}];
+            checking:individualChecks.has(sid)}];
         });
       }
       function renderReview() {
@@ -5917,7 +5934,7 @@ function nestedSummary(card, kind, text, percent) {
           table.setAttribute('aria-label',title);
           const header = table.createTHead().insertRow(), body = table.createTBody();
           const columns = downloading ? ['Source','Installed','Available','Size','Publish after download','Action'] :
-            publishing ? ['Source','Installed','Verified edition','Size','Action'] : ['Source','Status','Action'];
+            publishing ? ['Source','Installed','Verified edition','Size','Action'] : problems ? ['Source','Status'] : ['Source','Status','Action'];
           for (const name of columns) {
             const th = node('th',name);
             th.scope='col';
@@ -5935,6 +5952,23 @@ function nestedSummary(card, kind, text, percent) {
               name.append(control,' ');
             }
             name.append(node('strong',row.title));
+            if (row.canCheck && row.state!=='active' && !row.disabled && !row.blocked) {
+              const description='Check for updates for '+label;
+              const refresh=button('',description,()=>checkSource(row.sid,label));
+              refresh.className='update-refresh';
+              refresh.title=description;
+              refresh.dataset.checkSource=row.sid;
+              refresh.setAttribute('aria-busy',String(row.checking));
+              const icon=node('span','↻');
+              icon.setAttribute('aria-hidden','true');
+              refresh.append(icon);
+              name.append(refresh);
+              if (row.checking) {
+                const pending=node('span',' Checking…','source-note');
+                pending.setAttribute('role','status');
+                name.append(pending);
+              }
+            }
             const details = node('details');
             details.append(node('summary','Details'));
             details.open = openDetails.has(row.sid);
@@ -5958,11 +5992,6 @@ function nestedSummary(card, kind, text, percent) {
               const edit = node('a','Edit update policy');
               edit.href='/admin/sources#policy-'+encodeURIComponent(row.sid);
               details.append(' · ',edit);
-            }
-            if (row.canCheck && !problems && row.state!=='active') {
-              const check = button('Check for updates','Check for updates for '+label,()=>checkSource(row.sid));
-              check.dataset.checkSource=row.sid;
-              details.append(check);
             }
             if (downloading || publishing) {
               cell(tr,row.installed || 'Not reported','Installed');
@@ -5999,6 +6028,7 @@ function nestedSummary(card, kind, text, percent) {
                   'Open source details to restart with the checked file.' : 'Check again before retrying. The installed copy is retained.');
               }
             }
+            if (problems) return tr;
             const actions=cell(tr);
             if(row.operation && row.digest) {
               const control=action(actions,[row],verb,label);
@@ -6019,16 +6049,11 @@ function nestedSummary(card, kind, text, percent) {
                 } catch (error) { batchFeedback.textContent=error.message; }
                 finally { posting=false; selectionChanged(); }
               }));
-            } else if(problems && row.canCheck) {
-              const check=button('Retry','Check for updates for '+label,()=>checkSource(row.sid));
-              check.dataset.checkSource=row.sid;
-              actions.append(check);
             } else {
               const manage=node('a',state==='failed'?'Review':'Manage','button');
               manage.href=link.href;
               actions.append(manage);
             }
-            line(actions,row.checkFeedback);
             return tr;
           }
           const groups = new Map();
@@ -6061,7 +6086,7 @@ function nestedSummary(card, kind, text, percent) {
                 }
               }
             } else cell(tr,title);
-            const actions=cell(tr);
+            const actions=problems?null:cell(tr);
             if(targets.length) action(actions,targets,targets.length===1?verb:verb+' all',caption);
             const children=items.map(addRow);
             function show() {
@@ -6200,20 +6225,24 @@ function nestedSummary(card, kind, text, percent) {
         }
       }
 
-      async function checkSource(sid) {
+      async function checkSource(sid,label) {
         if (posting || checking()) return;
         individualChecks.add(sid);
         rejected.delete(sid);
-        individualFeedback.set(sid, 'Checking publisher metadata…');
+        announceCheck('');
         renderReview();
         try {
           const result = await request('/api/update-check', {source_id:sid, revision});
-          individualFeedback.set(sid, ({update_available:'Update available',up_to_date:'Up to date',
-            no_newer_edition_listed:'No newer edition found',older_candidate:'Publisher lists an older edition',
-            representation_changed:'Publisher file changed · newer edition unverified',representation_unchanged:'No change detected'}[result.state] || 'Update status inconclusive') +
-            (result.evidence ? ' · ' + result.evidence : ''));
           await refreshReview();
-        } catch (error) { individualFeedback.set(sid, error.message); }
+          const summary = {update_available:'Update available',up_to_date:'Up to date',
+            no_newer_edition_listed:'No newer edition found',older_candidate:'Publisher lists an older edition',
+            representation_changed:'Publisher file changed',representation_unchanged:'No change detected'}[result.state];
+          // The problem row already displays the current publisher evidence.
+          if (summary) announceCheck(label+' · '+summary);
+          else if (!rowsFromSources().some(row=>row.sid===sid && row.state==='unknown'))
+            announceCheck(label+' · '+(result.evidence || 'Update check inconclusive'));
+          else announceCheck(label+' · Check finished');
+        } catch (error) { announceCheck(label+' · '+error.message); }
         finally {
           individualChecks.delete(sid);
           renderReview();
@@ -6268,7 +6297,7 @@ function nestedSummary(card, kind, text, percent) {
       refreshSettings();
       window.setInterval(() => {
         if (document.hidden) return;
-        if (!posting && !refreshing) refreshReview();
+        if (!posting && !refreshing && !individualChecks.size) refreshReview();
         refreshSweep();
       }, 4000);
       window.setInterval(() => { if (!document.hidden) { refreshSettings(); refreshStorage(); } }, 60000);

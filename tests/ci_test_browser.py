@@ -3153,13 +3153,26 @@ def exercise_batch_update_journey(browser, viewport):
         jobs[0]["detail"] = "fixture failure"
         problem = review.locator('[data-update-state="failed"]')
         expect(problem).to_contain_text("Automatic update failed · fixture failure", timeout=12000)
-        problem.locator("summary").click()
+        expect(problem.locator("details")).to_have_js_property("open", False)
         # Global pause shares the settings API; individual checks share source API.
         page.locator("#updates-pause").click()
         expect(page.locator("#updates-pause")).to_have_text("Resume automatic updates")
-        review.get_by_role("button", name="Check for updates for Second archive").click()
+        refresh = review.get_by_role("button", name="Check for updates for Second archive")
+        expect(refresh).to_be_visible()
+        expect(refresh).to_have_attribute("title", "Check for updates for Second archive")
+        pending_checks = []
+        page.route("**/api/update-check", lambda route: pending_checks.append(route), times=1)
+        refresh.click()
+        expect(refresh).to_have_attribute("aria-busy", "true")
+        expect(refresh).to_be_disabled()
+        expect(problem.get_by_text("Checking…")).to_be_visible()
+        expect(check_all).to_be_disabled()
+        assert len(pending_checks) == 1
+        api(pending_checks.pop())
         expect(review.locator('[data-update-item-action="second"]')).to_have_text("Download")
-        expect(review.locator('[data-update-state="available"] details')).to_have_js_property("open", True)
+        expect(refresh).to_be_enabled()
+        expect(review.get_by_text("Checking…", exact=True)).to_have_count(0)
+        review.locator('[data-update-state="available"] summary').click()
         assert checks == ["all", {"source_id": "second", "revision": 1}]
         assert pause_calls == [True]
 
@@ -3246,6 +3259,13 @@ def exercise_batch_update_journey(browser, viewport):
         sources[1]["discovery"]["method"] = "head"
         expect(review.locator('[data-update-state="unknown"] .badge')).to_have_text(
             "Update check inconclusive")
+        issue_row = review.locator('[data-update-state="unknown"]')
+        page.route("**/api/update-check", lambda route: route.fulfill(json=sources[1]["update_check"]), times=1)
+        refresh.click()
+        expect(refresh).to_be_enabled()
+        expect(issue_row.get_by_text("No automatic metadata discovery endpoint", exact=True)).to_have_count(1)
+        expect(issue_row.locator("td")).to_have_count(2)
+        expect(issue_row.get_by_text("Retry")).to_have_count(0)
         sources[1]["configuration"].update(map_overlay="trails", format="zip")
         sources[1]["discovery"].update(method="gis", periodic=True)
         sources[1]["update_check"] = dict(state="unable_to_determine", evidence="no current check evidence")
