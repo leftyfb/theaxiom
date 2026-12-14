@@ -18,13 +18,17 @@ SID = "fixture-structured"
 
 
 @pytest.mark.parametrize("outcome", ["changed", "equivalent", "bad", "cancel", "storage",
-                                     "stale", "policy", "individual", "batch", "content", "recovery"])
+                                     "stale", "policy", "individual", "batch", "content", "recovery",
+                                     "once", "once-bad", "once-cancel"])
 def test_dataset_policy(app, disk, monkeypatch, outcome):
     request, _ = app
     raw = b"id\tname\n1\tApple\n2\tBread\n"
     old = gzip.compress(raw, mtime=1)
     new = gzip.compress(raw if outcome == "equivalent" else raw.replace(b"Apple", b"Pear"), mtime=2)
-    manual = outcome in {"individual", "batch"}
+    once = outcome.startswith("once")
+    manual = once or outcome in {"individual", "batch"}
+    if once:
+        outcome = outcome.removeprefix("once-")
     content = outcome == "content"
     fields = dict(config('"old"', len(old)), title=SID, license="Fixture", update_policy="notify",
                   update_method="content" if content else "head")
@@ -55,7 +59,7 @@ def test_dataset_policy(app, disk, monkeypatch, outcome):
                 revision=catalog["revision"], candidate_sha256=digest), status=202)
         else:
             request("/api/update-batch", dict(operation="download-update", revision=catalog["revision"],
-                selection={SID: digest}), status=202)
+                selection={SID: digest}, **({"publish_once": [SID]} if once else {})), status=202)
     job, = queue.status()
     transfers = []
 
@@ -117,7 +121,9 @@ def test_dataset_policy(app, disk, monkeypatch, outcome):
         admin_api._poll_automatic_updates()
         assert len(queue.status()) == 1
         return
-    if manual:
+    if once:
+        assert source(request("/api/sources"), SID)["configuration"]["update_policy"] == "notify"
+    if manual and not once:
         searchable("Apple")
         request("/api/update-batch", dict(operation="publish-update", revision=request("/api/sources")["revision"],
             selection={SID: sha256(new).hexdigest()}), status=202)
@@ -129,7 +135,7 @@ def test_dataset_policy(app, disk, monkeypatch, outcome):
     searchable("Apple")
     assert jobs.read(SID) == live and publication.load()[SID]
     admin_api._poll_automatic_updates()
-    assert len(queue.status()) == (2 if manual else 1)
+    assert len(queue.status()) == (2 if manual and not once else 1)
 
 
 def test_scheduled_json_checks_inside_window_without_global_sweep(app, disk, monkeypatch):

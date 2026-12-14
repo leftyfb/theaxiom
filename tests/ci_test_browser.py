@@ -2939,6 +2939,7 @@ def exercise_dataset_policy(browser, viewport):
         page.goto("http://fixture.local/admin/updates")
         expect(page.locator("#update-review")).to_contain_text("does not prove a newer edition")
         expect(page.locator('[data-update-item-action="dataset"]')).to_be_visible()
+        page.locator('#update-review-list summary', has_text="Details").first.click()
         page.get_by_role("link", name="Edit update policy").click()
         policy = page.locator("#catalog-update-policy")
         expect(policy).to_be_visible()
@@ -3018,6 +3019,8 @@ def exercise_batch_update_journey(browser, viewport):
                 row["label"] = admin_api._update_status_label(row["state"])
             header = admin_api._update_header_summary(rows)
             route.fulfill(json={"revision": 1, "available_updates": header["ready"], "rows": rows, "header": header})
+        elif path == "storage-status":
+            route.fulfill(json={"ready": True, "free_bytes": 1048576})
         elif path == "update-batch":
             data = route.request.post_data_json
             calls.append(data)
@@ -3075,23 +3078,21 @@ def exercise_batch_update_journey(browser, viewport):
         filters = page.locator("#update-filter-state")
         expect(review).to_be_visible()
         expect(page.locator("#source-cards")).to_have_count(0)
-        expect(review.get_by_text("No updates need attention.", exact=False)).to_be_visible()
-        expect(download).to_be_disabled()
-        expect(publish).to_be_disabled()
+        expect(review.get_by_text("Everything is up to date")).to_be_visible()
+        expect(review).to_contain_text("Available storage: 1 MiB")
+        expect(download).to_have_count(0)
+        expect(publish).to_have_count(0)
+        expect(filters).to_have_count(0)
         assert not calls and not checks and not pause_calls
         tools = page.locator("#update-review-tools")
-        expect(tools.locator(":scope > summary")).to_have_text("Check settings and filters")
+        expect(tools.locator(":scope > summary")).to_have_text("Update settings")
         assert not tools.evaluate("(node) => node.open")
         tools.locator(":scope > summary").click()
         expect(page.locator("#updates-schedule")).to_be_visible()
         expect(page.locator("#updates-schedule")).to_contain_text("2026-11-28")
         expect(review.get_by_role("link", name="Update schedule settings")).to_have_attribute("href", "/admin/settings#update-schedule-title")
         assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 2")
-        filters.select_option("all")
-        expect(review.locator('[data-update-state="current"] .badge')).to_have_text(["Up to date", "Up to date"])
-        expect(review.get_by_text("Update policy: Scheduled", exact=False)).to_have_count(2)
-        expect(review.get_by_text("Next window: tomorrow", exact=False)).to_have_count(2)
-        filters.select_option("attention")
+        expect(review.locator('[data-update-state="current"]')).to_have_count(0)
         sources[0]["replacement"] = {"state": "downloading", "downloaded_bytes": 512,
                                      "expected_bytes": 2048, "speed_bytes_per_second": 128, "eta_seconds": 12}
         progress = review.get_by_role("progressbar", name="Download progress for OSM World")
@@ -3105,75 +3106,60 @@ def exercise_batch_update_journey(browser, viewport):
         expect(progress).to_have_count(0)
         expect(review.get_by_text("Verifying update", exact=False)).to_have_count(0)
         check_all.click()
-        expect(download).to_have_text("Download 2 updates")
+        expect(download).to_be_hidden()
         expect(review.locator('[data-update-item-action="first"]')).to_be_visible()
         # Disabling a source immediately excludes retained discovery from attention and selection.
         sources[1]["automatic_update"]["policy"] = "disabled"
         sources[1]["discovery"]["periodic"] = False
         expect(review.get_by_text("Second archive", exact=True)).to_have_count(0, timeout=12000)
         expect(review.locator('[data-update-item-action="first"]')).to_be_visible()
-        filters.select_option("disabled")
-        expect(review.get_by_text("Historical update available", exact=False)).to_be_visible()
-        expect(download).to_be_disabled()
-        expect(review.get_by_role("button", name="Check for updates for Second archive")).to_be_visible()
+        expect(download).to_have_count(0)
         sources[1]["update_check"] = {"state": "unable_to_determine", "evidence": "Historical 403"}
-        expect(review.get_by_text("Historical 403")).to_be_visible(timeout=12000)
-        filters.select_option("attention")
-        expect(review.get_by_text("Second archive", exact=True)).to_have_count(0)
+        expect(review.get_by_text("Historical 403")).to_have_count(0)
         sources[1]["replacement"] = {"state": "downloading", "downloaded_bytes": 512, "expected_bytes": 2048}
         expect(review.get_by_role("progressbar", name="Download progress for Second archive")).to_be_visible(timeout=12000)
         sources[1]["replacement"] = {"state": "verified", "sha256": digest, "expected_bytes": 2048}
         expect(review.get_by_text("Second archive", exact=True)).to_be_visible(timeout=12000)
-        expect(review.locator('[data-update-state="staged"] .badge')).to_have_text("Verified / staged")
+        expect(review.get_by_role("table", name="Ready to publish")).to_be_visible()
         sources[1]["replacement"] = {"state": "failed", "error": "fixture transfer failed"}
         expect(review.get_by_text("fixture transfer failed")).to_be_visible(timeout=12000)
         sources[1]["replacement"] = None
         sources[1]["automatic_update"]["policy"] = "scheduled"
         sources[1]["discovery"]["periodic"] = True
         sources[1]["update_check"] = candidate()
-        expect(review.get_by_role("checkbox", name="Second archive")).to_be_visible(timeout=12000)
-        review.get_by_role("checkbox", name="Second archive").check()
-        expect(download).to_have_text("Download 2 updates")
-        expect(review.get_by_text("Could not determine update status for 1 source.", exact=False)).to_be_visible()
-        review.get_by_text("Inconclusive publisher checks").click()
-        expect(review.get_by_text("No strong ETag was saved", exact=False)).to_be_visible()
-        expect(review.get_by_text("Installed 2026-10 · Update 2026-11", exact=False)).to_have_count(2)
+        select = review.get_by_role("checkbox", name="Select all available updates")
+        select.check(timeout=12000)
+        expect(download).to_have_text("Download selected (2)")
+        expect(review.get_by_text("No strong ETag was saved", exact=False)).to_have_count(0)
         expect(page.locator("#update-selection-size")).to_contain_text("4 KiB")
-        # Filter selection is limited to visible rows and restored on clearing.
-        page.locator("#update-filter-search").fill("OSM")
-        expect(download).to_have_text("Download OSM World update")
-        page.locator("#update-filter-search").fill("")
-        expect(download).to_have_text("Download 2 updates")
-        filters.select_option("staged")
-        expect(review.get_by_text("No sources match the selected update filters.")).to_be_visible()
-        expect(download).to_be_disabled()
-        filters.select_option("attention")
-        expect(download).to_have_text("Download 2 updates")
-        review.get_by_role("checkbox", name="Second archive").uncheck()
-        expect(download).to_have_text("Download OSM World update")
-        review.locator('[data-update-item-action="first"]').click()
-        expect(publish).to_have_text("Publish verified OSM World update")
-        expect(review.locator('[data-update-state="staged"] .badge')).to_have_text("Verified / staged")
-        expect(review.get_by_text("Download completed")).to_be_visible()
-        publish.click()
-        filters.select_option("applied")
-        expect(review.locator('[data-update-state="applied"] .badge')).to_have_text("Applied")
-        expect(review.get_by_text("Publication completed")).to_be_visible()
+        review.get_by_role("checkbox", name="Second archive", exact=True).uncheck()
+        expect(select).to_have_js_property("indeterminate", True)
+        expect(download).to_have_text("Download selected (1)")
+        once = review.get_by_role("checkbox", name="Publish after download for Second archive")
+        expect(once).not_to_be_checked()
+        once.check()
+        individual = review.locator('[data-update-item-action="first"]')
+        expect(individual).to_have_text("Download")
+        individual.click()
+        expect(individual).to_have_text("Publish")
+        individual.click()
+        expect(review.locator('[data-update-state="staged"]')).to_have_count(0)
+        review.get_by_text("Update history", exact=True).click()
+        expect(review.get_by_text("OSM World · Publication completed")).to_be_visible()
         # Live refresh: automatic job appears without navigating or submitting.
-        filters.select_option("attention")
         jobs.insert(0, {"source_id": "second", "operation": "automatic-update", "state": "queued"})
         expect(review.locator('[data-update-state="active"] .badge')).to_have_text("Queued", timeout=12000)
         jobs[0]["state"] = "failed"
         jobs[0]["detail"] = "fixture failure"
-        expect(review.get_by_text("Automatic update failed · fixture failure")).to_be_visible(timeout=12000)
-        filters.select_option("failed")
-        expect(review.get_by_text("Failed / needs attention")).to_be_visible()
+        problem = review.locator('[data-update-state="failed"]')
+        expect(problem).to_contain_text("Automatic update failed · fixture failure", timeout=12000)
+        problem.locator("summary").click()
         # Global pause shares the settings API; individual checks share source API.
         page.locator("#updates-pause").click()
         expect(page.locator("#updates-pause")).to_have_text("Resume automatic updates")
         review.get_by_role("button", name="Check for updates for Second archive").click()
-        filters.select_option("available")
-        expect(review.locator('[data-update-state="available"] .badge')).to_have_text("Update available")
+        expect(review.locator('[data-update-item-action="second"]')).to_have_text("Download")
+        expect(review.locator('[data-update-state="available"] details')).to_have_js_property("open", True)
         assert checks == ["all", {"source_id": "second", "revision": 1}]
         assert pause_calls == [True]
 
@@ -3252,8 +3238,8 @@ def exercise_batch_update_journey(browser, viewport):
         sources[1]["discovery"]["method"] = "manual"
         sources[1]["discovery"]["periodic"] = False
         tools.locator(":scope > summary").click()
-        expect(filters).to_be_visible()
-        filters.select_option("all")
+        expect(filters).to_have_count(0)
+        review.locator('summary', has_text="Update check problems").click(timeout=12000)
         expect(review.locator('[data-update-state="unknown"] .badge')).to_have_text(
             "Manual check required · no automatic endpoint")
         expect(review.get_by_text("No automatic metadata discovery endpoint")).to_be_visible()
@@ -3264,9 +3250,7 @@ def exercise_batch_update_journey(browser, viewport):
         sources[1]["discovery"].update(method="gis", periodic=True)
         sources[1]["update_check"] = dict(state="unable_to_determine", evidence="no current check evidence")
         pending = review.locator('[data-update-state="unchecked"]')
-        expect(pending).to_contain_text("Awaiting first check", timeout=10000)
-        expect(pending.get_by_role("button", name="Check for updates for Second archive")).to_be_enabled()
-        filters.select_option("attention")
+        expect(review.locator('[data-update-state="unknown"]')).to_have_count(0, timeout=10000)
         expect(pending).to_have_count(0)
         sources[1]["update_check"] = dict(state="unable_to_determine", evidence="Publisher unavailable",
                                           checked_at=1795000000)
@@ -3277,9 +3261,39 @@ def exercise_batch_update_journey(browser, viewport):
                          detail="PDF exceeds download limit"))
         failed = review.locator('[data-update-state="failed"]')
         expect(failed).to_contain_text("Dataset does not match", timeout=10000)
+        review.locator('.update-group button[aria-expanded]').click()
         expect(failed).not_to_contain_text("PDF exceeds")
         assert failed.inner_text().count("Dataset does not match") == 1
         assert len(calls) == 2
+        jobs.clear()
+        sources[1].update(replacement=None, update_check=candidate())
+        sources[0]["configuration"].update(format="pmtiles")
+        sources[1]["configuration"].update(map_parent_id="first")
+        import copy
+        other = copy.deepcopy(sources[0])
+        other.update(source_id="alternate", replacement=None, update_check={"state": "up_to_date"})
+        other["profile"]["title"] = "City map"
+        same_region = copy.deepcopy(sources[1])
+        same_region["source_id"] = "other-region"
+        same_region["configuration"]["map_parent_id"] = "alternate"
+        sources.extend([other, same_region])
+        sources[0]["replacement"] = None
+        sources[0]["update_check"] = candidate()
+        group = review.get_by_role("button", name="OSM World — Trail overlays (1)", exact=True)
+        expect(group).to_be_visible(timeout=12000)
+        expect(group).to_have_attribute("aria-expanded", "false")
+        group.click()
+        expect(review.get_by_role("button", name="City map — Trail overlays (1)", exact=True)).to_be_visible()
+        review.get_by_role("checkbox", name="OSM World", exact=True).check()
+        review.get_by_role("checkbox", name="Select OSM World — Trail overlays (1)", exact=True).check()
+        review.get_by_role("checkbox", name="Publish after download for OSM World — Trail overlays — Second archive").check()
+        expect(review.get_by_role("checkbox", name="Select all available updates")).to_have_js_property("indeterminate", True)
+        assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 2")
+        expect(review.locator("#update-selection-size")).to_contain_text("4 KiB")
+        download.click()
+        expect(review.locator('[data-update-item-action="first"]')).to_have_text("Publish")
+        assert calls[-1] == {"operation": "download-update", "revision": 1,
+                             "selection": {"first": digest, "second": digest}, "publish_once": ["second"]}
     finally:
         page.close()
 

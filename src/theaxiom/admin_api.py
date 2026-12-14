@@ -1210,6 +1210,10 @@ def _poll_automatic_updates():
 
 
 def _execute_automatic_update(job, payload, stopping, shutdown):
+    # Both flows bind acquisition and activation to this exact job and base artifact.
+    # Only scheduler-created work is subject to unattended discovery and windows.
+    manual = payload.get("publish_once") is True and job["operation"] == "download-update"
+    trigger = "batch" if manual else None
     sid, job_id = job["source_id"], job["id"]
     original = update_discovery_config.migrate_periodic(payload["original"])
     config = _queued_update_configuration(payload)
@@ -1253,14 +1257,17 @@ def _execute_automatic_update(job, payload, stopping, shutdown):
                     if not same_configuration(current_config, config):
                         return "interrupted", "Source configuration changed; review manually"
                     try:
-                        published = _publish_queued_update(sid, config, job["state"] == "running")
+                        if manual and storage_settings.load_settings() != json.loads(job["storage"]):
+                            return "interrupted", "Storage settings changed; review manually"
+                        published = _publish_queued_update(sid, config, job["state"] == "running",
+                                                           **({"activity_trigger": trigger} if manual else {}))
                     except BlockingIOError:
                         return "running", ""
                     break
                 if owned and candidate["state"] != "prepared" and not (candidate["state"] == "interrupted" and candidate.get("restart_pending")):
                     state = candidate["state"]
                     return state if state in {"failed", "cancelled"} else "interrupted", "Review replacement on the source card"
-                if (update_schedule.automatic_paused() or not update_discovery_config.window_open(
+                if not manual and (update_schedule.automatic_paused() or not update_discovery_config.window_open(
                         current_config, datetime.now(update_schedule.timezone()))):
                     return "deferred", "Waiting for the maintenance window or automatic updates to resume"
                 settings = storage_settings.load_settings()
@@ -1274,12 +1281,12 @@ def _execute_automatic_update(job, payload, stopping, shutdown):
                     # catalog. Revalidate the serving identity against the queued base.
                     fields, base, size = _reviewed_structured_snapshot(
                         dict(record, configuration=original), payload["digest"],
-                        unattended_at=datetime.now(update_schedule.timezone()))
+                        unattended_at=None if manual else datetime.now(update_schedule.timezone()))
                     if fields != payload["fields"] or base != payload["base"] or size != job["bytes"]:
                         raise ValueError("Dataset changed after queuing")
                 else:
                     evidence = kiwix_update_discovery.cached_checked_source(sid)
-                    if (rollback_retry or payload.get("redownload_after") or evidence.get("state") == "update_available") and not (
+                    if not manual and (rollback_retry or payload.get("redownload_after") or evidence.get("state") == "update_available") and not (
                             update_discovery_config.current_unattended_evidence(
                                 current_config, datetime.now(update_schedule.timezone()), evidence)):
                         return "deferred", "Waiting for current publisher evidence"
@@ -1293,7 +1300,7 @@ def _execute_automatic_update(job, payload, stopping, shutdown):
                             or live["artifact"] != payload["base"]):
                         return "interrupted", "Re-download requires the same verified older archive and no replacement"
                 if not rollback_retry and _batch_available(settings, {kind}) < job["bytes"]:
-                    return "deferred", "Waiting for free storage"
+                    return ("failed", "Insufficient free storage") if manual else ("deferred", "Waiting for free storage")
                 try:
                     if rollback_retry:
                         if not same_configuration(current_config, config):
@@ -1309,7 +1316,7 @@ def _execute_automatic_update(job, payload, stopping, shutdown):
                         zim_jobs.activate_candidate(sid, config, rollback_retry=(*rollback_retry, job_id))
                         break
                     _prepare_queued_update(sid, record, catalog["revision"], payload, automatic_job=job_id)
-                    if (update_schedule.automatic_paused() or not update_discovery_config.window_open(
+                    if not manual and (update_schedule.automatic_paused() or not update_discovery_config.window_open(
                             original, datetime.now(update_schedule.timezone()))):
                         return "deferred", "Waiting for the maintenance window or automatic updates to resume"
                     if stopping():
@@ -1317,6 +1324,7 @@ def _execute_automatic_update(job, payload, stopping, shutdown):
                     if shutdown.is_set():
                         return "running", ""
                     zim_jobs.start_candidate_acquisition(sid, config, automatic_job=job_id,
+                        **({"activity_trigger": trigger} if manual else {}),
                         **({"compare_equivalent": True} if kind == "csv" and config.get("data_index") else {}),
                         **({"recovering": True} if owned and candidate.get("restart_pending") else {}))
                 except BlockingIOError:
@@ -1327,7 +1335,7 @@ def _execute_automatic_update(job, payload, stopping, shutdown):
     if kind == "zim" and published and not zim_refresh.reconcile_activation(
             lambda: SOURCE_CATALOG.get()["sources"], source_id=sid, configuration=config):
         return "failed", "Reader could not serve the update; review the replacement status"
-    zim_jobs.confirm_activation(sid, config)
+    zim_jobs.confirm_activation(sid, config, **({"trigger": trigger} if manual else {}))
     return "completed", "Update activated; publication setting preserved"
 
 
@@ -1335,6 +1343,7 @@ def _execute_document_update(job, payload, stopping, shutdown):
     """Shared queue execution; network transfer never holds the publication lock."""
     sid, operation = job["source_id"], job["operation"]
     automatic = operation == "automatic-update"
+    activate = automatic or (operation == "download-update" and payload.get("publish_once") is True)
     original = update_discovery_config.migrate_periodic(payload["original"])
     trigger = ("scheduled" if original.get("update_policy") == "scheduled" else "automatic") if automatic else payload.get("trigger", "batch")
 
@@ -1359,7 +1368,7 @@ def _execute_document_update(job, payload, stopping, shutdown):
                 config = record["configuration"]
                 owned = candidate and candidate["job"] == job["id"]
                 if state and state["state"] == "activated" and (
-                        automatic and owned or operation == "publish-update"
+                        activate and owned or operation == "publish-update"
                         and state["sha256"] == payload["digest"]):
                     return "completed", "Update already activated; publication setting preserved"
                 if config != original:
@@ -1381,10 +1390,10 @@ def _execute_document_update(job, payload, stopping, shutdown):
                     return "completed", "Publisher validator changed; document bytes unchanged"
                 if owned and state and state["state"] == "verified":
                     # Recovery after verified bytes were durably recorded.
-                    if automatic:
+                    if activate:
                         document_replacement.switch(SOURCE_CATALOG, record, catalog["revision"],
                                                     trigger=trigger, job=job["id"])
-                    return "completed", "Update activated; publication setting preserved" if automatic else "Replacement ready for activation"
+                    return "completed", "Update activated; publication setting preserved" if activate else "Replacement ready for activation"
                 if automatic:
                     now = datetime.now(update_schedule.timezone())
                     if update_schedule.automatic_paused() or not update_discovery_config.window_open(config, now):
@@ -1426,7 +1435,7 @@ def _execute_document_update(job, payload, stopping, shutdown):
                     if shutdown.is_set() and not stopping():
                         return "running", ""
                     raise acquisition_queue.Cancelled()
-                if automatic:
+                if activate:
                     # A transfer started in its window may finish outside it.
                     document_replacement.switch(SOURCE_CATALOG, record, catalog["revision"],
                                                 trigger=trigger, job=job["id"])
@@ -1505,7 +1514,7 @@ def _execute_batch_job(job, stopping, shutdown):
             catalog=SOURCE_CATALOG.get(), acquire=_acquire_document)
     if config.get("document") is True and operation in {"automatic-update", "download-update", "publish-update"}:
         return _execute_document_update(job, config, stopping, shutdown)
-    if operation == "automatic-update":
+    if operation == "automatic-update" or (operation == "download-update" and config.get("publish_once") is True):
         return _execute_automatic_update(job, config, stopping, shutdown)
     if operation != "download-update":
         config = update_discovery_config.migrate_periodic(config)
@@ -2388,10 +2397,16 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             self._send_json(403, {"error": "same-origin request required"})
             return
         operation, selection = data.get("operation"), data.get("selection")
-        if (data.keys() != {"operation", "selection", "revision"}
+        publish_once = data.get("publish_once", [])
+        if (data.keys() - {"publish_once"} != {"operation", "selection", "revision"}
+                or not isinstance(publish_once, list)
+                or ("publish_once" in data and operation != "download-update")
+                or any(not isinstance(sid, str) for sid in publish_once)
+                or len(set(publish_once)) != len(publish_once)
                 or operation not in ("download-update", "publish-update")
                 or not self._valid_revision(data["revision"])
                 or not isinstance(selection, dict) or not 1 <= len(selection) <= catalog_store.MAX_ENTRIES
+                or not set(publish_once).issubset(selection)
                 or any(not catalog_store.ID_RE.fullmatch(sid) or not isinstance(digest, str)
                        or not re.fullmatch(r"[a-f0-9]{32}|[a-f0-9]{40}|[a-f0-9]{64}", digest) for sid, digest in selection.items())):
             self._send_json(400, {"error": "Invalid update selection"})
@@ -2425,14 +2440,18 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                                 selected, review = kolibri_admin.selection(manager, records[sid], list(old.nodes), old.allow_full)
                                 if review["metadata_sha256"] != digest or selected.version <= old.version:
                                     raise ValueError("Reviewed educational update changed")
-                                kolibri_admin.start_download(manager, records[sid], selected, update=True)
+                                kolibri_admin.start_download(manager, records[sid], selected, update=True,
+                                                             **({"publish_once": True} if sid in publish_once else {}))
                             else:
                                 if (native_job.get("candidate") or {}).get("manifest_sha256") != digest:
                                     raise ValueError("Reviewed educational replacement changed")
                                 manager.switch(sid)
                             native_accepted[sid] = "native"
                             continue
-                        jobs.append(_publisher_update_job(records[sid], digest, operation))
+                        job = _publisher_update_job(records[sid], digest, operation)
+                        if sid in publish_once:
+                            job["configuration"].update(publish_once=True, digest=digest)
+                        jobs.append(job)
                     except (ValueError, OSError, KeyError, subprocess.SubprocessError) as exc:
                         rejected[sid] = str(exc)
                 accepted = []

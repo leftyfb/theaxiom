@@ -1044,7 +1044,7 @@
         "license": "Public domain in the United States (published 1911). Library of Congress reports no known copyright restrictions. https://commons.wikimedia.org/wiki/File:Farm_mechanics_and_drawing_(IA_farmmechanicsdra00newy).pdf ; retain source and digitization attribution; check local jurisdiction.",
         "update_method": "head",
         "update_endpoint": "https://archive.org/download/farmmechanicsdra00newy/farmmechanicsdra00newy.pdf",
-        "update_policy": "notify"
+        "update_policy": "disabled"
       },
       "icon_update": {
         "introduced_in": 26,
