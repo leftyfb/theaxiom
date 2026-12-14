@@ -3030,6 +3030,7 @@ def exercise_batch_update_journey(browser, viewport):
                                          "sha256": digest, "expected_bytes": 2048}
             sources[0]["configuration"]["edition"] = ""
             sources[0]["installed_edition"] = ""
+            sources[0]["update_check"].pop("candidate_edition", None)
             sources[0]["installed_event"] = dict(action="updated", timestamp="2026-12-11T12:00:00Z")
             sources[0]["replacement"]["staged_at"] = "2026-12-14T12:00:00Z"
             sources[1]["update_check"] = {"state": "up_to_date"}
