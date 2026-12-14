@@ -160,6 +160,37 @@ def reconcile_write(file, *, target=None, discard_uncommitted=False):
         _reconcile(db, file=str(file), discard_uncommitted=discard_uncommitted)
 
 
+def update_dates(source_ids, staged_ids):
+    """Read local lifecycle dates in one snapshot. Never infer editions from checks."""
+    installed, staged = {}, {}
+    if not source_ids and not staged_ids:
+        return installed, staged
+    try:
+        uri = path().absolute().as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True, timeout=0.1)) as db:
+            # A removal, deletion or rollback invalidates earlier installation dates.
+            rows = db.execute("""
+                SELECT source_id, action, timestamp FROM events WHERE sequence IN (
+                    SELECT MAX(sequence) FROM events WHERE
+                        action IN ('added','removed','deleted','rolled_back','updated','uploaded','downloaded')
+                        AND (outcome='completed' OR action='rolled_back')
+                    GROUP BY source_id
+                )""")
+            for sid, action, timestamp in rows:
+                if sid in source_ids and action in ('updated', 'uploaded', 'downloaded'):
+                    installed[sid] = dict(action=action, timestamp=timestamp)
+            if staged_ids:
+                # Match the exact transfer, even if the same source was retried.
+                keys = {event_id(sid, token, "staged"): sid for sid, token in staged_ids.items()}
+                for key, timestamp in db.execute(
+                        "SELECT event_id, timestamp FROM events WHERE action='staged' AND outcome='completed' "
+                        "AND event_id IN (" + ",".join("?" for _ in keys) + ")", tuple(keys)):
+                    staged[keys[key]] = timestamp
+    except (OSError, sqlite3.Error):
+        pass  # Activity history is optional on legacy installations.
+    return installed, staged
+
+
 def query(source=None, action=None, before=None, limit=50):
     if action and action not in ACTIONS:
         raise ValueError("Unknown activity action")
