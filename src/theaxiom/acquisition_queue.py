@@ -135,7 +135,10 @@ def enqueue(jobs, available, settings):
 def status():
     with database() as db:
         return [dict(row) for row in db.execute(
-            "SELECT id, source_id, title, operation, bytes, state, stop, detail FROM jobs ORDER BY rowid DESC")]
+            """SELECT id, source_id, title, operation, bytes, state, stop, detail,
+                   CASE WHEN operation IN ('download-update', 'automatic-update') AND json_valid(configuration) THEN json_extract(configuration, '$.base.sha256') END AS base_sha256,
+                   CASE WHEN operation = 'publish-update' AND json_valid(configuration) THEN json_extract(configuration, '$.sha256') END AS target_sha256
+            FROM jobs ORDER BY rowid DESC""")]
 
 
 def deletion_jobs():
@@ -154,7 +157,10 @@ def latest_update_jobs():
     """Latest update outcome per source, for lightweight admin status polling."""
     with database() as db:
         return [dict(row) for row in db.execute("""
-            SELECT source_id, operation, state, detail FROM jobs
+            SELECT source_id, operation, state, detail,
+                   CASE WHEN operation IN ('download-update', 'automatic-update') AND json_valid(configuration) THEN json_extract(configuration, '$.base.sha256') END AS base_sha256,
+                   CASE WHEN operation = 'publish-update' AND json_valid(configuration) THEN json_extract(configuration, '$.sha256') END AS target_sha256
+            FROM jobs
             WHERE rowid IN (
                 SELECT MAX(rowid) FROM jobs
                 WHERE operation IN ('download-update', 'publish-update', 'automatic-update')

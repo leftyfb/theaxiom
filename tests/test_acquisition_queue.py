@@ -148,3 +148,21 @@ def test_redownload_reserves_space_and_replaces_exact_legacy_completed_row():
     assert queue.automatic_attempts() == [dict(source_id="archive", digest=digest, state="completed", job_id=current)]
     with pytest.raises(ValueError, match="already has an automatic attempt"):
         queue.enqueue([retry], 20, {})
+
+
+def test_reviewed_job_identity_and_obsolete_failure():
+    from theaxiom import admin_api
+    old, new = "a" * 64, "b" * 64
+    entry = dict(job("dataset", 10), operation="download-update",
+                 configuration={"base": {"sha256": old}, "fields": {"sha256": new}})
+    acquisition_queue.enqueue([entry], 100, {})
+    acquisition_queue.run_next(lambda *_: ("failed", "Mismatch"), threading.Event())
+    row = acquisition_queue.status()[0]
+    assert row["base_sha256"] == old
+    assert acquisition_queue.latest_update_jobs()[0]["base_sha256"] == old
+    replacement = {"state": "activated", "sha256": new}
+    assert admin_api._superseded_structured_job(row, replacement, {"sha256": new})
+    assert not admin_api._superseded_structured_job(row | {"base_sha256": new}, replacement, {"sha256": new})
+    assert not admin_api._superseded_structured_job(row | {"state": "running"}, replacement, {"sha256": new})
+    assert not admin_api._superseded_structured_job(row, replacement, {"sha256": old})
+    assert not admin_api._superseded_structured_job(row | {"base_sha256": None}, replacement, {"sha256": new})
