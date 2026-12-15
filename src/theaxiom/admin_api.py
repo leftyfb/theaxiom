@@ -581,7 +581,14 @@ def _acquire_document(sid, record, config, revision, is_epub, fields, *, adding=
     diagnostic = job_logging.JobLog(sid, None, "document-acquisition")
     diagnostic.progress("preparation")
     try:
-        with acquisition_progress.measure(sid) as report:
+        kind = "epub" if is_epub else "pdf"
+        settings = storage_settings.load_settings()
+        reservation = int(config["expected_size_bytes"]) if config.get("expected_size_bytes") else (
+            stream_limit or (epub_source.MAX_BYTES if is_epub else pdf_source.MAX_BYTES))
+        with (zim_jobs.worker_lock(source_id=sid),
+              acquisition_queue.direct_acquisition(sid, reservation,
+                  lambda: _batch_available(settings, {kind}), settings),
+              acquisition_progress.measure(sid) as report):
             result = _acquire_document_impl(sid, record, config, revision, is_epub, fields,
                 adding=adding, auto_title=auto_title, stop=stop, activity_trigger=activity_trigger,
                 store=store, stream_limit=stream_limit, before_commit=before_commit, progress=progress,
@@ -2404,8 +2411,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                     except ValueError as exc:
                         raise ValueError(f"{known[sid]['profile']['title']}: {exc}") from exc
                 settings = storage_settings.load_settings()
-                available = _batch_available(settings, {job["configuration"]["format"] for job in jobs})
-                accepted = acquisition_queue.enqueue(jobs, available, settings)
+                accepted = acquisition_queue.enqueue(jobs, lambda: _batch_available(settings, {job["configuration"]["format"] for job in jobs}), settings)
         except (OSError, sqlite3.Error, catalog_store.CatalogError):
             self._send_json(503, {"error": "Batch queue, catalog or storage unavailable"})
             return
@@ -2479,7 +2485,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 accepted = []
                 if jobs:
                     settings = storage_settings.load_settings()
-                    available = _batch_available(settings, {records[job["source_id"]]["configuration"]["format"] for job in jobs}) if operation == "download-update" else None
+                    available = (lambda: _batch_available(settings, {records[job["source_id"]]["configuration"]["format"] for job in jobs})) if operation == "download-update" else None
                     accepted = acquisition_queue.enqueue(jobs, available, settings)
         except (OSError, sqlite3.Error, catalog_store.CatalogError):
             self._send_json(503, {"error": "Update queue, catalog or storage unavailable"})
@@ -4332,7 +4338,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
 
     def _check_storage_change(self):
         """Check local acquisition records without probing the managed mount."""
-        if any(row["state"] in acquisition_queue.PENDING for row in acquisition_queue.status()):
+        if (acquisition_queue.direct_pending() or
+                any(row["state"] in acquisition_queue.PENDING for row in acquisition_queue.status())):
             raise BlockingIOError("Source acquisition or deletion is pending")
         manager = kolibri_admin.configured()
         if manager and (manager.active or manager.registry.pending.exists()

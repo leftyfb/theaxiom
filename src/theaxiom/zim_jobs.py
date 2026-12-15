@@ -1,5 +1,5 @@
 """Durable ZIM jobs with concurrent source acquisition, explicit controls, and restart recovery."""
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 import fcntl
 import hashlib
 import json
@@ -291,8 +291,8 @@ def start_candidate_acquisition(sid, config, *, automatic_job=None, activity_tri
     """Queue a replacement download without blocking the HTTP request."""
     configuration = identity(config)
     with LOCK:
-        guard = worker_lock(source_id=sid)
-        guard.__enter__()
+        guard = ExitStack()
+        guard.enter_context(worker_lock(source_id=sid))
         try:
             candidate = read_candidate(sid)
             live = read(sid)
@@ -357,6 +357,10 @@ def start_candidate_acquisition(sid, config, *, automatic_job=None, activity_tri
                 need = 0 if complete else max(zim_source.minimum_bytes(configuration["format"]), int(configuration["expected_size_bytes"] or 0) - offset)
                 if sm != lm or cap.f_flag & os.ST_RDONLY or cap.f_bavail * cap.f_frsize < reserve + need:
                     raise ValueError("Insufficient writable archive storage capacity")
+                guard.enter_context(acquisition_queue.direct_acquisition(
+                    sid, need if configuration['expected_size_bytes'] else None,
+                    lambda: os.fstatvfs(sfd).f_bavail * os.fstatvfs(sfd).f_frsize - reserve,
+                    storage_settings.load_settings()))
             candidate.pop("restart_pending", None)
             candidate["restart_recovery"] = recovering
             candidate.update(state="downloading", automatic_retry_count=candidate.get("automatic_retry_count", 0) if recovering else 0,
@@ -1483,8 +1487,8 @@ def start(sid, config, *, resume=False, restart=False, retry=False, activity_tri
         raise ValueError("Restart and resume are mutually exclusive")
     configuration = identity(config)
     with LOCK:
-        guard = worker_lock(source_id=sid)
-        guard.__enter__()
+        guard = ExitStack()
+        guard.enter_context(worker_lock(source_id=sid))
         try:
             old = read(sid)
             if recovering:
@@ -1555,6 +1559,10 @@ def start(sid, config, *, resume=False, restart=False, retry=False, activity_tri
                                 observed_total=old.get("expected_bytes") if old else None) else max(zim_source.minimum_bytes(configuration["format"]), (int(configuration["expected_size_bytes"] or 0) - offset))
                 if sm != lm or cap.f_flag & os.ST_RDONLY or cap.f_bavail * cap.f_frsize < reserve + need:
                     raise ValueError("Insufficient writable ZIM storage capacity")
+                guard.enter_context(acquisition_queue.direct_acquisition(
+                    sid, need if configuration['expected_size_bytes'] else None,
+                    lambda: os.fstatvfs(sfd).f_bavail * os.fstatvfs(sfd).f_frsize - reserve,
+                    storage_settings.load_settings()))
             job.pop("speed_bytes_per_second", None)
             job.pop("eta_seconds", None)
             job.update(state="queued", active=True, detail="", downloaded_bytes=offset, sampled_at=time.time())
@@ -1594,8 +1602,8 @@ def revalidate(sid, config):
     """Explicitly recheck a complete retained ZIM with no network request."""
     configuration = identity(config)
     with LOCK:
-        guard = worker_lock(source_id=sid)
-        guard.__enter__()
+        guard = ExitStack()
+        guard.enter_context(worker_lock(source_id=sid))
         try:
             old = read(sid)
             if not old or old["state"] not in {"failed", "paused", "interrupted"} or not matches(old, config):
@@ -1611,6 +1619,10 @@ def revalidate(sid, config):
                 cap = os.fstatvfs(sfd)
                 if sm != lm or cap.f_flag & os.ST_RDONLY or cap.f_bavail * cap.f_frsize < reserve:
                     raise ValueError("Insufficient writable ZIM storage capacity")
+                guard.enter_context(acquisition_queue.direct_acquisition(
+                    sid, 0,
+                    lambda: os.fstatvfs(sfd).f_bavail * os.fstatvfs(sfd).f_frsize - reserve,
+                    storage_settings.load_settings()))
             old.pop("restart_pending", None)
             old.update(state="queued", active=True, verified=False,
                        detail="Local revalidation requested; no download.", sampled_at=time.time())

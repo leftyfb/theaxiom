@@ -15,6 +15,7 @@ LOG = logging.getLogger(__name__)
 PENDING = ("queued", "running")
 DEFAULT_LIMIT = 2
 MAX_LIMIT = 4
+_CURRENT = threading.local()
 # These jobs can change serving identities or remove installed content.
 EXCLUSIVE_OPERATIONS = frozenset({"publish-update", "delete-files", "remove-source"})
 
@@ -48,6 +49,9 @@ def database():
         db.execute("CREATE TABLE IF NOT EXISTS activity_outbox (event_id TEXT PRIMARY KEY, payload TEXT NOT NULL)")
         db.execute("CREATE TABLE IF NOT EXISTS queue_preferences (key TEXT PRIMARY KEY, value INTEGER NOT NULL)")
         db.execute("CREATE TABLE IF NOT EXISTS queue_deferrals (job_id TEXT PRIMARY KEY, ready_at REAL NOT NULL)")
+        db.execute("""CREATE TABLE IF NOT EXISTS direct_reservations (
+            id TEXT PRIMARY KEY, source_id TEXT UNIQUE NOT NULL, bytes INTEGER NOT NULL,
+            storage TEXT NOT NULL, exclusive INTEGER NOT NULL DEFAULT 0)""")
         yield db
 
 
@@ -119,6 +123,11 @@ def enqueue(jobs, available, settings):
     with database() as db:
         db.execute("BEGIN IMMEDIATE")
         pending = db.execute("SELECT source_id, bytes, storage FROM jobs WHERE state IN (?, ?)", PENDING).fetchall()
+        direct = _active_direct(db)
+        if available is not None and any(row["exclusive"] for row in direct):
+            raise ValueError("An acquisition with unknown size is using the storage reservation")
+        pending += direct
+        available = available() if callable(available) else available
         snapshot = json.dumps(settings, sort_keys=True)
         if available is not None and any(row["storage"] != snapshot for row in pending):
             raise ValueError("Pending downloads must be resolved after a storage settings change")
@@ -251,14 +260,76 @@ def _claim_lock(job_id):
         os.close(fd)
 
 
+def _active_direct(db):
+    """Reap only leases whose owning process/thread no longer holds its lock."""
+    active = []
+    for row in db.execute("SELECT * FROM direct_reservations").fetchall():
+        try:
+            with _claim_lock(row["id"]):
+                db.execute("DELETE FROM direct_reservations WHERE id=?", (row["id"],))
+        except BlockingIOError:
+            active.append(row)
+    return active
+
+
+def direct_pending():
+    with database() as db:
+        db.execute("BEGIN IMMEDIATE")
+        return bool(_active_direct(db))
+
+
+@contextmanager
+def direct_acquisition(source_id, size, available, settings):
+    """Use the shared admission/reservation ledger for a direct adapter.
+
+    The caller transfers the guard to an asynchronous worker if applicable.
+    A queue executor already owns a durable slot and must not count twice.
+    An unknown size reserves all available space exclusively.
+    """
+    if getattr(_CURRENT, "source_id", None) == source_id:
+        yield
+        return
+    lease = uuid4().hex
+    snapshot = json.dumps(settings, sort_keys=True)
+    with _claim_lock(lease):
+        with database() as db:
+            db.execute("BEGIN IMMEDIATE")
+            active = _active_direct(db)
+            pending = db.execute("SELECT * FROM jobs WHERE state IN (?, ?)", PENDING).fetchall()
+            running = [row for row in pending if row["state"] == "running"]
+            if any(row["source_id"] == source_id for row in pending + active):
+                raise BlockingIOError("This source already has a pending acquisition")
+            if (len(running) + len(active) >= _limit(db)
+                    or any(row["operation"] in EXCLUSIVE_OPERATIONS for row in running)
+                    or any(row["exclusive"] for row in active)):
+                raise BlockingIOError("Waiting for a download slot; retry when a slot is available")
+            if size is None and (pending or active):
+                raise BlockingIOError("Unknown-size acquisition requires exclusive storage availability")
+            if any(row["storage"] != snapshot for row in pending + active):
+                raise ValueError("Pending downloads must be resolved after a storage settings change")
+            free = available() if callable(available) else available
+            reservation = max(0, free) if size is None else size
+            if reservation < 0 or sum(row["bytes"] for row in pending + active) + reservation > free:
+                raise ValueError("Insufficient space after pending download reservations")
+            db.execute("INSERT INTO direct_reservations VALUES (?, ?, ?, ?, ?)",
+                       (lease, source_id, reservation, snapshot, int(size is None)))
+        try:
+            yield
+        finally:
+            with database() as db:
+                db.execute("DELETE FROM direct_reservations WHERE id=?", (lease,))
+
+
 def _claim(db, guards):
     # BEGIN IMMEDIATE serializes the capacity decision and state transition.
     # Running rows occupy capacity even after a process exits, until recovered.
     # The per-job flock distinguishes a live executor from an orphan.
     db.execute("BEGIN IMMEDIATE")
     running = db.execute("SELECT id, source_id, operation FROM jobs WHERE state='running'").fetchall()
-    exclusive = any(row["operation"] in EXCLUSIVE_OPERATIONS for row in running)
-    sources = {row["source_id"] for row in running}
+    direct = _active_direct(db)
+    exclusive = (any(row["operation"] in EXCLUSIVE_OPERATIONS for row in running)
+                 or any(row["exclusive"] for row in direct))
+    sources = {row["source_id"] for row in running + direct}
     candidates = db.execute("""SELECT jobs.* FROM jobs
         LEFT JOIN automatic_attempts ON jobs.id = automatic_attempts.job_id
         LEFT JOIN queue_deferrals ON jobs.id = queue_deferrals.job_id
@@ -269,9 +340,9 @@ def _claim(db, guards):
     limit = _limit(db)
     for job in candidates:
         if job["state"] == "queued":
-            if exclusive or len(running) >= limit or job["source_id"] in sources:
+            if exclusive or len(running) + len(direct) >= limit or job["source_id"] in sources:
                 continue
-            if job["operation"] in EXCLUSIVE_OPERATIONS and running:
+            if job["operation"] in EXCLUSIVE_OPERATIONS and (running or direct):
                 continue
         try:
             guards.enter_context(_claim_lock(job["id"]))
@@ -298,7 +369,12 @@ def run_next(execute, shutdown):
         diagnostic = job_logging.JobLog(job['source_id'], job['id'], job['operation'])
         diagnostic.progress('execution')
         try:
-            state, detail = execute(job, lambda: stopping(job["id"]), shutdown)
+            previous = getattr(_CURRENT, "source_id", None)
+            _CURRENT.source_id = job["source_id"]
+            try:
+                state, detail = execute(job, lambda: stopping(job["id"]), shutdown)
+            finally:
+                _CURRENT.source_id = previous
         except Cancelled:
             state, detail = "cancelled", ""
         except (OSError, ValueError) as exc:

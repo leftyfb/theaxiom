@@ -232,3 +232,34 @@ def test_limit_persisted_and_duplicate_batch_rejected():
             acquisition_queue.set_concurrency_limit(invalid)
     with pytest.raises(ValueError, match="already has"):
         acquisition_queue.enqueue([job("same", 1), job("same", 1)], 100, {})
+
+
+def test_direct_and_queue_share_capacity_and_reservations():
+    shutdown = threading.Event()
+    with acquisition_queue.direct_acquisition("direct", 30, 100, {}):
+        with pytest.raises(ValueError, match="already has"):
+            acquisition_queue.enqueue([job("direct", 1)], 100, {})
+        with pytest.raises(ValueError, match="Insufficient"):
+            acquisition_queue.enqueue([job("too-large", 71)], 100, {})
+        first, second = acquisition_queue.enqueue(
+            [job("first", 30), job("second", 30)], 100, {})
+        def execute(row, *_):
+            assert row["id"] == first
+            # The adapter inherits the queue reservation.
+            with acquisition_queue.direct_acquisition("first", 30, 100, {}):
+                assert not acquisition_queue.run_next(lambda *_: pytest.fail("excess claim"), shutdown)
+                with pytest.raises(BlockingIOError):
+                    with acquisition_queue.direct_acquisition("third", 1, 100, {}):
+                        pytest.fail("excess direct acquisition")
+            return "completed", ""
+        assert acquisition_queue.run_next(execute, shutdown)
+    assert not acquisition_queue.direct_pending()
+    assert acquisition_queue.run_next(lambda row, *_: ("completed", "") if row["id"] == second else pytest.fail("wrong job"), shutdown)
+
+
+def test_abandoned_direct_reservation_is_reclaimed():
+    with acquisition_queue.database() as db:
+        db.execute("INSERT INTO direct_reservations VALUES (?, ?, ?, ?, ?)",
+                   ("a"*32, "orphan", 100, "{}", 0))
+    assert not acquisition_queue.direct_pending()
+    acquisition_queue.enqueue([job("orphan", 100)], 100, {})

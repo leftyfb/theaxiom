@@ -10,7 +10,7 @@ import threading
 
 from . import kolibri_jobs, kolibri_native as native, kolibri_publication, kolibri_lifecycle
 from .kolibri_direct_jobs import DirectJobs
-from . import kolibri_scope as scope, pdf_source, storage_settings, update_check_store, zim_jobs
+from . import acquisition_queue, kolibri_scope as scope, pdf_source, storage_settings, update_check_store, zim_jobs
 
 LOCK = threading.RLock()
 _INSTANCE = None
@@ -173,6 +173,8 @@ def start_download(manager, record, selected, *, update=False, edit_topics=False
         except (OSError, ValueError, RuntimeError):
             # The private job ledger records terminal failures.
             pass
+        finally:
+            lease.__exit__(None, None, None)
     with manager.lock:
         if sid in manager.active or (isinstance(manager, DirectJobs) and manager.active):
             raise ValueError("Educational source is busy")
@@ -188,12 +190,21 @@ def start_download(manager, record, selected, *, update=False, edit_topics=False
         partial = job.get("partial")
         if partial and (manager._selection(partial) != selected or partial.get("update") != update):
             raise ValueError("Delete the interrupted package before changing its selection")
+        settings = storage_settings.load_settings()
+        def available():
+            with pdf_source._directory("library", writing=True, format_name="kolibri") as (fd, _, minimum):
+                capacity = os.fstatvfs(fd)
+                return capacity.f_bavail * capacity.f_frsize - minimum
+        lease = acquisition_queue.direct_acquisition(
+            sid, selected.media_bytes + scope.MAX_DATABASE_BYTES, available, settings)
+        lease.__enter__()
         manager.active.add(sid)
         thread = threading.Thread(target=worker, daemon=True, name="kolibri-"+sid)
         try:
             thread.start()
         except BaseException:
             manager.active.remove(sid)
+            lease.__exit__(None, None, None)
             raise
 
 
