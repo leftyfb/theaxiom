@@ -4262,9 +4262,14 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                     existing is None and isinstance(sid, str)
                     and isinstance(fields, dict) and fields.get("format") in {"pdf", "epub"})
                 busy = (any(row["source_id"] == sid and row["state"] in acquisition_queue.PENDING
-                            and row["id"] != deletion_job for row in acquisition_queue.status())
-                        if isinstance(sid, str) else False) or source_busy(self._snapshot(), sid)
-                if is_pdf and acquisition_queue.direct_pending(sid):
+                            and row["id"] != deletion_job
+                            and (is_pdf or row["state"] == "running" or operation == "remove"
+                                 or row["operation"] != "automatic-update")
+                            for row in acquisition_queue.status())
+                        if isinstance(sid, str) else False)
+                if not is_pdf:
+                    busy = busy or source_busy(self._snapshot(), sid)
+                if acquisition_queue.direct_pending(sid):
                     busy = True
                 if isinstance(sid, str):
                     local_job = zim_jobs.status(sid)

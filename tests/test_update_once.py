@@ -1,4 +1,5 @@
 """One-time publication belongs to a specific reviewed job."""
+from contextlib import nullcontext
 import json
 import threading
 import unittest
@@ -76,8 +77,11 @@ class UpdateOnceTests(unittest.TestCase):
         manager = Mock(active=set(), lock=threading.RLock())
         manager.read.return_value = {"installed": {"version": 1}}
         manager.download.return_value = "fresh-package"
-        with patch.object(api.kolibri_admin.threading, "Thread") as thread:
-            api.kolibri_admin.start_download(manager, {"source_id": "lessons"}, Mock(),
+        with (patch.object(api.kolibri_admin.threading, "Thread") as thread,
+              patch.object(api.acquisition_queue, "direct_acquisition", return_value=nullcontext()) as admission):
+            api.kolibri_admin.start_download(manager, {"source_id": "lessons"}, Mock(media_bytes=100),
                                              update=True, publish_once=True)
+            admission.assert_called_once()
+            self.assertEqual(admission.call_args.args[0], "lessons")
             thread.call_args.kwargs["target"]()
         manager.switch.assert_called_once_with("lessons", expected_token="fresh-package")

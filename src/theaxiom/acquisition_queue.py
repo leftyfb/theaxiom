@@ -397,7 +397,7 @@ def run_next(execute, shutdown):
                 state = "queued"
             with database() as db:
                 db.execute("BEGIN IMMEDIATE")
-                if state == "queued":
+                if state == "queued" and not (deferred and job["operation"] == "automatic-update"):
                     # Manual lock contention must not repeatedly monopolize
                     # the oldest queue entry. Automatic eligibility keeps its
                     # existing longer backoff in the digest ledger.
