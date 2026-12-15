@@ -5827,7 +5827,15 @@ function nestedSummary(card, kind, text, percent) {
         return catalog.sources.flatMap(source => {
           const overlay=overlayInfo(source,maps);
           const sid = source.source_id, replacement = source.replacement || {}, update = source.update_check || {};
-          const job = latest.get(sid), auto = source.automatic_update || {}, discovery = source.discovery || {};
+          const latestJob = latest.get(sid), auto = source.automatic_update || {}, discovery = source.discovery || {};
+          const servingDigest = source.artifact?.sha256;
+          const superseded = source.installed_verified && ['json','csv'].includes(source.configuration?.format) &&
+            replacement.state === 'activated' && /^[a-f0-9]{64}$/.test(servingDigest || '') &&
+            replacement.sha256 === servingDigest && ['failed','interrupted','cancelled','paused'].includes(latestJob?.state) &&
+            ((['download-update','automatic-update'].includes(latestJob.operation) &&
+              /^[a-f0-9]{64}$/.test(latestJob.base_sha256 || '') && latestJob.base_sha256 !== servingDigest) ||
+              (latestJob.operation === 'publish-update' && latestJob.target_sha256 === servingDigest));
+          const job = superseded ? null : latestJob;
           if (!source.installed_verified && !job && !replacement.state) return [];
           const disabled = auto.policy === "disabled";
           const pending = job && activeStates.includes(job.state) || activeStates.includes(replacement.state);

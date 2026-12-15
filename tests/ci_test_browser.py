@@ -3302,6 +3302,17 @@ def exercise_batch_update_journey(browser, viewport):
         expect(failed).not_to_contain_text("PDF exceeds")
         assert failed.inner_text().count("Dataset does not match") == 1
         assert len(calls) == 2
+        # A source-card restart can succeed while its old queue failure remains.
+        sources[1]["configuration"]["format"] = "csv"
+        sources[1]["artifact"]["sha256"] = digest
+        sources[1]["replacement"] = dict(state="activated", sha256=digest)
+        sources[1]["update_check"] = dict(state="up_to_date")
+        jobs[-1]["base_sha256"] = "b" * 64
+        expect(failed).to_have_count(0, timeout=12000)
+        # A failure against the current serving copy is not historical.
+        jobs[-1]["base_sha256"] = digest
+        expect(failed).to_have_count(1, timeout=12000)
+        sources[1]["configuration"]["format"] = "zip"
         jobs.clear()
         sources[1].update(replacement=None, update_check=candidate())
         sources[0]["configuration"].update(format="pmtiles")

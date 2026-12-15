@@ -171,7 +171,7 @@ def test_scheduled_json_checks_inside_window_without_global_sweep(app, disk, mon
     monkeypatch.setattr(update_schedule, "timezone", lambda: timezone.utc)
     monkeypatch.setattr(scheduler, "_check_with_deadline", scheduler._check_source)
 
-    def compare(url):
+    def compare(url, *, capture=None):
         checks.append(url)
         return sha256(new).hexdigest(), len(new)
 

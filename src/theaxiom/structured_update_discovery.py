@@ -9,18 +9,18 @@ import re
 from hashlib import sha256
 
 from . import (zim_source, freshness_probe, pdf_transport, update_check_store,
-               update_diagnostics, update_discovery_config, zim_jobs)
+               update_diagnostics, update_discovery_config, zim_jobs, reviewed_content_cache)
 
 UNKNOWN = {"state": "unable_to_determine",
            "evidence": "no comparable installed structured archive origin"}
 
 
-MAX_CONTENT_BYTES = 16 * 1024 * 1024
+MAX_CONTENT_BYTES = reviewed_content_cache.MAX_BYTES
 CONTENT_TIMEOUT = 30
 
 
-def _content_digest(url):
-    """Hash a bounded publisher response without saving or publishing it."""
+def _content_digest(url, *, capture=None):
+    """Hash a bounded publisher response; optionally capture the exact bytes."""
     digest = sha256()
     count = 0
     with pdf_transport.open_pdf(url, format_name="zim", limit=MAX_CONTENT_BYTES,
@@ -31,6 +31,8 @@ def _content_digest(url):
             if count > MAX_CONTENT_BYTES:
                 raise ValueError("Content comparison exceeds transfer limit")
             digest.update(chunk)
+            if capture is not None:
+                capture.extend(chunk)
     if not count:
         raise ValueError("Empty publisher response")
     return digest.hexdigest(), count
@@ -133,7 +135,9 @@ def check_installed_structured(record, *, probe=None, content_digest=None, persi
                 result = dict(UNKNOWN, evidence="Content comparison requires an enabled exact-URL verified archive within 16 MiB")
             else:
                 try:
-                    candidate, count = (content_digest or _content_digest)(url)
+                    capture = bytearray() if persist and content_digest is None else None
+                    candidate, count = (content_digest(url) if content_digest is not None else
+                                        _content_digest(url, capture=capture))
                     if (not isinstance(candidate, str) or not re.fullmatch(r"[a-f0-9]{64}", candidate)
                             or type(count) is not int or not 0 < count <= MAX_CONTENT_BYTES):
                         raise ValueError("Invalid publisher digest")
@@ -145,6 +149,9 @@ def check_installed_structured(record, *, probe=None, content_digest=None, persi
                     if not same:
                         result.update(candidate_snapshot="content", candidate_url=url,
                                       candidate_sha256=candidate, candidate_bytes=count)
+                        if capture is not None:
+                            # A mutable endpoint may change before the operator acts.
+                            reviewed_content_cache.store(sid, url, capture)
                 except (OSError, ValueError):
                     result = dict(UNKNOWN, evidence="Publisher content comparison failed or exceeded 16 MiB")
         elif (selected["endpoint"] != url or not isinstance(etag, str)

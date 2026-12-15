@@ -382,6 +382,18 @@ def _update_header_summary(rows):
             "active": len(active), "ready": ready, "attention": attention}
 
 
+def _superseded_structured_job(job, replacement, artifact):
+    """Ignore a terminal failure only when the verified serving identity proves it obsolete."""
+    digest = (artifact or {}).get("sha256")
+    base, target = job.get("base_sha256"), job.get("target_sha256")
+    return (replacement.get("state") == "activated" and isinstance(digest, str)
+            and re.fullmatch(r"[a-f0-9]{64}", digest) and replacement.get("sha256") == digest
+            and job.get("state") in {"failed", "interrupted", "cancelled", "paused"}
+            and ((job.get("operation") in {"download-update", "automatic-update"}
+                  and isinstance(base, str) and re.fullmatch(r"[a-f0-9]{64}", base) and base != digest)
+                 or (job.get("operation") == "publish-update" and target == digest)))
+
+
 def _header_update_status(catalog, *, archive_checks=None, document_checks=None):
     """Read bounded persisted update ledgers, without catalog presentation or discovery."""
     active = UPDATE_ACTIVE_LABELS.keys()
@@ -413,6 +425,8 @@ def _header_update_status(catalog, *, archive_checks=None, document_checks=None)
                                 else zim_jobs.installed(live, live["configuration"]))
                     installed = bool(artifact)
                     if artifact:
+                        if fmt in structured_source.FORMATS and _superseded_structured_job(job, replacement, artifact):
+                            job = {}
                         identity = kiwix_update_discovery.installed_identity_from_job(live, artifact)
                         edition = identity["edition"] if identity else live["configuration"].get("edition")
                         check = update_check_store.load(sid, update_discovery_config.cache_identity(config, artifact["sha256"]))
@@ -865,9 +879,11 @@ def _restart_content_snapshot(record, digest, revision):
     # installed identity. Never accept a URL or a byte count from the browser.
     original = dict(config, **live["configuration"])
     fields, base, size = _reviewed_structured_snapshot(dict(record, configuration=original), digest)
-    if base != failed["base_artifact"] or digest == config["sha256"]:
-        raise ValueError("Check for updates and review the changed dataset first")
+    if base != failed["base_artifact"]:
+        raise ValueError("Check for updates and review the dataset first")
     def commit():
+        if all(config.get(key) == value for key, value in fields.items()):
+            return revision
         return SOURCE_CATALOG.mutate("edit", sid, fields, revision)["revision"]
     return zim_jobs.start_candidate_acquisition(sid, config, restart=True,
         refreshed_snapshot=(failed, dict(config, **fields), commit))
@@ -3394,8 +3410,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                         replacement["can_recheck_content"] = True
                         if (update_check and update_check.get("state") == "representation_changed"
                                 and update_check.get("candidate_snapshot") == "content"
-                                and not update_check.get("stale") and update_check.get("candidate_sha256")
-                                and update_check["candidate_sha256"] != candidate["configuration"]["sha256"]):
+                                and not update_check.get("stale") and update_check.get("candidate_sha256")):
                             replacement["restart_sha256"] = update_check["candidate_sha256"]
                     if replacement and replacement["state"] in {"failed", "cancelled", "interrupted"}:
                         # Never offer discard while partial or promoted bytes
