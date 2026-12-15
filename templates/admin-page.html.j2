@@ -6042,7 +6042,7 @@ function nestedSummary(card, kind, text, percent) {
                   .filter(Boolean).map(v=>datasetMessage(v,row.replacement));
                 line(status,[...new Set(messages)].join(' · '));
                 if(row.replacement.can_recheck_content) line(status,row.replacement.restart_sha256 ?
-                  'Open source details to restart with the checked file.' : 'Check again before retrying. The installed copy is retained.');
+                  'The checked file is ready to restart. The installed copy is retained.' : 'Check again before retrying. The installed copy is retained.');
               }
             }
             if (problems) return tr;
@@ -6052,6 +6052,8 @@ function nestedSummary(card, kind, text, percent) {
               if(row.direct && downloading) control.textContent='Update in place';
               control.dataset.updateItemAction=row.sid;
               control.classList.add('update-item-action');
+            } else if (state==='failed' && row.replacement.restart_sha256 && !row.blocked) {
+              actions.append(button('Restart with checked file','Restart with checked file for '+label,()=>restartChecked(row,label)));
             } else if (state==='active' && row.job?.id && !row.job.stop &&
                        ['queued','running'].includes(row.job.state) && row.job.operation!=='publish-update' &&
                        row.replacement.state!=='publishing') {
@@ -6238,6 +6240,28 @@ function nestedSummary(card, kind, text, percent) {
           posting = false;
           selectionChanged();
         }
+      }
+
+      async function restartChecked(row,label) {
+        if (posting || checking() || !row.replacement.restart_sha256 || row.blocked) return;
+        if (!window.confirm('Restart the update for '+label+' with the checked file? Retained replacement bytes will be overwritten. The installed copy will be kept.')) return;
+        posting=true;
+        selectionChanged();
+        batchFeedback.textContent='Submitting…';
+        try {
+          const snapshot=row.replacement.restart_sha256;
+          const current=await request('/api/sources');
+          const source=current.sources.find(s=>s.source_id===row.sid);
+          if (source?.replacement?.restart_sha256!==snapshot || source.mutation_blocked)
+            throw new Error('The checked file changed or is no longer available. Review it before restarting.');
+          const result=await request('/api/action',{source_id:row.sid,revision:current.revision,
+            action:'zim-replacement-restart',snapshot_sha256:snapshot,confirm_restart:true});
+          if (!result.accepted) throw new Error(result.error || 'Restart was not accepted');
+          rejected.delete(row.sid);
+          batchFeedback.textContent='';
+          await refreshReview();
+        } catch(error) { batchFeedback.textContent=error.message; }
+        finally { posting=false; selectionChanged(); }
       }
 
       async function checkSource(sid,label) {
