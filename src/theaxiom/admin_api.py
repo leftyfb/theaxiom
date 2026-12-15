@@ -2275,6 +2275,12 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             self._send_json(200, kiwix_update_scheduler.manual_status())
         elif self.path == "/api/automatic-update-pause":
             self._send_json(200, {"paused": update_schedule.automatic_paused()})
+        elif self.path == "/api/acquisition-preferences":
+            try:
+                self._send_json(200, {"concurrency": acquisition_queue.concurrency_limit(),
+                                      "maximum": acquisition_queue.MAX_LIMIT})
+            except (OSError, sqlite3.Error, ValueError):
+                self._send_json(503, {"error": "Acquisition preferences unavailable"})
         elif self.path == "/api/update-schedule":
             try:
                 self._send_json(200, update_schedule.status())
@@ -3738,6 +3744,19 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 self._send_json(200, data)
             except OSError:
                 self._send_json(503, {"error": "Automatic update pause could not be saved"})
+        elif self.path == "/api/acquisition-preferences":
+            data = self._read_body()
+            try:
+                if not isinstance(data, dict) or set(data) != {"concurrency"}:
+                    raise ValueError("Specify the download concurrency limit")
+                value = acquisition_queue.set_concurrency_limit(data["concurrency"])
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+                return
+            except (OSError, sqlite3.Error):
+                self._send_json(503, {"error": "Acquisition preferences could not be saved"})
+                return
+            self._send_json(200, {"concurrency": value, "maximum": acquisition_queue.MAX_LIMIT})
         elif self.path == "/api/update-schedule":
             data = self._read_body()
             try:
@@ -4313,8 +4332,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
 
     def _check_storage_change(self):
         """Check local acquisition records without probing the managed mount."""
-        if any(row["state"] in acquisition_queue.PENDING for row in acquisition_queue.deletion_jobs()):
-            raise BlockingIOError("Source deletion is pending")
+        if any(row["state"] in acquisition_queue.PENDING for row in acquisition_queue.status()):
+            raise BlockingIOError("Source acquisition or deletion is pending")
         manager = kolibri_admin.configured()
         if manager and (manager.active or manager.registry.pending.exists()
                 or any(any(manager.read(path.stem).get(key) for key in ("installed", "partial", "legacy_packages", "native_pending")) for path in manager.state.glob("*.json"))):

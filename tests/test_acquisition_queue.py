@@ -166,3 +166,69 @@ def test_reviewed_job_identity_and_obsolete_failure():
     assert not admin_api._superseded_structured_job(row | {"state": "running"}, replacement, {"sha256": new})
     assert not admin_api._superseded_structured_job(row, replacement, {"sha256": old})
     assert not admin_api._superseded_structured_job(row | {"base_sha256": None}, replacement, {"sha256": new})
+
+
+def test_global_limit_and_independent_cancellation():
+    first, second, third = acquisition_queue.enqueue(
+        [job("first", 10), job("second", 10), job("third", 10)], 100, {})
+    entered = threading.Barrier(3)
+    release = threading.Event()
+    shutdown = threading.Event()
+    seen = []
+    errors = []
+
+    def execute(row, stopping, _shutdown):
+        seen.append(row["id"])
+        entered.wait(timeout=10)
+        assert release.wait(timeout=10)
+        return ("cancelled" if stopping() else "completed"), ""
+
+    def worker():
+        try:
+            acquisition_queue.run_next(execute, shutdown)
+        except BaseException as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=worker) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    try:
+        entered.wait(timeout=10)
+        assert set(seen) == {first, second}
+        assert not acquisition_queue.run_next(lambda *_: pytest.fail("duplicate or excess execution"), shutdown)
+        acquisition_queue.cancel(third)
+        acquisition_queue.cancel(first)
+    finally:
+        release.set()
+        for thread in threads:
+            thread.join(timeout=10)
+    assert not errors
+    assert not any(thread.is_alive() for thread in threads)
+    assert {row["id"]: row["state"] for row in acquisition_queue.status()} == {
+        first: "cancelled", second: "completed", third: "cancelled"}
+
+
+def test_deferred_manual_job_does_not_block_next_source(monkeypatch):
+    now = 1000
+    monkeypatch.setattr(acquisition_queue.time, "time", lambda: now)
+    first, second = acquisition_queue.enqueue([job("first", 10), job("second", 10)], 100, {})
+    shutdown = threading.Event()
+    assert not acquisition_queue.run_next(lambda *_: ("queued", "Source busy"), shutdown)
+    def finish(row, *_):
+        assert row["id"] == second
+        return "completed", ""
+    assert acquisition_queue.run_next(finish, shutdown)
+    assert not acquisition_queue.run_next(finish, shutdown)
+    now += 3
+    assert acquisition_queue.run_next(lambda row, *_: ("completed", "") if row["id"] == first else pytest.fail("wrong job"), shutdown)
+
+
+def test_limit_persisted_and_duplicate_batch_rejected():
+    assert acquisition_queue.concurrency_limit() == 2
+    assert acquisition_queue.set_concurrency_limit(1) == 1
+    assert acquisition_queue.concurrency_limit() == 1
+    for invalid in (True, 0, 5, "2"):
+        with pytest.raises(ValueError):
+            acquisition_queue.set_concurrency_limit(invalid)
+    with pytest.raises(ValueError, match="already has"):
+        acquisition_queue.enqueue([job("same", 1), job("same", 1)], 100, {})
