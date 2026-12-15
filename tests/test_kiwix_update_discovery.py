@@ -363,10 +363,21 @@ def test_discovery_uses_same_host_opds_url_when_metalink_lists_only_mirrors():
     assert result["candidate_sha256"] == "b" * 64
     assert result["candidate_bytes"] == 123456
 
+    # An authenticated official alias may name the same exact archive path.
+    # The resulting download URL must still use the installed host.
     alternate = atom("2026-11").replace("download.kiwix.org", "lb.download.kiwix.org")
     result = discovery.check_kiwix_update(
         INSTALLED, fetch=fetcher(feed(alternate), doc, []))
+    assert result["state"] == "update_available"
+    assert result["candidate_url"] == ROOT + FAMILY + "_2026-11.zim"
+    assert result["candidate_sha256"] == "b" * 64
+    assert result["candidate_bytes"] == 123456
+
+    wrong_path = alternate.replace("/zim/wikipedia/", "/zim/other/")
+    result = discovery.check_kiwix_update(
+        INSTALLED, fetch=fetcher(feed(wrong_path), doc, []))
     assert result["state"] == "unable_to_determine"
+    assert "candidate_url" not in result
 
 
 def test_ready_gov_dotted_family_can_discover_newer_verified_catalog_edition():
