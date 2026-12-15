@@ -2026,7 +2026,7 @@ function nestedSummary(card, kind, text, percent) {
           {% if source.zim_download %}
           <button class="button" type="button" data-zim-control="pause" hidden>Pause</button>
           <button class="button" type="button" data-zim-control="resume" hidden>Resume</button>
-          <button class="button" type="button" data-zim-control="revalidate" hidden>Recheck saved file (offline)</button>
+          <button class="button" type="button" data-zim-control="revalidate" hidden title="No network download will occur.">Recheck saved file (offline)</button>
           <button class="button" type="button" data-zim-control="retry" hidden>Retry (max 3)</button>
           <button class="button danger-action" type="button" data-zim-control="restart" hidden>Restart from beginning</button>
           <button class="button" type="button" data-zim-control="cancel-keep" hidden>Cancel · keep partial</button>
@@ -4879,6 +4879,7 @@ function nestedSummary(card, kind, text, percent) {
         const feedback = card.querySelector('[data-zim-feedback]');
         card.dataset.zimPosting = 'true';
         card.querySelectorAll('[data-zim-control],[data-zim-download]').forEach(b => b.disabled = true);
+        if (operation === 'revalidate') feedback.textContent = 'Rechecking saved file. No network download will occur.';
         try {
           const response = await acquisitionFetch('/api/action', {method:'POST', headers:{...((typeof window !== 'undefined' && window.axiomCsrfHeaders?.()) || {}),'Content-Type':'application/json'},
             body:JSON.stringify({source_id:card.dataset.sourceId, action:'zim-' + operation, revision,
