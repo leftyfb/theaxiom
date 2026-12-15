@@ -97,39 +97,43 @@ MAX_METALINK_BYTES = 64 * 1024
 MAX_INSPECTION_BYTES = 4 * 1024 * 1024  # Some official Metalinks list tens of thousands of piece hashes.
 
 
+class MetalinkValidationError(ValueError):
+    """A fixed local validation reason, never publisher-supplied text."""
+
+
 def _metalink_file(raw, expected_filename, cap):
     if (not isinstance(expected_filename, str)
             or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{1,240}\.zim", expected_filename)
             or ".." in expected_filename):
-        raise ValueError("Invalid expected ZIM filename")
+        raise MetalinkValidationError("Invalid expected ZIM filename")
     if not isinstance(raw, bytes) or not 0 < len(raw) <= cap:
-        raise ValueError("Invalid Metalink size")
+        raise MetalinkValidationError("Invalid Metalink size")
     if b"\x00" in raw or b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper():
-        raise ValueError("DTD and XML entities are not permitted")
+        raise MetalinkValidationError("DTD and XML entities are not permitted")
     try:
         root = ET.fromstring(raw)
     except ET.ParseError as exc:
-        raise ValueError("Invalid Metalink XML") from exc
+        raise MetalinkValidationError("Invalid Metalink XML") from exc
     if root.tag != METALINK + "metalink":
-        raise ValueError("Expected Metalink4 document")
+        raise MetalinkValidationError("Expected Metalink4 document")
     files = root.findall(METALINK + "file")
     if len(files) != 1 or files[0].get("name") != expected_filename:
-        raise ValueError("Metalink file identity mismatch")
+        raise MetalinkValidationError("Metalink file identity mismatch")
     file = files[0]
     size_value = file.findtext(METALINK + "size")
     if (not isinstance(size_value, str) or len(size_value) > 19
             or not size_value.isascii() or not size_value.isdecimal()):
-        raise ValueError("Missing trusted size")
+        raise MetalinkValidationError("Missing trusted size")
     size = int(size_value)
     if not 96 <= size <= 2**63 - 1:
-        raise ValueError("Invalid ZIM size")
+        raise MetalinkValidationError("Invalid ZIM size")
     sha_values = [item.text for item in file.findall(METALINK + "hash")
                   if item.get("type") == "sha-256"]
     if len(sha_values) != 1 or not isinstance(sha_values[0], str):
-        raise ValueError("Missing unambiguous SHA-256")
+        raise MetalinkValidationError("Missing unambiguous SHA-256")
     sha = sha_values[0].lower()
     if len(sha) != 64 or any(ch not in "0123456789abcdef" for ch in sha):
-        raise ValueError("Invalid SHA-256")
+        raise MetalinkValidationError("Invalid SHA-256")
     return file, size, sha
 
 
@@ -148,7 +152,7 @@ def parse_metalink(
 ) -> dict[str, object]:
     """Validate a known Metalink4 file digest and HTTPS mirror without I/O."""
     if preferred_host is not None and preferred_host not in DOWNLOAD_HOSTS:
-        raise ValueError("Unapproved preferred Metalink host")
+        raise MetalinkValidationError("Unapproved preferred Metalink host")
     file, size, sha = _metalink_file(raw, expected_filename, MAX_METALINK_BYTES)
     urls = []
     for link in file.findall(METALINK + "url"):
@@ -182,7 +186,7 @@ def parse_metalink(
                 and location.path.rsplit("/", 1)[-1] == expected_filename + ".meta4"):
             approved.append(location._replace(path=location.path.removesuffix(".meta4")).geturl())
     if len(approved) != 1:
-        raise ValueError("No unique same-publisher ZIM URL in Metalink")
+        raise MetalinkValidationError("No unique same-publisher ZIM URL in Metalink")
     return {
         "filename": expected_filename, "source_url": approved[0],
         "bytes": size, "sha256": sha, "verification": "metadata_only",

@@ -161,6 +161,10 @@ def check_kiwix_update(installed: dict, *, fetch=None) -> dict:
         return _report(freshness_probe.compare_catalog_editions(
             installed, candidate, trusted_catalog=True,
         ), family=family, stage="edition_comparison", candidates=len(candidates))
+    except kiwix_opds.MetalinkValidationError as exc:
+        # Parser emits only fixed local messages, not URLs or XML contents.
+        return _report(dict(UNKNOWN, evidence=f"Kiwix Metalink validation failed: {exc}"),
+                       family=family, stage=stage)
     except (ValueError, TypeError, KeyError, OverflowError, OSError) as exc:
         # Exception type only; messages may include remote URLs or payloads.
         LOGGER.warning("family=%r stage=%s exception_type=%s",
