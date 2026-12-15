@@ -1,5 +1,6 @@
 from html.parser import HTMLParser
 from pathlib import Path
+import re
 from jinja2 import Environment, FileSystemLoader
 from theaxiom.admin_api import ACTION_LABELS, select_lifecycle, _update_header_summary, _update_status_label
 from theaxiom.source_catalog import WIKIPEDIA_SOURCE
@@ -605,3 +606,18 @@ def test_source_status_polling_backs_off_and_pauses_while_hidden():
     assert "pollFailures = Math.min(pollFailures + 1, 5);" in page
     assert "Math.min(60000, 5000 * (2 ** (pollFailures - 1)))" in page
     assert "document.addEventListener('visibilitychange'" in page
+
+def test_no_application_owned_native_browser_popups():
+    """Audit shipped UI sources, including dynamically generated controls."""
+    root = TEMPLATE.parents[1]
+    vendor = {"maplibre-gl.mjs", "maplibre-gl-worker.mjs", "maplibre-gl-shared.mjs", "pmtiles.js"}
+    paths = [path for directory in (root / "templates", root / "deploy" / "www")
+             for path in directory.rglob("*")
+             if path.is_file() and path.suffix in {".j2", ".html", ".js", ".mjs"}
+             and path.name not in vendor]
+    popup = re.compile(r"\b(?:alert|confirm|prompt)\s*\(")
+    violations = [f"{path.relative_to(root)}:{number}"
+                  for path in paths
+                  for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+                  if popup.search(line)]
+    assert not violations, violations

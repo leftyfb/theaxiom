@@ -159,13 +159,13 @@ function nestedSummary(card, kind, text, percent) {
     [data-header-update-detail]:empty{display:none}
     .site-header [data-header-updates]{margin-left:auto}
     .mobile-admin-toolbar [data-header-updates]{font-size:.8rem;min-width:44px}
-    #update-dialog{width:min(46rem,calc(100% - 2rem));max-height:min(80vh,48rem);border:1px solid var(--line);border-radius:.8rem;padding:0;background:#fff;color:var(--dark)}
-    #update-dialog::backdrop{background:#0006}#update-dialog>div{padding:1rem;overflow:auto;max-height:80vh}
+    #update-dialog{position:static;inset:auto;width:min(46rem,calc(100% - 2rem));max-height:none;box-sizing:border-box;margin:.75rem auto;border:1px solid var(--line);border-radius:.8rem;padding:0;background:#fff;color:var(--dark)}
+    #update-dialog>div{padding:1rem}
     #update-dialog header{display:flex;gap:.75rem;align-items:center}#update-dialog header h2{margin:0 auto 0 0}
     #update-dialog-list{list-style:none;padding:0;margin:1rem 0}#update-dialog-list li{border-top:1px solid var(--line);padding:.7rem 0}
     #update-dialog-list label{font-weight:700}#update-dialog-list p{margin:.2rem 0;color:var(--muted)}
     #update-dialog .dialog-actions{display:flex;gap:.5rem;flex-wrap:wrap;position:sticky;bottom:0;background:#fff;padding:.5rem 0}
-    @media(max-width:640px){ #update-dialog{width:100%;max-width:none;margin:auto 0 0;height:min(78vh,42rem);border-radius:.8rem .8rem 0 0}}
+    @media(max-width:640px){ #update-dialog{width:calc(100% - 1rem);max-width:none;margin:.5rem auto;border-radius:.5rem}}
     #update-review-list, #activity-list { list-style:none; padding:0; margin:1rem 0; }
     #update-review-list li, #activity-list li { border-top:1px solid var(--line); padding:.75rem 0; overflow-wrap:anywhere; }
     #update-review-list p, #activity-list p { margin:.25rem 0; }
@@ -474,11 +474,11 @@ function nestedSummary(card, kind, text, percent) {
     .group-select { display:flex; align-items:center; gap:.35rem; font-size:.8rem; color:var(--muted); }
     .group-select[hidden], [hidden] { display:none !important; }
     .group-select input { width:1.2rem; height:1.2rem; accent-color:var(--green); }
-    #source-dialog, #source-guide, #selection-file-dialog { width: min(42rem, calc(100% - 2rem)); max-height: calc(100% - 2rem); overflow: auto; border: 1px solid var(--line); border-radius: .85rem; padding: clamp(1rem, 4vw, 1.75rem); color: var(--dark); background: var(--paper); }
-    #source-dialog::backdrop, #source-guide::backdrop, #selection-file-dialog::backdrop { background: rgba(18,60,50,.55); }
+    #source-dialog, #source-guide, #selection-file-dialog { position:static; inset:auto; box-sizing:border-box; width:min(64rem,100%); max-height:none; margin:.75rem 0; border:1px solid var(--line); border-radius:.85rem; padding:clamp(1rem,4vw,1.75rem); color:var(--dark); background:var(--paper); }
+    #source-dialog[open], #source-guide[open], #selection-file-dialog[open] { display:block; }
     .add-content-page #main-content > .admin-nav, .add-content-page #main-content > .mobile-admin-toolbar,
     .add-content-page #source-overview, .add-content-page .sources-heading, .add-content-page .admin-stats { display:none !important; }
-    .add-content-page #regular-sources > *:not(#source-dialog) { display:none !important; }
+    .add-content-page #regular-sources > *:not(#source-dialog):not(#source-guide) { display:none !important; }
     .add-content-page #source-dialog:not([open]) { display:none !important; }
     .add-content-page #source-dialog[open] { position:static; inset:auto; display:block; width:min(64rem,100%); max-width:64rem;
       max-height:none; overflow:visible; margin:0; padding:0; border:0; border-radius:0; box-shadow:none; background:transparent; }
@@ -885,7 +885,7 @@ function nestedSummary(card, kind, text, percent) {
   <header class="site-header">
     <a class="brand" href="/">← {{ product_name }}</a>
     <span class="brand">Admin</span>
-    <button class="button" data-header-updates type="button"{% if not header_state.rows %} hidden{% endif %} aria-haspopup="dialog" aria-label="{% if maps_page %}Library · {% endif %}{{ header_label }}"><span data-header-update-label>{% if maps_page %}Library · {% endif %}{{ header.label }}</span> <span data-header-update-count>{{ "(" ~ header.count ~ ")" if header.count else "" }}</span><span data-header-update-detail>{{ "· " ~ header.detail if header.detail else "" }}</span></button>
+    <button class="button" data-header-updates type="button"{% if not header_state.rows %} hidden{% endif %} aria-controls="update-dialog" aria-expanded="false" aria-label="{% if maps_page %}Library · {% endif %}{{ header_label }}"><span data-header-update-label>{% if maps_page %}Library · {% endif %}{{ header.label }}</span> <span data-header-update-count>{{ "(" ~ header.count ~ ")" if header.count else "" }}</span><span data-header-update-detail>{{ "· " ~ header.detail if header.detail else "" }}</span></button>
     <button id="admin-logout" class="button" type="button"{% if not session_csrf_token %} hidden{% endif %}>Sign out</button>
   </header>
   <dialog id="update-dialog" aria-labelledby="update-dialog-title"><div>
@@ -931,7 +931,7 @@ function nestedSummary(card, kind, text, percent) {
       <span id="mobile-filter-control"></span>
       <span id="mobile-add-control"></span>
       {% endif %}
-      <button class="button" data-header-updates type="button"{% if not header_state.rows %} hidden{% endif %} aria-haspopup="dialog" aria-label="{% if maps_page %}Library · {% endif %}{{ header_label }}"><span data-header-update-label>{% if maps_page %}Library · {% endif %}{{ header.label }}</span> <span data-header-update-count>{{ "(" ~ header.count ~ ")" if header.count else "" }}</span><span data-header-update-detail>{{ "· " ~ header.detail if header.detail else "" }}</span></button>
+      <button class="button" data-header-updates type="button"{% if not header_state.rows %} hidden{% endif %} aria-controls="update-dialog" aria-expanded="false" aria-label="{% if maps_page %}Library · {% endif %}{{ header_label }}"><span data-header-update-label>{% if maps_page %}Library · {% endif %}{{ header.label }}</span> <span data-header-update-count>{{ "(" ~ header.count ~ ")" if header.count else "" }}</span><span data-header-update-detail>{{ "· " ~ header.detail if header.detail else "" }}</span></button>
       <details id="mobile-admin-menu"{% if page != "sources" and not session_csrf_token %} hidden{% endif %}>
         <summary class="button" aria-label="More admin tools">⋯</summary>
         <div id="mobile-admin-tools">
@@ -3200,7 +3200,7 @@ function nestedSummary(card, kind, text, percent) {
         if (message) {
           try { sessionStorage.setItem(feedbackKey,message); }
           catch (_) {
-            document.getElementById('catalog-operation-feedback').textContent = message + '\nReload to review the updated catalog.';
+            (addContentPage ? document.getElementById('source-form-feedback') : document.getElementById('catalog-operation-feedback')).textContent = message + '\nReload to review the updated catalog.';
             return;
           }
         }
@@ -3289,8 +3289,16 @@ function nestedSummary(card, kind, text, percent) {
         return data;
       }
       for (const id of ['selection-file-open', 'selection-file-menu']) {
-        document.getElementById(id).addEventListener('click', () => selectionDialog.showModal());
+        document.getElementById(id).addEventListener('click', () => {
+          const sheet=document.getElementById('mobile-actions-sheet');
+          if(sheet?.open) sheet.close();
+          if(!selectionDialog.open) selectionDialog.show();
+          selectionDialog.scrollIntoView({block:'start'});
+        });
       }
+      selectionDialog.addEventListener('keydown',event=>{
+        if(event.key==='Escape') {event.preventDefault(); selectionDialog.close();}
+      });
       selectionFile.addEventListener('change', () => {
         const file = selectionFile.files[0];
         selectionFile.value = '';
@@ -4018,11 +4026,20 @@ function nestedSummary(card, kind, text, percent) {
       const dialog = document.getElementById('source-dialog');
       const form = document.getElementById('source-form');
       const guide = document.getElementById('source-guide');
-      document.getElementById('source-guide-open').addEventListener('click', () => guide.showModal());
-      document.getElementById('source-guide-link').addEventListener('click', event => {
+      let guideOpener;
+      function openGuide(event) {
         event.preventDefault();
-        guide.showModal();
+        guideOpener=event.currentTarget;
+        if(!guide.open) guide.show();
+        guide.scrollIntoView({block:'start'});
+        guide.querySelector('button').focus({preventScroll:true});
+      }
+      document.getElementById('source-guide-open').addEventListener('click',openGuide);
+      document.getElementById('source-guide-link').addEventListener('click',openGuide);
+      guide.addEventListener('keydown',event=>{
+        if(event.key==='Escape') {event.preventDefault();guide.close();}
       });
+      guide.addEventListener('close',()=>guideOpener?.focus());
       const input = name => form.elements.namedItem(name);
       const formFeedback = document.getElementById('source-form-feedback');
       const formBusy = document.getElementById('source-form-busy');
@@ -4289,8 +4306,11 @@ function nestedSummary(card, kind, text, percent) {
       });
       input('title').addEventListener('input', () => showIcon(iconValue));
       function openForm(operation, card = null) {
-        if (uncertainSave) {
-          if (!dialog.open) addContentPage ? dialog.show() : dialog.showModal();
+        if (uncertainSave || (dialog.open && !addContentPage)) {
+          if (!dialog.open) dialog.show();
+          if(!uncertainSave) formFeedback.textContent='Finish or cancel the open source editor before editing another source.';
+          dialog.scrollIntoView({block:'start'});
+          input('title').focus({preventScroll:true});
           return;
         }
         form.reset();
@@ -4344,8 +4364,9 @@ function nestedSummary(card, kind, text, percent) {
           membership:Array.from(form.querySelectorAll('[data-editor-member]'), option => option.checked)
         } : null;
         showIcon(iconValue);
-        addContentPage ? dialog.show() : dialog.showModal();
-        input('title').focus();
+        if(!dialog.open) dialog.show();
+        if(!addContentPage) dialog.scrollIntoView({block:'start'});
+        input('title').focus({preventScroll:true});
       }
       document.querySelectorAll('[data-review-zim-update]').forEach(button => {
         button.addEventListener('click', async () => {
@@ -4493,8 +4514,11 @@ function nestedSummary(card, kind, text, percent) {
         if (addContentPage) window.location.assign('/admin/sources');
         else dialog.close();
       });
-      dialog.addEventListener('cancel', event => {
-        if (formPosting || addContentPage) event.preventDefault();
+      dialog.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && !formPosting && !addContentPage) {
+          event.preventDefault();
+          cancelSave.click();
+        }
       });
       form.addEventListener('invalid', event => {
         if (advanced.contains(event.target)) advanced.open = true;
@@ -6770,7 +6794,7 @@ function nestedSummary(card, kind, text, percent) {
     if(busy)return;
     const selection=Object.fromEntries(selected().filter(r=>r.operation===operation).map(r=>[r.source_id,r.digest]));
     if(!Object.keys(selection).length)return;
-    busy=true;actions();
+    busy=true;actions();feedback.textContent='Submitting…';
     try{
       const r=await axiomFetch('/api/update-batch',{method:'POST',headers:{...(window.axiomCsrfHeaders?.()||{}),'Content-Type':'application/json'},body:JSON.stringify({operation,revision:snapshot.revision,selection})});
             if(r.status===401){location.assign('/admin/login');return}
@@ -6782,10 +6806,20 @@ function nestedSummary(card, kind, text, percent) {
     }catch(e){feedback.textContent=e.message}
     finally{busy=false;rendered='';await refresh();actions()}
   }
-  for(const button of buttons)button.addEventListener('click',()=>{opener=button;dialog.showModal();rendered='';render(snapshot);refresh()});
+  for(const button of buttons)button.addEventListener('click',()=>{
+    if(dialog.open){dialog.close();return}
+    opener=button;dialog.show();
+    buttons.forEach(control=>control.setAttribute('aria-expanded','true'));
+    rendered='';render(snapshot);refresh();
+    dialog.scrollIntoView({block:'start'});
+    dialog.querySelector('[data-update-dialog-close]').focus({preventScroll:true});
+  });
   dialog.querySelector('[data-update-dialog-close]').addEventListener('click',()=>dialog.close());
-  dialog.addEventListener('click',e=>{if(e.target===dialog)dialog.close()});
-  dialog.addEventListener('close',()=>opener?.focus());
+  dialog.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();dialog.close()}});
+  dialog.addEventListener('close',()=>{
+    buttons.forEach(control=>control.setAttribute('aria-expanded','false'));
+    opener?.focus();
+  });
   function selectAll(value){for(const row of eligible())choices.set(key(row),value);rendered='';render(snapshot)}
   dialog.querySelector('[data-update-select-all]').addEventListener('click',()=>selectAll(true));
   dialog.querySelector('[data-update-select-none]').addEventListener('click',()=>selectAll(false));

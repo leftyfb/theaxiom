@@ -380,14 +380,15 @@ def exercise(browser, base, viewport_name, viewport, artifact_dir):
             expect(delete_files).to_be_hidden()
             card.get_by_text("More actions", exact=True).click()
             expect(delete_files).to_be_visible()
-            with page.expect_event("dialog") as preview:
-                page.once("dialog", lambda dialog: dialog.dismiss())
-                delete_files.click()
-            assert "The source profile will be kept." in preview.value.message
-            assert f".{kind} (" in preview.value.message
-            page.once("dialog", lambda dialog: dialog.accept())
+            delete_files.click()
+            confirmation = card.get_by_role("group", name="Confirm action")
+            expect(confirmation).to_contain_text("The source profile will be kept.")
+            expect(confirmation).to_contain_text(f".{kind} (")
+            confirmation.get_by_role("button", name="Cancel", exact=True).click()
+            expect(confirmation).to_have_count(0)
+            card.get_by_role("button", name="Remove source").click()
             with page.expect_navigation(wait_until="domcontentloaded"):
-                card.get_by_role("button", name="Remove source").click()
+                confirmation.get_by_role("button", name="Confirm", exact=True).click()
             expect(page.locator(f'.source-card[data-source-id="{sid}"]')).to_have_count(0)
         assert not errors, f"{viewport_name}: reader JS errors {errors}"
         print(f"PASS {viewport_name}: real PDF search/navigation and EPUB chapters/download")
@@ -440,8 +441,13 @@ def exercise_bulk(browser, base, artifacts, catalog):
                 panel.locator("summary").click()
             page.locator("#group-kind").select_option("tags")
             page.locator("#group-existing").select_option(tag)
-            with page.expect_navigation(wait_until="domcontentloaded", timeout=30000):
+            if operation == "replace":
                 page.locator("#group-" + operation).click()
+                with page.expect_navigation(wait_until="domcontentloaded", timeout=30000):
+                    page.get_by_role("group", name="Confirm action").get_by_role("button", name="Confirm", exact=True).click()
+            else:
+                with page.expect_navigation(wait_until="domcontentloaded", timeout=30000):
+                    page.locator("#group-" + operation).click()
 
         apply_group("assign", ("reader-pdf", "reader-epub"), "browser-tag-b")
         assert members("tags", "browser-tag-a") == {"reader-pdf"}
@@ -505,8 +511,9 @@ def exercise_bulk(browser, base, artifacts, catalog):
         expect(page.locator("#bulk-publish")).to_be_disabled()
         page.locator("#bulk-more-actions summary").click()
         expect(page.locator("#bulk-remove")).to_be_enabled()
+        page.locator("#bulk-remove").click()
         with page.expect_navigation(wait_until="domcontentloaded", timeout=30000):
-            page.locator("#bulk-remove").click()
+            page.get_by_role("group", name="Confirm action").get_by_role("button", name="Confirm", exact=True).click()
         for sid in ("bulk-ineligible-a", "bulk-ineligible-b"):
             expect(page.locator(f'.source-card[data-source-id="{sid}"]')).to_have_count(0)
         page.goto(base + "/")

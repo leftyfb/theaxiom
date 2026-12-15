@@ -827,14 +827,18 @@ def exercise(browser, base, name, viewport, artifacts):
         expect(guide_trigger).to_be_focused()
         page.keyboard.press("Enter")
         expect(page.locator("#source-guide")).to_be_visible()
+        assert not page.locator("#source-guide").evaluate("(dialog) => dialog.matches(':modal')")
         page.keyboard.press("Escape")
+        expect(page.locator("#source-guide")).to_be_hidden()
         expect(page.locator("#source-guide")).to_be_hidden()
         # Opening the guide a second time must work after an Escape dismissal.
         page.get_by_label("More admin tools").click()
         guide_trigger.focus()
         page.keyboard.press("Enter")
         expect(page.locator("#source-guide")).to_be_visible()
+        assert not page.locator("#source-guide").evaluate("(dialog) => dialog.matches(':modal')")
         page.keyboard.press("Escape")
+        expect(page.locator("#source-guide")).to_be_hidden()
         expect(page.locator("#source-guide")).to_be_hidden()
         # Dismissed guidance must not trap subsequent keyboard navigation.
         page.get_by_label("More admin tools").click()
@@ -2354,7 +2358,9 @@ def exercise_compact_sources(browser, viewport):
         menu.click()
         page.get_by_role("button", name="Content source guide").click()
         expect(page.locator("#source-guide")).to_be_visible()
+        assert not page.locator("#source-guide").evaluate("(dialog) => dialog.matches(':modal')")
         page.keyboard.press("Escape")
+        expect(page.locator("#source-guide")).to_be_hidden()
 
         page.evaluate("window.scrollTo(0, 700)")
         assert toolbar.bounding_box()["y"] == 0
@@ -3246,6 +3252,7 @@ def exercise_batch_update_journey(browser, viewport):
         toolbar.locator("[data-header-updates]").click()
         modal = page.get_by_role("dialog", name="Available updates")
         expect(modal).to_be_visible()
+        assert not modal.evaluate("(dialog) => dialog.matches(':modal')")
         expect(modal.get_by_role("checkbox", name="Second archive")).to_be_checked()
         modal.get_by_role("button", name="Deselect all").click()
         expect(modal.get_by_role("checkbox", name="Second archive")).not_to_be_checked()
