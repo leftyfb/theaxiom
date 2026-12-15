@@ -608,3 +608,31 @@ def test_metalink_failure_reports_specific_safe_reason_and_recovers():
     result = discovery.check_kiwix_update(INSTALLED, fetch=fetcher(catalog, valid, []))
     assert result["state"] == "update_available"
     assert result["candidate_sha256"] == "b" * 64
+
+
+def test_official_alias_catalog_and_mirror_only_metadata_keep_installed_host():
+    catalog = feed(atom("2026-11")).replace(b"download.kiwix.org", b"lb.download.kiwix.org")
+    metadata = metalink("2026-11").replace(b"download.kiwix.org", b"mirror.example.org")
+    result = discovery.check_kiwix_update(INSTALLED, fetch=fetcher(catalog, metadata, []))
+    assert result["state"] == "update_available"
+    assert result["candidate_url"] == ROOT + FAMILY + "_2026-11.zim"
+    assert result["candidate_sha256"] == "b" * 64
+    assert result["candidate_bytes"] == 123456
+    wrong_directory = catalog.replace(b"/zim/wikipedia/", b"/zim/other/")
+    result = discovery.check_kiwix_update(INSTALLED, fetch=fetcher(wrong_directory, metadata, []))
+    assert result["state"] == "unable_to_determine"
+    assert not result.get("candidate_url")
+    invalid = metadata.replace(b"sha-256", b"sha-1")
+    assert discovery.check_kiwix_update(
+        INSTALLED, fetch=fetcher(catalog, invalid, []))["state"] == "unable_to_determine"
+
+
+def test_ambiguous_same_host_mirrors_choose_exact_catalog_path_only():
+    catalog = feed(atom("2026-11"))
+    valid = metalink("2026-11")
+    extra = ("<url>https://download.kiwix.org/zim/other/" + FAMILY +
+             "_2026-11.zim</url>").encode()
+    metadata = valid.replace(b"</file>", extra + b"</file>")
+    result = discovery.check_kiwix_update(INSTALLED, fetch=fetcher(catalog, metadata, []))
+    assert result["state"] == "update_available"
+    assert result["candidate_url"] == ROOT + FAMILY + "_2026-11.zim"
