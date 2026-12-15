@@ -588,3 +588,23 @@ def test_mdwiki_update_uses_exact_maxi_family_not_video_or_other_wiki():
     assert result["candidate_sha256"] == "b" * 64
     assert result["candidate_bytes"] == 123456
     assert [kind for kind, _ in calls] == ["catalog", "metalink"]
+
+
+def test_metalink_failure_reports_specific_safe_reason_and_recovers():
+    catalog = feed(atom("2026-11"))
+    valid = metalink("2026-11")
+    cases = [
+        (valid.replace(b"sha-256", b"sha-1"), "Missing unambiguous SHA-256"),
+        (metalink("2026-10"), "Metalink file identity mismatch"),
+        (valid.replace(b"<size>123456</size>", b"<size>0</size>"), "Invalid ZIM size"),
+        (b"<html>secret-publisher-content</html>", "Expected Metalink4 document"),
+    ]
+    for invalid, reason in cases:
+        result = discovery.check_kiwix_update(INSTALLED, fetch=fetcher(catalog, invalid, []))
+        assert result["state"] == "unable_to_determine"
+        assert result["evidence"] == "Kiwix Metalink validation failed: " + reason
+        assert "secret-publisher-content" not in str(result)
+        assert not result.get("candidate_sha256")
+    result = discovery.check_kiwix_update(INSTALLED, fetch=fetcher(catalog, valid, []))
+    assert result["state"] == "update_available"
+    assert result["candidate_sha256"] == "b" * 64
