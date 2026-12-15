@@ -322,7 +322,7 @@ def test_failed_content_snapshot_can_recheck_and_restart_without_unpublishing(ap
     assert not structured_update_discovery.failed_content_base(
         sid, fields, live, dict(candidate, state="downloading"))
     monkeypatch.setattr(structured_update_discovery, "_content_digest",
-                        lambda url: (latest["sha256"], len(raw) + 2))
+                        lambda url, *, capture=None: (latest["sha256"], len(raw) + 2))
     check = request("/api/update-check", dict(source_id=sid, revision=catalog["revision"]))
     assert check["candidate_sha256"] == latest["sha256"]
     row = next(r for r in request("/api/sources")["sources"] if r["source_id"] == sid)
