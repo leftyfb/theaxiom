@@ -149,6 +149,7 @@ def inspect_metalink(raw, *, expected_filename, publisher_url=None):
 def parse_metalink(
     raw: bytes, *, expected_filename: str, preferred_host: str | None = None,
     catalog_metalink_url: str | None = None,
+    installed_source_url: str | None = None,
 ) -> dict[str, object]:
     """Validate a known Metalink4 file digest and HTTPS mirror without I/O."""
     if preferred_host is not None and preferred_host not in DOWNLOAD_HOSTS:
@@ -176,15 +177,31 @@ def parse_metalink(
         url for url in urls
         if preferred_host is None or urlsplit(url).hostname == preferred_host
     ))
-    if not approved and preferred_host and catalog_metalink_url:
+    if len(approved) != 1 and preferred_host and catalog_metalink_url:
         location = urlsplit(catalog_metalink_url)
-        if (location.scheme == "https" and location.hostname == preferred_host
-                and location.netloc in (preferred_host, preferred_host + ":443")
+        # The authenticated OPDS endpoint identifies the exact artifact path.
+        # Official Kiwix load-balancer aliases are interchangeable for this
+        # path only; retain the installed host for the downstream trust pin.
+        if (location.scheme == "https" and location.hostname in DOWNLOAD_HOSTS
+                and location.netloc in (location.hostname, location.hostname + ":443")
                 and not location.query and not location.fragment
                 and re.fullmatch(r"/zim/[a-zA-Z0-9._/-]+\.zim\.meta4", location.path)
                 and not any(part in {".", "..", ""} for part in location.path[1:].split("/"))
                 and location.path.rsplit("/", 1)[-1] == expected_filename + ".meta4"):
-            approved.append(location._replace(path=location.path.removesuffix(".meta4")).geturl())
+            canonical_path = location.path.removesuffix(".meta4")
+            installed = urlsplit(installed_source_url or "")
+            # Cross-alias reconstruction requires the independently verified
+            # installed archive's exact directory, not an arbitrary mirror path.
+            same_directory = (
+                installed.scheme == "https" and installed.hostname == preferred_host
+                and installed.netloc in (preferred_host, preferred_host + ":443")
+                and not installed.query and not installed.fragment
+                and installed.path.rsplit("/", 1)[0] == canonical_path.rsplit("/", 1)[0]
+            )
+            if same_directory or (not approved and location.hostname == preferred_host):
+                canonical = "https://" + preferred_host + canonical_path
+                if not approved or canonical in approved:
+                    approved = [canonical]
     if len(approved) != 1:
         raise MetalinkValidationError("No unique same-publisher ZIM URL in Metalink")
     return {
