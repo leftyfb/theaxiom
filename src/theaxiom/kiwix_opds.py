@@ -185,7 +185,7 @@ def parse_metalink(
         if (location.scheme == "https" and location.hostname in DOWNLOAD_HOSTS
                 and location.netloc in (location.hostname, location.hostname + ":443")
                 and not location.query and not location.fragment
-                and re.fullmatch(r"/zim/[a-zA-Z0-9._/-]+\\.zim\\.meta4", location.path)
+                and re.fullmatch(r"/zim/[a-zA-Z0-9._/-]+\.zim\.meta4", location.path)
                 and not any(part in {".", "..", ""} for part in location.path[1:].split("/"))
                 and location.path.rsplit("/", 1)[-1] == expected_filename + ".meta4"):
             canonical_path = location.path.removesuffix(".meta4")
