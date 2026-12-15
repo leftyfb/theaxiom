@@ -1,5 +1,5 @@
-"""Persistent reservations and serial execution for confirmed acquisitions."""
-from contextlib import closing, contextmanager
+"""Durable reservations and bounded cross-process acquisition scheduling."""
+from contextlib import closing, contextmanager, ExitStack
 import fcntl
 import json
 import logging
@@ -13,6 +13,11 @@ from . import storage_settings, source_activity, job_logging
 
 LOG = logging.getLogger(__name__)
 PENDING = ("queued", "running")
+DEFAULT_LIMIT = 2
+MAX_LIMIT = 4
+_CURRENT = threading.local()
+# These jobs can change serving identities or remove installed content.
+EXCLUSIVE_OPERATIONS = frozenset({"publish-update", "delete-files", "remove-source"})
 
 
 class Cancelled(ValueError):
@@ -42,7 +47,36 @@ def database():
             rollback_token TEXT PRIMARY KEY
         )""")
         db.execute("CREATE TABLE IF NOT EXISTS activity_outbox (event_id TEXT PRIMARY KEY, payload TEXT NOT NULL)")
+        db.execute("CREATE TABLE IF NOT EXISTS queue_preferences (key TEXT PRIMARY KEY, value INTEGER NOT NULL)")
+        db.execute("CREATE TABLE IF NOT EXISTS queue_deferrals (job_id TEXT PRIMARY KEY, ready_at REAL NOT NULL)")
+        db.execute("""CREATE TABLE IF NOT EXISTS direct_reservations (
+            id TEXT PRIMARY KEY, source_id TEXT UNIQUE NOT NULL, bytes INTEGER NOT NULL,
+            storage TEXT NOT NULL, exclusive INTEGER NOT NULL DEFAULT 0)""")
         yield db
+
+
+def _limit(db):
+    row = db.execute("SELECT value FROM queue_preferences WHERE key='concurrency'").fetchone()
+    if row is None:
+        return DEFAULT_LIMIT
+    value = row[0]
+    if type(value) is not int or not 1 <= value <= MAX_LIMIT:
+        raise ValueError("Invalid stored acquisition concurrency limit")
+    return value
+
+
+def concurrency_limit():
+    with database() as db:
+        return _limit(db)
+
+
+def set_concurrency_limit(value):
+    if type(value) is not int or not 1 <= value <= MAX_LIMIT:
+        raise ValueError(f"Download concurrency must be between 1 and {MAX_LIMIT}")
+    with database() as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("INSERT OR REPLACE INTO queue_preferences VALUES ('concurrency', ?)", (value,))
+    return value
 
 
 UPDATE_OPERATIONS = {"automatic-update", "download-update", "publish-update", "replacement"}
@@ -84,9 +118,18 @@ def enqueue(jobs, available, settings):
     """Reserve a complete batch atomically against current and pending space."""
     if not jobs:
         raise ValueError("Select a source eligible for batch download")
+    if len({job["source_id"] for job in jobs}) != len(jobs):
+        raise ValueError("A selected source already has a pending batch download")
     with database() as db:
         db.execute("BEGIN IMMEDIATE")
         pending = db.execute("SELECT source_id, bytes, storage FROM jobs WHERE state IN (?, ?)", PENDING).fetchall()
+        direct = _active_direct(db)
+        if available is not None and any(row["exclusive"] for row in direct):
+            raise ValueError("An acquisition with unknown size is using the storage reservation")
+        pending += direct
+        available = available() if callable(available) else available
+        if callable(settings):
+            settings = settings()
         snapshot = json.dumps(settings, sort_keys=True)
         if available is not None and any(row["storage"] != snapshot for row in pending):
             raise ValueError("Pending downloads must be resolved after a storage settings change")
@@ -128,6 +171,7 @@ def enqueue(jobs, available, settings):
             ids.append(job_id)
         db.execute("""DELETE FROM jobs WHERE state NOT IN ('queued', 'running') AND rowid NOT IN (
                       SELECT rowid FROM jobs ORDER BY rowid DESC LIMIT 100)""")
+        db.execute("DELETE FROM queue_deferrals WHERE job_id NOT IN (SELECT id FROM jobs WHERE state='queued')")
     flush_activity()
     return ids
 
@@ -177,6 +221,7 @@ def automatic_attempts():
 
 def cancel(job_id):
     with database() as db:
+        db.execute("BEGIN IMMEDIATE")
         job = db.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
         result = db.execute("""UPDATE jobs SET stop = 1,
             state = CASE WHEN state = 'queued' THEN 'cancelled' ELSE state END
@@ -201,31 +246,142 @@ def stopping(job_id):
         return bool(db.execute("SELECT stop FROM jobs WHERE id = ?", (job_id,)).fetchone()[0])
 
 
-def run_next(execute, shutdown):
-    """Run one job while holding a process-wide worker lock."""
-    lock = storage_settings.SETTINGS_PATH.with_name("acquisition-queue.lock")
-    lock.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with os.fdopen(os.open(lock, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600), "wb") as stream:
+@contextmanager
+def _claim_lock(job_id):
+    # Stable file identity across workers and processes. Never unlink a live
+    # lock: another process could otherwise open a different inode.
+    root = storage_settings.SETTINGS_PATH.with_name("acquisition-claims")
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if len(job_id) != 32 or any(c not in "0123456789abcdef" for c in job_id):
+        raise ValueError("Invalid acquisition job ID")
+    fd = os.open(root / (job_id + ".lock"), os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(fd)
+
+
+def _active_direct(db):
+    """Reap only leases whose owning process/thread no longer holds its lock."""
+    active = []
+    for row in db.execute("SELECT * FROM direct_reservations").fetchall():
         try:
-            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with _claim_lock(row["id"]):
+                db.execute("DELETE FROM direct_reservations WHERE id=?", (row["id"],))
         except BlockingIOError:
-            return False
+            active.append(row)
+    return active
+
+
+def direct_sources():
+    with database() as db:
+        db.execute("BEGIN IMMEDIATE")
+        return {row["source_id"] for row in _active_direct(db)}
+
+
+def direct_pending(source_id=None):
+    active = direct_sources()
+    return bool(active) if source_id is None else source_id in active
+
+
+@contextmanager
+def direct_acquisition(source_id, size, available, settings):
+    """Use the shared admission/reservation ledger for a direct adapter.
+
+    The caller transfers the guard to an asynchronous worker if applicable.
+    A queue executor already owns a durable slot and must not count twice.
+    An unknown size reserves all available space exclusively.
+    """
+    if getattr(_CURRENT, "source_id", None) == source_id:
+        yield
+        return
+    lease = uuid4().hex
+    snapshot = json.dumps(settings, sort_keys=True)
+    with _claim_lock(lease):
         with database() as db:
             db.execute("BEGIN IMMEDIATE")
-            job = db.execute("""SELECT jobs.* FROM jobs LEFT JOIN automatic_attempts ON jobs.id = job_id
-                                WHERE jobs.state IN (?, ?) AND coalesce(ready_at, 0) <= ?
-                                ORDER BY jobs.state = 'running' DESC, jobs.rowid LIMIT 1""",
-                             (*PENDING, time.time())).fetchone()
-            if job is None or shutdown.is_set():
-                return False
-            db.execute("UPDATE jobs SET state = 'running' WHERE id = ?", (job["id"],))
-            db.execute("UPDATE automatic_attempts SET state = 'running' WHERE job_id = ?", (job["id"],))
-            _activity(db, job, "update_started")
+            active = _active_direct(db)
+            pending = db.execute("SELECT * FROM jobs WHERE state IN (?, ?)", PENDING).fetchall()
+            running = [row for row in pending if row["state"] == "running"]
+            if any(row["source_id"] == source_id for row in pending + active):
+                raise BlockingIOError("This source already has a pending acquisition")
+            if (len(running) + len(active) >= _limit(db)
+                    or any(row["operation"] in EXCLUSIVE_OPERATIONS for row in running)
+                    or any(row["exclusive"] for row in active)):
+                raise BlockingIOError("Waiting for a download slot; retry when a slot is available")
+            if size is None and (pending or active):
+                raise BlockingIOError("Unknown-size acquisition requires exclusive storage availability")
+            if any(row["storage"] != snapshot for row in pending + active):
+                raise ValueError("Pending downloads must be resolved after a storage settings change")
+            free = available() if callable(available) else available
+            reservation = max(0, free) if size is None else size
+            if reservation < 0 or sum(row["bytes"] for row in pending + active) + reservation > free:
+                raise ValueError("Insufficient space after pending download reservations")
+            db.execute("INSERT INTO direct_reservations VALUES (?, ?, ?, ?, ?)",
+                       (lease, source_id, reservation, snapshot, int(size is None)))
+        try:
+            yield
+        finally:
+            with database() as db:
+                db.execute("DELETE FROM direct_reservations WHERE id=?", (lease,))
+
+
+def _claim(db, guards):
+    # BEGIN IMMEDIATE serializes the capacity decision and state transition.
+    # Running rows occupy capacity even after a process exits, until recovered.
+    # The per-job flock distinguishes a live executor from an orphan.
+    db.execute("BEGIN IMMEDIATE")
+    running = db.execute("SELECT id, source_id, operation FROM jobs WHERE state='running'").fetchall()
+    direct = _active_direct(db)
+    exclusive = (any(row["operation"] in EXCLUSIVE_OPERATIONS for row in running)
+                 or any(row["exclusive"] for row in direct))
+    sources = {row["source_id"] for row in running + direct}
+    candidates = db.execute("""SELECT jobs.* FROM jobs
+        LEFT JOIN automatic_attempts ON jobs.id = automatic_attempts.job_id
+        LEFT JOIN queue_deferrals ON jobs.id = queue_deferrals.job_id
+        WHERE jobs.state IN ('queued', 'running')
+          AND max(coalesce(automatic_attempts.ready_at, 0),
+                  coalesce(queue_deferrals.ready_at, 0)) <= ?
+        ORDER BY jobs.state = 'running' DESC, jobs.rowid""", (time.time(),)).fetchall()
+    limit = _limit(db)
+    for job in candidates:
+        if job["state"] == "queued":
+            if exclusive or len(running) + len(direct) >= limit or job["source_id"] in sources:
+                continue
+            if job["operation"] in EXCLUSIVE_OPERATIONS and (running or direct):
+                continue
+        try:
+            guards.enter_context(_claim_lock(job["id"]))
+        except BlockingIOError:
+            continue
+        db.execute("UPDATE jobs SET state = 'running', detail = '' WHERE id = ?", (job["id"],))
+        db.execute("DELETE FROM queue_deferrals WHERE job_id = ?", (job["id"],))
+        db.execute("UPDATE automatic_attempts SET state = 'running' WHERE job_id = ?", (job["id"],))
+        _activity(db, job, "update_started")
+        return job
+    return None
+
+
+def run_next(execute, shutdown):
+    """Claim one eligible job, retaining its exclusive ownership until exit."""
+    with ExitStack() as guards:
+        if shutdown.is_set():
+            return False
+        with database() as db:
+            job = _claim(db, guards)
+        if job is None:
+            return False
         flush_activity()
         diagnostic = job_logging.JobLog(job['source_id'], job['id'], job['operation'])
         diagnostic.progress('execution')
         try:
-            state, detail = execute(job, lambda: stopping(job["id"]), shutdown)
+            previous = getattr(_CURRENT, "source_id", None)
+            _CURRENT.source_id = job["source_id"]
+            try:
+                state, detail = execute(job, lambda: stopping(job["id"]), shutdown)
+            finally:
+                _CURRENT.source_id = previous
         except Cancelled:
             state, detail = "cancelled", ""
         except (OSError, ValueError) as exc:
@@ -240,6 +396,13 @@ def run_next(execute, shutdown):
             if deferred:
                 state = "queued"
             with database() as db:
+                db.execute("BEGIN IMMEDIATE")
+                if state == "queued" and not (deferred and job["operation"] == "automatic-update"):
+                    # Manual lock contention must not repeatedly monopolize
+                    # the oldest queue entry. Automatic eligibility keeps its
+                    # existing longer backoff in the digest ledger.
+                    db.execute("INSERT OR REPLACE INTO queue_deferrals VALUES (?, ?)",
+                               (job["id"], time.time() + (60 if deferred else 2)))
                 if deferred or state == "queued":
                     _activity(db, job, "update_deferred", detail=detail)
                 elif state in {"failed", "interrupted", "cancelled"}:
@@ -259,21 +422,26 @@ def start(execute, poll=None):
     shutdown = threading.Event()
 
     def run():
-        next_poll = 0
-        flush_activity()
         while not shutdown.is_set():
             try:
-                if poll is not None and time.monotonic() >= next_poll:
-                    next_poll = time.monotonic() + 60
-                    try:
-                        poll()
-                    except Exception as exc:
-                        job_logging.JobLog(None, None, "automatic-update-poll").failure(exc)
                 if run_next(execute, shutdown):
                     continue
-            except (OSError, sqlite3.Error) as exc:
+            except (OSError, sqlite3.Error, ValueError) as exc:
                 job_logging.JobLog(None, None, "batch-queue").failure(exc)
             shutdown.wait(2)
 
-    threading.Thread(target=run, daemon=True, name="batch-acquisition").start()
+    def poll_updates():
+        while not shutdown.is_set():
+            try:
+                poll()
+            except Exception as exc:
+                job_logging.JobLog(None, None, "automatic-update-poll").failure(exc)
+            shutdown.wait(60)
+
+    # A single database admission limit governs every worker, including
+    # workers in a second process. Reducing it drains existing work.
+    for number in range(MAX_LIMIT):
+        threading.Thread(target=run, daemon=True, name=f"batch-acquisition-{number+1}").start()
+    if poll is not None:
+        threading.Thread(target=poll_updates, daemon=True, name="automatic-update-poll").start()
     return shutdown

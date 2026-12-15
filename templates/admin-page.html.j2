@@ -911,6 +911,7 @@ function nestedSummary(card, kind, text, percent) {
       {% if page == "settings" %}<nav class="settings-subnav" aria-label="Settings sections">
         <a href="#library-overview-title">Overview</a>
         <a href="#update-schedule-title">Update schedule</a>
+        <a href="#acquisition-preferences">Downloads</a>
         <a href="#storage-settings">Storage</a>
         {% if password_change_enabled %}<a href="#admin-password">Administrator access</a>{% endif %}
       </nav>{% endif %}
@@ -978,6 +979,18 @@ function nestedSummary(card, kind, text, percent) {
       <p>Pause new unattended downloads without changing metadata checks or manual actions. Transfers already started can finish and activate, even after the maintenance window closes.</p>
       <button type="button" class="button" id="automatic-update-pause" disabled>Loading pause status…</button>
       <p id="automatic-update-feedback" role="status"></p>
+    </section>
+    <section class="settings-panel" id="acquisition-preferences" aria-labelledby="acquisition-preferences-title">
+      <h2 id="acquisition-preferences-title">Downloads</h2>
+      <p>Set the maximum number of independent acquisition jobs that can run at once. The default is two. Reducing the limit lets active jobs finish without cancelling them.</p>
+      <form id="acquisition-preferences-form">
+        <fieldset id="acquisition-preferences-fields" disabled>
+          <label for="acquisition-concurrency">Concurrent downloads</label>
+          <input id="acquisition-concurrency" type="number" min="1" max="4" step="1" required value="2">
+          <div class="settings-actions"><button class="button" type="submit">Save download preferences</button></div>
+        </fieldset>
+      </form>
+      <p id="acquisition-preferences-feedback" role="status" aria-live="polite">Loading download preferences…</p>
     </section>
     <section class="settings-panel" id="storage-settings" aria-labelledby="storage-title">
       <h2 id="storage-title">Storage preferences</h2>
@@ -3504,7 +3517,7 @@ function nestedSummary(card, kind, text, percent) {
         feedback.replaceChildren('Source profiles changed. ', reload);
       };
       const queueStates = {
-        queued: 'Waiting to download', running: 'Downloading', failed: 'Batch download failed',
+        queued: 'Waiting for a download slot', running: 'Preparing / downloading', failed: 'Batch download failed',
         cancelled: 'Batch download cancelled', interrupted: 'Batch download interrupted'
       };
       async function batchRequest(payload) {
@@ -5964,7 +5977,8 @@ function nestedSummary(card, kind, text, percent) {
             state = 'active';
             label = activeStates.includes(replacement.state) ? replacement.state : job.state;
             label = label[0].toUpperCase() + label.slice(1);
-            if (job?.operation === 'publish-update') label = 'Publication ' + label.toLowerCase();
+            if (job?.state === 'queued') label = job.operation === 'publish-update' ? 'Publication queued' : 'Waiting for a download slot';
+            else if (job?.operation === 'publish-update') label = 'Publication ' + label.toLowerCase();
           } else if (verified) { state = 'staged'; if (replacement.state === 'rolled_back') label = 'Rolled back · verified update retained'; }
           else if (replacement.state === 'equivalent') { state = 'failed'; label = 'Dataset unchanged · finish cleanup on source card'; }
           else if (failedStates.includes(replacement.state)) {
@@ -6140,7 +6154,9 @@ function nestedSummary(card, kind, text, percent) {
               const status = cell(tr);
               status.append(node('span', row.label, 'badge'));
               if (problems) line(status,row.evidence);
-              if (state==='active') {
+              if (state==='active' && row.job?.state==='queued') {
+                line(status,row.job.detail);
+              } else if (state==='active') {
                 const transfer = transferStatus(row.documentProgress || row.replacement,true) ||
                   transferStatus({state:row.job?.operation==='publish-update'?'publishing':'preparing'});
                 if (transfer) {
@@ -6512,6 +6528,36 @@ function nestedSummary(card, kind, text, percent) {
       schedule().catch(error => { feedback.textContent = error.message; });
     })();
   </script>
+  <script id="acquisition-preferences-script">
+    (() => {
+      const form = document.getElementById('acquisition-preferences-form');
+      const fieldset = document.getElementById('acquisition-preferences-fields');
+      const limit = document.getElementById('acquisition-concurrency');
+      const feedback = document.getElementById('acquisition-preferences-feedback');
+      async function request(body) {
+        const response = await axiomFetch('/api/acquisition-preferences', body === undefined ? {cache:'no-store'} : {
+          method:'POST', headers:{...(window.axiomCsrfHeaders?.() || {}),'Content-Type':'application/json'},
+          body:JSON.stringify(body)
+        });
+        const result = await axiomResponseJson(response);
+        if (!response.ok) throw new Error(result.error || 'Download preferences unavailable');
+        limit.max = result.maximum;
+        limit.value = result.concurrency;
+      }
+      request().then(() => {fieldset.disabled=false; feedback.textContent='Saved download preferences loaded.';})
+        .catch(error => {feedback.textContent=error.message;});
+      form.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (!form.reportValidity()) return;
+        fieldset.disabled=true;
+        try {
+          await request({concurrency:Number(limit.value)});
+          feedback.textContent='Download preferences saved.';
+        } catch(error) {feedback.textContent=error.message;}
+        finally {fieldset.disabled=false;}
+      });
+    })();
+  </script>
   <script id="storage-settings-script">
     (() => {
       const byId = (id) => document.getElementById(id);
@@ -6764,8 +6810,8 @@ function nestedSummary(card, kind, text, percent) {
         const detail=document.createElement('p');
         detail.textContent=(row.installed_edition||'Installed edition unknown')+(row.candidate_edition?' → '+row.candidate_edition:'')+' · '+row.label;
         li.append(detail);
-        const transfer=transferStatus(row.transfer,true) ||
-          (['queued','running'].includes(row.state) ? transferStatus({state:'preparing'}) : null);
+        const transfer=row.state==='queued' ? null : transferStatus(row.transfer,true) ||
+          (row.state==='running' ? transferStatus({state:'preparing'}) : null);
         if(transfer){
           const p=document.createElement('p');p.textContent=transfer.text;li.append(p);
         const progress=document.createElement('progress');

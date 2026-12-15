@@ -241,10 +241,12 @@ def queue(provider, parent_id, revision, ids=None, *, replacing=False, checking=
     settings = storage_settings.load_settings()
     if checking:
         return dict(queued=len(acquisition_queue.enqueue(batch, None, settings)))
-    sample = storage.inspect_storage(settings, formats=tuple(sorted({job["configuration"]["candidate"]["format"] for job in batch})))
-    if not sample["write_ready"]:
-        raise ValueError("Configured storage is not ready for acquisition")
-    ids = acquisition_queue.enqueue(batch, max(0, sample["free_bytes"] - settings["minimum_free_bytes"]), settings)
+    def available():
+        sample = storage.inspect_storage(settings, formats=tuple(sorted({job["configuration"]["candidate"]["format"] for job in batch})))
+        if not sample["write_ready"]:
+            raise ValueError("Configured storage is not ready for acquisition")
+        return max(0, sample["free_bytes"] - settings["minimum_free_bytes"])
+    ids = acquisition_queue.enqueue(batch, available, settings)
     return dict(queued=len(ids))
 
 
@@ -323,87 +325,94 @@ def _execute_job(job, payload, stopping, shutdown, *, catalog, acquire, progress
             raise ValueError("Catalog item configuration changed")
         if stopping() or shutdown.is_set():
             raise acquisition_queue.Cancelled()
-        resolver = getattr(PROVIDERS[provider], "resolve_candidate", None)
-        if resolver and kind != "pdf":
-            progress("connecting", 0, None)
-            candidate = resolver(item, candidate)
-        if previous and previous.get("source_url") != candidate["source_url"]:
-            raise ValueError("Installed item original URL differs")
-        def stop():
-            return stopping() or shutdown.is_set()
-        if stop():
-            raise acquisition_queue.Cancelled()
+    resolver = getattr(PROVIDERS[provider], "resolve_candidate", None)
+    if resolver and kind != "pdf":
+        progress("connecting", 0, None)
+        candidate = resolver(item, candidate)
+    if previous and previous.get("source_url") != candidate["source_url"]:
+        raise ValueError("Installed item original URL differs")
+    def stop():
+        return stopping() or shutdown.is_set()
+    if stop():
+        raise acquisition_queue.Cancelled()
 
-        def transfer(config, fields, *, replacing=False):
-            if kind == "pdf":
-                return acquire(sid, record or {"profile": candidate, "configuration": config},
-                    config, snapshot["revision"], False, fields, adding=record is None,
-                    stop=stop, activity_trigger="batch", store=store, stream_limit=maximum,
-                    before_commit=check_review if replacing else None, progress=progress)
-            def attempt():
-                progress("connecting", 0, None)
-                size = config.get("expected_size_bytes")
-                return catalog_asset.download(sid, kind, config["source_url"],
-                    expected_size=int(size) if size else None,
-                    expected_sha256=config.get("sha256") or None, stop=stop, progress=progress)
-            def retry(count, delay, error):
-                progress("retrying", 0, None, retry=count, delay=delay)
-            artifact = pdf_transport.run_with_download_retries(attempt, stopped=stop, on_retry=retry)
-            progress("installing", artifact["bytes"], artifact["bytes"])
+    def transfer(config, fields, *, replacing=False):
+        if kind == "pdf":
+            return acquire(sid, record or {"profile": candidate, "configuration": config},
+                config, snapshot["revision"], False, fields, adding=record is None,
+                stop=stop, activity_trigger="batch", store=store, stream_limit=maximum,
+                before_commit=check_review if replacing else None, progress=progress)
+        def attempt():
+            progress("connecting", 0, None)
+            size = config.get("expected_size_bytes")
+            return catalog_asset.download(sid, kind, config["source_url"],
+                expected_size=int(size) if size else None,
+                expected_sha256=config.get("sha256") or None, stop=stop, progress=progress)
+        def retry(count, delay, error):
+            progress("retrying", 0, None, retry=count, delay=delay)
+        artifact = pdf_transport.run_with_download_retries(attempt, stopped=stop, on_retry=retry)
+        progress("installing", artifact["bytes"], artifact["bytes"])
+        with publication.LOCK:
             if stop():
                 raise acquisition_queue.Cancelled()
             check_review()
             if storage_settings.load_settings() != settings:
                 raise ValueError("Catalog asset storage settings changed")
+            latest = store.get()
+            current = next((row for row in latest["sources"] if row["source_id"] == sid), None)
+            if current != record:
+                raise ValueError("Catalog item configuration changed during transfer")
             fields.update(expected_size_bytes=str(artifact["bytes"]), sha256=artifact["sha256"])
-            store.mutate("add" if record is None else "edit", sid, fields, snapshot["revision"],
+            store.mutate("add" if record is None else "edit", sid, fields, latest["revision"],
                          activity_action="updated" if replacing else "downloaded", activity_trigger="batch")
 
-        if checking:
-            old = pin(record)
-            if not _ready(old, verify=True):
-                raise ValueError("Previously installed document failed verification")
+    if checking:
+        old = pin(record)
+        if not _ready(old, verify=True):
+            raise ValueError("Previously installed document failed verification")
+        digest, size = catalog_content_check.inspect(candidate["source_url"], maximum,
+            stopped=stop, format_name=kind, progress=progress)
+        if stopping() or shutdown.is_set():
+            raise acquisition_queue.Cancelled()
+        check_review()
+        catalog_content_check.save(record, item, digest, size)
+        return "completed", "Content differs; update available" if digest != old["sha256"] else "Content unchanged"
+    if replacing:
+        old = pin(record)
+        if not _ready(old, verify=True):
+            raise ValueError("Previously installed document failed verification")
+        if check_first:
             digest, size = catalog_content_check.inspect(candidate["source_url"], maximum,
                 stopped=stop, format_name=kind, progress=progress)
+            check_review()
             if stopping() or shutdown.is_set():
                 raise acquisition_queue.Cancelled()
-            check_review()
             catalog_content_check.save(record, item, digest, size)
-            return "completed", "Content differs; update available" if digest != old["sha256"] else "Content unchanged"
-        if replacing:
-            old = pin(record)
-            if not _ready(old, verify=True):
-                raise ValueError("Previously installed document failed verification")
-            if check_first:
-                digest, size = catalog_content_check.inspect(candidate["source_url"], maximum,
-                    stopped=stop, format_name=kind, progress=progress)
-                check_review()
-                if stopping() or shutdown.is_set():
-                    raise acquisition_queue.Cancelled()
-                catalog_content_check.save(record, item, digest, size)
-                if digest == old["sha256"] and item == previous_item:
-                    return "completed", "Content unchanged; already up to date"
-                candidate = dict(candidate, sha256=digest, expected_size_bytes=str(size))
-            # Download and verify under a fresh, unpinned candidate. The old
-            # content-addressed document remains the serving pin until commit.
-            transfer(candidate, dict(candidate), replacing=True)
+            if digest == old["sha256"] and item == previous_item:
+                return "completed", "Content unchanged; already up to date"
+            candidate = dict(candidate, sha256=digest, expected_size_bytes=str(size))
+        # Download and verify under a fresh, unpinned candidate. The old
+        # content-addressed document remains the serving pin until commit.
+        transfer(candidate, dict(candidate), replacing=True)
+        with publication.LOCK:
+            check_review()
             item_catalog.commit_reviewed(provider, previous_item, item)
-            new = pin(records(provider).get(sid))
-            if not _ready(new, verify=True):
-                raise ValueError("Replacement document failed verification")
-            if old["filename"] != new["filename"]:
-                try:
-                    with pdf_source.downloaded_documents(sid, kind, max_bytes=maximum) as (directory, files):
-                        for name, stream, _ in files:
-                            if name == old["filename"]:
-                                pdf_source.unlink_managed_file(directory, stream, name)
-                        os.fsync(directory)
-                except (OSError, ValueError):
-                    LOG.exception("Verified catalog update committed; superseded file cleanup failed")
-                    return "completed", "Updated; superseded file cleanup failed"
-            return "completed", "Updated; publication preserved"
-        config = previous if record else candidate
-        transfer(config, {} if record else dict(candidate))
+        new = pin(records(provider).get(sid))
+        if not _ready(new, verify=True):
+            raise ValueError("Replacement document failed verification")
+        if old["filename"] != new["filename"]:
+            try:
+                with pdf_source.downloaded_documents(sid, kind, max_bytes=maximum) as (directory, files):
+                    for name, stream, _ in files:
+                        if name == old["filename"]:
+                            pdf_source.unlink_managed_file(directory, stream, name)
+                    os.fsync(directory)
+            except (OSError, ValueError):
+                LOG.exception("Verified catalog update committed; superseded file cleanup failed")
+                return "completed", "Updated; superseded file cleanup failed"
+        return "completed", "Updated; publication preserved"
+    config = previous if record else candidate
+    transfer(config, {} if record else dict(candidate))
     return "completed", ""
 
 

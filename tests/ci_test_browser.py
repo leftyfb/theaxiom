@@ -1103,7 +1103,7 @@ def exercise(browser, base, name, viewport, artifacts):
         page.get_by_role("button", name="Start downloads").click()
         queued_card = page.locator(f'.source-card[data-source-id="{sid}"]')
         expect(page.get_by_text("Batch downloads", exact=True)).to_have_count(0)
-        expect(queued_card.locator("[data-batch-status]")).to_have_text("Waiting to download")
+        expect(queued_card.locator("[data-batch-status]")).to_have_text("Waiting for a download slot")
         if not queued_card.evaluate("(card) => card.open"):
             queued_card.locator(".source-header").click()
         queued_card.get_by_role("button", name="Cancel queued download").click()
@@ -3186,7 +3186,8 @@ def exercise_batch_update_journey(browser, viewport):
         expect(review.get_by_text("OSM World · Publication completed")).to_be_visible()
         # Live refresh: automatic job appears without navigating or submitting.
         jobs.insert(0, {"source_id": "second", "operation": "automatic-update", "state": "queued"})
-        expect(review.locator('[data-update-state="active"] .badge')).to_have_text("Queued", timeout=12000)
+        expect(review.locator('[data-update-state="active"] .badge')).to_have_text("Waiting for a download slot", timeout=12000)
+        expect(review.locator('[data-update-state="active"] progress')).to_have_count(0)
         jobs[0]["state"] = "failed"
         jobs[0]["detail"] = "fixture failure"
         problem = review.locator('[data-update-state="failed"]')

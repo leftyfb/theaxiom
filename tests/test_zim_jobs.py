@@ -21,6 +21,7 @@ def join_worker():
 
 
 def test_distinct_zim_downloads_run_concurrently_and_duplicate_is_rejected(disk):
+    config = CONFIG | {"expected_size_bytes": str(len(fixture_bytes()))}
     entered = {sid: threading.Event() for sid in ("ready", "other")}
     release = threading.Event()
 
@@ -32,16 +33,16 @@ def test_distinct_zim_downloads_run_concurrently_and_duplicate_is_rejected(disk)
 
     with patch.object(zim_source, "download_resumable", download):
         try:
-            assert zim_jobs.start("ready", CONFIG)["accepted"]
+            assert zim_jobs.start("ready", config)["accepted"]
             assert entered["ready"].wait(5)
             job = zim_jobs.status("ready")
             assert job["active"] and job["configuration"]["sha256"] == ""
-            assert zim_jobs.start("other", CONFIG)["accepted"]
+            assert zim_jobs.start("other", config)["accepted"]
             assert entered["other"].wait(5)
             assert zim_jobs.status("other")["active"]
             assert zim_jobs.status("ready")["active"]
             with pytest.raises(BlockingIOError):
-                zim_jobs.start("ready", CONFIG)
+                zim_jobs.start("ready", config)
         finally:
             release.set()
         join_worker()
@@ -50,10 +51,10 @@ def test_distinct_zim_downloads_run_concurrently_and_duplicate_is_rejected(disk)
     assert zim_jobs.status("other")["state"] == "completed"
     from theaxiom import source_activity
     assert {event["source_id"] for event in source_activity.query(action="downloaded")["events"]} == {"ready", "other"}
-    assert zim_jobs.installed(job, CONFIG)["bytes"] == len(fixture_bytes())
-    assert not zim_jobs.installed(job, CONFIG | {"source_url": "https://example.org/other.zim"})
+    assert zim_jobs.installed(job, config)["bytes"] == len(fixture_bytes())
+    assert not zim_jobs.installed(job, config | {"source_url": "https://example.org/other.zim"})
     with pytest.raises(ValueError, match="already installed"):
-        zim_jobs.start("ready", CONFIG)
+        zim_jobs.start("ready", config)
 
 
 def test_interrupted_job_recovers_paused_without_retry(disk):
