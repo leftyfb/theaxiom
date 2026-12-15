@@ -2967,6 +2967,7 @@ def exercise_batch_update_journey(browser, viewport):
     calls = []
     checks = []
     pause_calls = []
+    restart_calls = []
     paused = False
     for source in sources:
         source.update(installed_verified=True, installed_edition="2026-10",
@@ -3038,6 +3039,12 @@ def exercise_batch_update_journey(browser, viewport):
                 sources[0]["update_check"] = {"state": "up_to_date"}
                 sources[0]["installed_edition"] = "2026-11"
             route.fulfill(status=202, json={"queued": {"first": "fixture-job"}, "rejected": {}})
+        elif path == "action":
+            data = route.request.post_data_json
+            restart_calls.append(data)
+            sources[1]["replacement"] = {"state": "downloading", "downloaded_bytes": 512,
+                                         "expected_bytes": 2048}
+            route.fulfill(status=202, json={"accepted": True})
         elif path == "update-check":
             data = route.request.post_data_json
             checks.append(data)
@@ -3197,6 +3204,25 @@ def exercise_batch_update_journey(browser, viewport):
             {"operation": "download-update", "revision": 1, "selection": {"first": digest}},
             {"operation": "publish-update", "revision": 1, "selection": {"first": digest}},
         ]
+        # A reviewed failed snapshot can restart in place; ordinary failures keep Review.
+        sources[1]["replacement"] = {"state": "failed", "can_recheck_content": True,
+                                     "error": "fixture checksum mismatch"}
+        failed_row = review.locator('[data-update-state="failed"]')
+        restart = review.get_by_role("button", name="Restart with checked file for Second archive")
+        expect(failed_row.get_by_role("link", name="Review")).to_be_visible(timeout=12000)
+        expect(restart).to_have_count(0)
+        sources[1]["replacement"]["restart_sha256"] = digest
+        expect(restart).to_be_visible(timeout=12000)
+        expect(failed_row.get_by_role("link", name="Review")).to_have_count(0)
+        restart.click()
+        expect(review.get_by_role("progressbar", name="Download progress for Second archive")).to_have_js_property("value", 25)
+        assert restart_calls == [{"source_id": "second", "revision": 1,
+                                  "action": "zim-replacement-restart", "snapshot_sha256": digest,
+                                  "confirm_restart": True}]
+        expect(page).to_have_url("http://fixture.local/admin/updates")
+        sources[1]["replacement"] = None
+        expect(review.locator('[data-update-item-action="second"]')).to_have_text("Download", timeout=12000)
+        review.locator('[data-update-state="available"] summary').evaluate("(node) => { node.parentElement.open = true; }")
         review.get_by_role("link", name="Source details for Second archive").click()
         expect(page).to_have_url("http://fixture.local/admin/sources#source-second")
         expect(page.locator("#source-second")).to_have_attribute("open", "")
