@@ -6288,7 +6288,7 @@ function nestedSummary(card, kind, text, percent) {
           return Number.isFinite(ms) ? ms : null;
         };
         const events=jobs.filter(j=>['download-update','publish-update','automatic-update'].includes(j.operation) &&
-          !activeStates.includes(j.state)).map(job=>({
+          !activeStates.includes(j.state)).slice(0,50).map(job=>({
             timestamp:Number.isFinite(job.finished_at) && job.finished_at > 0 ? job.finished_at*1000 : null,
             title:job.title||job.source_id,
             status:({'download-update':'Download','publish-update':'Publication','automatic-update':'Automatic update'})[job.operation]+' '+job.state,

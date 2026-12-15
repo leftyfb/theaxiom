@@ -209,13 +209,20 @@ def status():
             """SELECT jobs.id, source_id, title, operation, bytes, state, stop, detail, configuration,
                    CASE WHEN operation IN ('download-update', 'automatic-update') AND json_valid(configuration) THEN json_extract(configuration, '$.base.sha256') END AS base_sha256,
                    CASE WHEN operation = 'publish-update' AND json_valid(configuration) THEN json_extract(configuration, '$.sha256') END AS target_sha256,
-                   history.finished_at
+                   history.finished_at, history.job_id AS history_id,
+                   history.old_edition, history.new_edition
             FROM jobs LEFT JOIN job_history history ON jobs.id=history.job_id ORDER BY jobs.rowid DESC"""):
             result = dict(row)
             configuration = result.pop("configuration")
+            history_id = result.pop("history_id")
             if row["operation"] in UPDATE_OPERATIONS:
-                old, new = _history_editions(db, row["id"], json.loads(configuration))
-                result.update(old_edition=old, new_edition=new)
+                if history_id is None:
+                    config = json.loads(configuration)
+                    result.update(old_edition=source_activity.edition_label(config.get("original", {}).get("edition")),
+                                  new_edition=source_activity.edition_label(config.get("fields", {}).get("edition")))
+            else:
+                for key in ("old_edition", "new_edition"):
+                    result.pop(key)
             rows.append(result)
         return rows
 
