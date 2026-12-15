@@ -263,3 +263,85 @@ def test_abandoned_direct_reservation_is_reclaimed():
                    ("a"*32, "orphan", 100, "{}", 0))
     assert not acquisition_queue.direct_pending()
     acquisition_queue.enqueue([job("orphan", 100)], 100, {})
+
+
+def test_cross_process_actual_overlapping_transfers():
+    import os
+    import queue
+    import subprocess
+    import sys
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    arrived = queue.Queue()
+    release = threading.Event()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"a")
+            self.wfile.flush()
+            arrived.put(self.path)
+            if release.wait(timeout=15):
+                self.wfile.write(b"b")
+
+        def log_message(self, *_):
+            pass
+
+    first, second, third = acquisition_queue.enqueue(
+        [job("first", 2), job("second", 2), job("third", 2)], 20, {})
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        script = """
+import sys, threading, urllib.request
+from theaxiom import acquisition_queue
+def execute(row, stopping, shutdown):
+    with urllib.request.urlopen(sys.argv[1] + '/' + row['source_id'], timeout=15) as response:
+        assert response.read() == b'ab'
+    return 'completed', ''
+print(acquisition_queue.run_next(execute, threading.Event()))
+"""
+        env = dict(os.environ, THEAXIOM_STORAGE_SETTINGS=str(storage_settings.SETTINGS_PATH))
+        command = [sys.executable, "-c", script, f"http://127.0.0.1:{server.server_port}"]
+        processes = []
+        try:
+            processes = [subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                         for _ in range(2)]
+            assert {arrived.get(timeout=10), arrived.get(timeout=10)} == {"/first", "/second"}
+            limited = subprocess.run(command, env=env, capture_output=True, timeout=10, check=True)
+            assert limited.stdout.strip() == b"False"
+            acquisition_queue.cancel(third)
+        finally:
+            release.set()
+            for process in processes:
+                try:
+                    stdout, stderr = process.communicate(timeout=20)
+                    assert process.returncode == 0, stderr
+                    assert stdout.strip() == b"True"
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+                        process.wait()
+            server.shutdown()
+            thread.join(timeout=5)
+    assert {row["id"]: row["state"] for row in acquisition_queue.status()} == {
+        first: "completed", second: "completed", third: "cancelled"}
+
+
+def test_exclusive_mutation_waits_for_live_download():
+    download, publish = acquisition_queue.enqueue([
+        job("first", 10), dict(job("second", 0), operation="publish-update")], 100, {})
+    shutdown = threading.Event()
+    def execute(row, *_):
+        assert row["id"] == download
+        assert not acquisition_queue.run_next(lambda *_: pytest.fail("conflicting mutation"), shutdown)
+        return "completed", ""
+    assert acquisition_queue.run_next(execute, shutdown)
+    def mutation(row, *_):
+        assert row["id"] == publish
+        acquisition_queue.enqueue([job("third", 10)], 100, {})
+        assert not acquisition_queue.run_next(lambda *_: pytest.fail("download during mutation"), shutdown)
+        return "completed", ""
+    assert acquisition_queue.run_next(mutation, shutdown)

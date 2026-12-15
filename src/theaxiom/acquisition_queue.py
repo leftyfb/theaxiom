@@ -128,6 +128,8 @@ def enqueue(jobs, available, settings):
             raise ValueError("An acquisition with unknown size is using the storage reservation")
         pending += direct
         available = available() if callable(available) else available
+        if callable(settings):
+            settings = settings()
         snapshot = json.dumps(settings, sort_keys=True)
         if available is not None and any(row["storage"] != snapshot for row in pending):
             raise ValueError("Pending downloads must be resolved after a storage settings change")
@@ -272,10 +274,15 @@ def _active_direct(db):
     return active
 
 
-def direct_pending():
+def direct_sources():
     with database() as db:
         db.execute("BEGIN IMMEDIATE")
-        return bool(_active_direct(db))
+        return {row["source_id"] for row in _active_direct(db)}
+
+
+def direct_pending(source_id=None):
+    active = direct_sources()
+    return bool(active) if source_id is None else source_id in active
 
 
 @contextmanager

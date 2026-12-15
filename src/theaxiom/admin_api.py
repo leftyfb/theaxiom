@@ -607,7 +607,7 @@ def _acquire_document(sid, record, config, revision, is_epub, fields, *, adding=
 def _acquire_document_impl(sid, record, config, revision, is_epub, fields, *, adding=False,
                       auto_title=False, stop=None, activity_trigger="manual", store=None, stream_limit=None, before_commit=None,
                       progress=None, diagnostic=None, report=None):
-    """Acquire and commit a document using the caller's publication lock."""
+    """Transfer independently, then commit only against the unchanged source."""
     store = SOURCE_CATALOG if store is None else store
     stopping = stop or (lambda: False)
     stop_options = {"stop": stop} if stop else {}
@@ -619,6 +619,20 @@ def _acquire_document_impl(sid, record, config, revision, is_epub, fields, *, ad
     if stopping():
         raise acquisition_queue.Cancelled()
     settings = storage_settings.load_settings()
+
+    def current_revision():
+        latest = store.get()
+        existing = next((row for row in latest["sources"] if row["source_id"] == sid), None)
+        if (adding and existing is not None) or (not adding and existing != record):
+            raise catalog_store.RevisionConflict("Source changed during document acquisition")
+        if store is SOURCE_CATALOG and publication.load().get(sid, False):
+            raise ValueError("Unpublish source before downloading")
+        if storage_settings.load_settings() != settings:
+            raise ValueError("Document storage settings changed during acquisition")
+        return latest["revision"]
+
+    with publication.LOCK:
+        current_revision()
 
     catalog_transfer = progress is not None
     progress = progress or report
@@ -692,14 +706,16 @@ def _acquire_document_impl(sid, record, config, revision, is_epub, fields, *, ad
                                                 "Capability could not be established; policy unchanged.")
     if config.get("update_policy") == "recommend" and capability["recommended_policy"]:
         fields["update_policy"] = capability["recommended_policy"]
-    if before_commit:
+    with publication.LOCK:
         if stopping():
             raise acquisition_queue.Cancelled()
-        before_commit()
-    diagnostic.progress("publication")
-    updated = store.mutate("add" if adding else "edit", sid, fields, revision,
-                           activity_action="updated" if before_commit else "downloaded",
-                           activity_trigger=activity_trigger)
+        revision = current_revision()
+        if before_commit:
+            before_commit()
+        diagnostic.progress("publication")
+        updated = store.mutate("add" if adding else "edit", sid, fields, revision,
+                               activity_action="updated" if before_commit else "downloaded",
+                               activity_trigger=activity_trigger)
     try:
         document_capability.save(next(row for row in updated["sources"] if row["source_id"] == sid), capability)
     except (OSError, ValueError):
@@ -790,8 +806,9 @@ def _reviewed_update_fields(update, reviewed_digest):
 
 def _document_pending(sid):
     try:
-        return any(job["source_id"] == sid and job["state"] in acquisition_queue.PENDING
-                   for job in acquisition_queue.status())
+        return (acquisition_queue.direct_pending(sid) or
+                any(job["source_id"] == sid and job["state"] in acquisition_queue.PENDING
+                    for job in acquisition_queue.status()))
     except (OSError, sqlite3.Error) as exc:
         raise catalog_store.RevisionConflict("Document queue unavailable") from exc
 
@@ -1175,7 +1192,7 @@ def _poll_automatic_updates():
                     else:
                         job = _document_update_job(record, digest, "automatic-update", previous=previous)
                     settings = storage_settings.load_settings()
-                    available = _batch_available(settings, {config["format"]}) if job["bytes"] else None
+                    available = (lambda: _batch_available(settings, {config["format"]})) if job["bytes"] else None
                     current_now = datetime.now(update_schedule.timezone())
                     if (update_schedule.automatic_paused() or not update_discovery_config.window_open(config, current_now)
                             or not update_discovery_config.current_unattended_evidence(config, current_now, evidence)):
@@ -1219,7 +1236,7 @@ def _poll_automatic_updates():
                 if redownload_after:
                     job["configuration"]["redownload_after"] = redownload_after
                 settings = storage_settings.load_settings()
-                available = _batch_available(settings, {config["format"]}) if not rollback_retry else None
+                available = (lambda: _batch_available(settings, {config["format"]})) if not rollback_retry else None
                 current_now = datetime.now(update_schedule.timezone())
                 if (update_schedule.automatic_paused() or not update_discovery_config.window_open(config, current_now)
                         or not update_discovery_config.current_unattended_evidence(config, current_now, evidence)):
@@ -1562,6 +1579,33 @@ def _execute_batch_job(job, stopping, shutdown):
     def stop_document():
         return stopping() or shutdown.is_set()
 
+    if operation in {"pdf", "epub"}:
+        with publication.LOCK:
+            settings = storage_settings.load_settings()
+            if settings != json.loads(job["storage"]):
+                raise ValueError("Storage settings changed; review and queue again")
+            catalog = SOURCE_CATALOG.get()
+            record = next((item for item in catalog["sources"] if item["source_id"] == sid), None)
+            if not record or (operation != "download-update" and record["configuration"] != config):
+                raise ValueError("Source configuration changed; review the catalog before retrying")
+            if stopping():
+                raise acquisition_queue.Cancelled()
+            if recovering:
+                return "interrupted", "Document transfer stopped; review the source before queuing again"
+            _batch_job(record, publication.load())
+            if _batch_available(settings, {kind}) < job["bytes"]:
+                raise ValueError("Free space fell below the reserved download size")
+            if shutdown.is_set():
+                return "running", ""
+        try:
+            _acquire_document(sid, record, config, catalog["revision"], operation == "epub",
+                              {}, stop=stop_document, activity_trigger="batch")
+        except acquisition_queue.Cancelled:
+            if shutdown.is_set() and not stopping():
+                return "running", ""
+            raise
+        return "completed", ""
+
     with publication.LOCK:
         settings = storage_settings.load_settings()
         if settings != json.loads(job["storage"]):
@@ -1577,24 +1621,6 @@ def _execute_batch_job(job, stopping, shutdown):
                 is_published = _publish_queued_update(sid, config, recovering, activity_trigger="batch")
             except BlockingIOError:
                 return "running" if recovering else "queued", ""
-        elif operation in {"pdf", "epub"}:
-            if stopping():
-                raise acquisition_queue.Cancelled()
-            if recovering:
-                return "interrupted", "Document transfer stopped; review the source before queuing again"
-            _batch_job(record, publication.load())
-            if _batch_available(settings, {kind}) < job["bytes"]:
-                raise ValueError("Free space fell below the reserved download size")
-            if shutdown.is_set():
-                return "running", ""
-            try:
-                _acquire_document(sid, record, config, catalog["revision"], operation == "epub",
-                                  {}, stop=stop_document, activity_trigger="batch")
-            except acquisition_queue.Cancelled:
-                if shutdown.is_set() and not stopping():
-                    return "running", ""
-                raise
-            return "completed", ""
         if operation != "publish-update":
             replacement = operation in {"replacement", "download-update"}
             inspect = zim_jobs.candidate_status if replacement else zim_jobs.status
@@ -3262,7 +3288,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             try:
                 queue_rows = acquisition_queue.status()
                 document_pending = {job["source_id"] for job in queue_rows
-                                    if job["state"] in acquisition_queue.PENDING}
+                                    if job["state"] in acquisition_queue.PENDING} | acquisition_queue.direct_sources()
             except (OSError, sqlite3.Error):
                 document_pending = {row["source_id"] for row in catalog["sources"]}
         if timings is not None:
@@ -4237,7 +4263,9 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                     and isinstance(fields, dict) and fields.get("format") in {"pdf", "epub"})
                 busy = (any(row["source_id"] == sid and row["state"] in acquisition_queue.PENDING
                             and row["id"] != deletion_job for row in acquisition_queue.status())
-                        if is_pdf and isinstance(sid, str) else source_busy(self._snapshot(), sid))
+                        if isinstance(sid, str) else False) or source_busy(self._snapshot(), sid)
+                if is_pdf and acquisition_queue.direct_pending(sid):
+                    busy = True
                 if isinstance(sid, str):
                     local_job = zim_jobs.status(sid)
                     if local_job and local_job.get("active"):
@@ -4562,8 +4590,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             except (ValueError, TypeError):
                 self._send_json(400, {"error": "invalid new EPUB source metadata"})
                 return
-        with publication.LOCK:
-            try:
+        try:
+            with publication.LOCK:
                 catalog = SOURCE_CATALOG.get()
                 if data["revision"] != catalog["revision"]:
                     raise ValueError("catalog revision changed")
@@ -4579,26 +4607,26 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 if publication.load().get(sid, False):
                     raise ValueError("Unpublish source before downloading")
                 config = fields if adding else record["configuration"]
-                result = _acquire_document(sid, record, config, data["revision"], is_epub,
-                                           fields, adding=adding, auto_title=data.get("auto_title"))
-            except catalog_store.RevisionConflict as exc:
-                self._send_json(409, {"error": str(exc)})
-                return
-            except catalog_store.CatalogError:
-                self._send_json(503, {"error": "source catalog unavailable"})
-                return
-            except ValueError as exc:
-                self._send_json(409, {"error": str(exc)})
-                return
-            except FileNotFoundError:
-                self._send_json(503, {"error": "PDF storage parent directory or catalog path is missing"})
-                return
-            except PermissionError:
-                self._send_json(503, {"error": "PDF storage or catalog is not writable by the application"})
-                return
-            except OSError:
-                self._send_json(503, {"error": "PDF storage or catalog I/O failed"})
-                return
+            result = _acquire_document(sid, record, config, data["revision"], is_epub,
+                                       fields, adding=adding, auto_title=data.get("auto_title"))
+        except catalog_store.RevisionConflict as exc:
+            self._send_json(409, {"error": str(exc)})
+            return
+        except catalog_store.CatalogError:
+            self._send_json(503, {"error": "source catalog unavailable"})
+            return
+        except (ValueError, BlockingIOError) as exc:
+            self._send_json(409, {"error": str(exc)})
+            return
+        except FileNotFoundError:
+            self._send_json(503, {"error": "PDF storage parent directory or catalog path is missing"})
+            return
+        except PermissionError:
+            self._send_json(503, {"error": "PDF storage or catalog is not writable by the application"})
+            return
+        except OSError:
+            self._send_json(503, {"error": "PDF storage or catalog I/O failed"})
+            return
         self._send_json(200, result)
 
     def _delete_downloaded_files(self, data, *, deletion_job=None):
@@ -4629,7 +4657,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 kind = record["configuration"]["format"]
                 if kind not in zim_source.ARCHIVE_FORMATS | structured_source.FORMATS | {"pdf", "epub"}:
                     raise ValueError("Source has no supported downloaded files")
-                if any(job["source_id"] == sid and job["state"] in acquisition_queue.PENDING
+                if acquisition_queue.direct_pending(sid) or any(job["source_id"] == sid and job["state"] in acquisition_queue.PENDING
                        and job["id"] != deletion_job for job in acquisition_queue.status()):
                     raise ValueError("Finish or cancel this source’s pending operation first")
                 files = (zim_jobs.downloaded_zim(sid) if kind in zim_source.ARCHIVE_FORMATS | structured_source.FORMATS
@@ -4770,14 +4798,14 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                     job = _document_update_job(record, digest, "download-update")
                     job["configuration"]["trigger"] = "manual"
                     settings = storage_settings.load_settings()
-                    available = _batch_available(settings, {record["configuration"]["format"]})
+                    available = lambda: _batch_available(settings, {record["configuration"]["format"]})
                     ids = acquisition_queue.enqueue([job], available, settings)
                     self._send_json(202, {"accepted": True, "job_id": ids[0]})
                     return
                 if record and record["configuration"]["format"] in {"csv", "json"}:
                     job = _publisher_update_job(record, digest, "download-update")
                     settings = storage_settings.load_settings()
-                    available = _batch_available(settings, {record["configuration"]["format"]})
+                    available = lambda: _batch_available(settings, {record["configuration"]["format"]})
                     ids = acquisition_queue.enqueue([job], available, settings)
                     self._send_json(202, {"accepted": True, "job_id": ids[0]})
                     return
