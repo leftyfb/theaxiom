@@ -5843,7 +5843,7 @@ function nestedSummary(card, kind, text, percent) {
       const pause = byId('updates-pause');
       const sweepFeedback = byId('update-sweep-feedback');
       const batchFeedback = byId('update-batch-feedback');
-      let catalog, jobs = [], revision, rendered, schedule, paused;
+      let catalog, jobs = [], revision, rendered, schedule, paused, lifecycleEvents = [], historyUnavailable = false;
       let posting = false, sweepState = 'idle', pendingChecks = false, startingSweep = false;
       let reviewRequest = 0, refreshing = false, settingsBusy = false, changingPause = false;
       const selectedKeys = new Set();
@@ -6035,7 +6035,7 @@ function nestedSummary(card, kind, text, percent) {
       function renderReview() {
         if (!catalog) return;
         const rows = rowsFromSources();
-        const signature = JSON.stringify([rows,jobs,freeBytes]);
+        const signature = JSON.stringify([rows,jobs,freeBytes,lifecycleEvents,historyUnavailable]);
         if (rendered === signature) { selectionChanged(); return; }
         rendered = signature;
         const valid = new Set(rows.filter(r => r.operation && r.digest).map(r => r.key));
@@ -6270,14 +6270,53 @@ function nestedSummary(card, kind, text, percent) {
         const history=node('details');
         history.append(node('summary','Update history'));
         history.open=historyOpen;
-        history.ontoggle=()=>{if(history.isConnected)historyOpen=history.open;};
+        history.ontoggle=()=>{
+          if (!history.isConnected || historyOpen===history.open) return;
+          historyOpen=history.open;
+          if(historyOpen) refreshReview();
+        };
+        const editionText = (oldEdition, newEdition, attempt) => {
+          const old = typeof oldEdition === 'string' && oldEdition.trim() ? oldEdition : '';
+          const next = typeof newEdition === 'string' && newEdition.trim() ? newEdition : '';
+          if (attempt) return [old && 'Installed '+old, next && 'Attempted '+next].filter(Boolean).join(' · ');
+          if (old && next) return old === next ? 'Edition '+next : old+' → '+next;
+          return old ? 'Previous '+old : next ? 'Edition '+next : '';
+        };
+        const stamp = value => {
+          if (typeof value !== 'string' || !value) return null;
+          const ms = Date.parse(value);
+          return Number.isFinite(ms) ? ms : null;
+        };
         const events=jobs.filter(j=>['download-update','publish-update','automatic-update'].includes(j.operation) &&
-          !activeStates.includes(j.state)).slice(0,50);
-        const titles=new Map(rows.map(r=>[r.sid,r.title]));
-        for(const job of events) history.append(node('p',(job.title||titles.get(job.source_id)||job.source_id)+' · '+
-          ({'download-update':'Download','publish-update':'Publication','automatic-update':'Automatic update'})[job.operation]+' '+job.state+
-          (job.detail?' · '+job.detail:'')));
-        if(!events.length)history.append(node('p','No recent update jobs.'));
+          !activeStates.includes(j.state)).slice(0,50).map(job=>({
+            timestamp:Number.isFinite(job.finished_at) && job.finished_at > 0 ? job.finished_at*1000 : null,
+            title:job.title||job.source_id,
+            status:({'download-update':'Download','publish-update':'Publication','automatic-update':'Automatic update'})[job.operation]+' '+job.state,
+            detail:job.detail, edition:editionText(job.old_edition,job.new_edition,job.state!=='completed')
+          }));
+        const lifecycleLabels={staged:'Verified replacement staged',updated:'Update activated',rolled_back:'Rolled back',
+          update_failed:'Update attempt failed',update_cancelled:'Update attempt cancelled',
+          download_failed:'Replacement download failed',download_cancelled:'Replacement download cancelled'};
+        for (const event of lifecycleEvents) {
+          if (!lifecycleLabels[event.action]) continue;
+          events.push({timestamp:stamp(event.timestamp),title:event.name||event.source_id,
+            status:lifecycleLabels[event.action]+(event.action==='rolled_back' && event.outcome==='failed'?' after failed activation':''),
+            detail:event.reason,edition:editionText(event.old_edition,event.new_edition,event.outcome!=='completed' && event.action!=='rolled_back')});
+        }
+        // Use recorded terminal event time, not queue submission order.
+        // Undated legacy rows retain their relative order at the end.
+        events.sort((a,b)=>(b.timestamp??-Infinity)-(a.timestamp??-Infinity));
+        for(const event of events.slice(0,100)) {
+          const line=node('p');
+          line.className='update-history-entry';
+          line.style.overflowWrap='anywhere';
+          const date=node('time',event.timestamp===null?'Date/time not recorded':new Date(event.timestamp).toLocaleString());
+          if(event.timestamp!==null)date.dateTime=new Date(event.timestamp).toISOString();
+          line.append(date,document.createTextNode(' · '),node('span',[event.title,event.status,event.edition,event.detail].filter(Boolean).join(' · ')));
+          history.append(line);
+        }
+        if(!events.length)history.append(node('p','No recent updates recorded.'));
+        if(historyUnavailable)history.append(node('p','Recorded lifecycle history unavailable; showing available job results.'));
         const activity=node('a','View full activity');
         activity.href='/admin/activity';
         history.append(activity);
@@ -6290,11 +6329,16 @@ function nestedSummary(card, kind, text, percent) {
         const seq = ++reviewRequest;
         refreshing = true;
         try {
-          const [data, queue] = await Promise.all([request('/api/sources'), request('/api/acquisition-batch')]);
+          const [data, queue, activity] = await Promise.all([request('/api/sources'), request('/api/acquisition-batch'),
+            historyOpen ? request('/api/update-history').catch(()=>null) : Promise.resolve(undefined)]);
           if (seq !== reviewRequest) return;
           if (!Array.isArray(data.sources) || !Array.isArray(queue.jobs)) throw new Error('Update status is unavailable');
           catalog = data;
           jobs = queue.jobs;
+          if (activity !== undefined) {
+            historyUnavailable = !Array.isArray(activity?.events);
+            if (!historyUnavailable) lifecycleEvents = activity.events;
+          }
           revision = catalog.revision;
           byId('updates-refresh-feedback').textContent = '';
           renderReview();

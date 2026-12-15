@@ -269,6 +269,7 @@ def _download(record, review_token, result, *, job="", stopped=None, on_retry=No
     _save(record, data)
     try:
         source_activity.record(sid, "staged", name=record["profile"]["title"], trigger=trigger,
+                               old_edition=record["profile"].get("edition"),
                                key=source_activity.event_id("document-stage", sid, job, artifact["sha256"]))
     except (OSError, sqlite3.Error):
         pass  # The verified ledger remains authoritative.

@@ -13,7 +13,7 @@ import secrets
 import shutil
 
 from . import kolibri_lifecycle as lifecycle, kolibri_native as native
-from . import kolibri_scope as scope
+from . import kolibri_scope as scope, source_activity
 from .kolibri_jobs import Jobs
 
 
@@ -172,6 +172,9 @@ class DirectJobs(Jobs):
             for key in ("native_pending", "candidate", "previous", "partial", "reviewed"):
                 completed.pop(key, None)
             self._write(sid, completed)
+            if job.get("installed"):
+                self._journal_update(sid, "updated", self._selection(job["installed"]), selected,
+                    key=source_activity.event_id("kolibri-native-update", sid, artifact["token"]))
 
     def direct_download(self, sid, selection, *, update=False, edit_topics=False, reserved=False,
                         stop=lambda: False):
@@ -214,6 +217,9 @@ class DirectJobs(Jobs):
                 from .acquisition_queue import Cancelled
                 state = "cancelled" if isinstance(exc, Cancelled) else "failed"
                 self._write(sid, dict(job, state=state, active=False, detail=str(exc)[:300]))
+                if previous:
+                    self._journal_update(sid, "update_cancelled" if state == "cancelled" else "update_failed",
+                        self._selection(previous), selection, outcome=state)
                 raise
             finally:
                 self._native_stops.pop(sid, None)

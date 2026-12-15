@@ -3040,7 +3040,9 @@ def exercise_batch_update_journey(browser, viewport):
             data = route.request.post_data_json
             calls.append(data)
             operation = data["operation"]
-            jobs.insert(0, {"source_id": "first", "operation": operation, "state": "completed"})
+            jobs.insert(0, {"source_id": "first", "title": "OSM World", "operation": operation, "state": "completed",
+                            "finished_at": 1797350400 if operation == "publish-update" else 1797264000,
+                            "old_edition": "2026-10", "new_edition": "2026-11"})
             sources[0]["replacement"] = {"state": "verified" if operation == "download-update" else "activated",
                                          "sha256": digest, "expected_bytes": 2048}
             sources[0]["configuration"]["edition"] = ""
@@ -3066,6 +3068,14 @@ def exercise_batch_update_journey(browser, viewport):
             route.fulfill(json=sources[1]["update_check"])
         elif path == "acquisition-batch":
             route.fulfill(json={"jobs": jobs})
+        elif path == "update-history":
+            route.fulfill(json={"events": [
+                {"name": "Historic archive", "source_id": "historic", "action": "rolled_back",
+                 "outcome": "completed", "timestamp": "2026-12-16T12:00:00Z",
+                 "old_edition": "2026-12", "new_edition": "2026-11"},
+                {"name": "Legacy archive", "source_id": "legacy", "action": "staged",
+                 "outcome": "completed"},
+            ]})
         elif path == "update-schedule":
             route.fulfill(json={"next_run": "2026-11-28T03:00:00-05:00", "time_zone": "America/New_York"})
         elif path == "automatic-update-pause":
@@ -3183,7 +3193,13 @@ def exercise_batch_update_journey(browser, viewport):
         expect(review.locator('[data-update-state="staged"]')).to_have_count(0)
         assert not dialogs
         review.get_by_text("Update history", exact=True).click()
-        expect(review.get_by_text("OSM World · Publication completed")).to_be_visible()
+        expect(review.get_by_text("OSM World · Publication completed · 2026-10 → 2026-11", exact=True)).to_be_visible()
+        entries = review.locator(".update-history-entry")
+        expect(entries.first).to_contain_text("Historic archive · Rolled back · 2026-12 → 2026-11")
+        expect(entries.last).to_contain_text("Date/time not recorded")
+        expect(entries.last).to_contain_text("Legacy archive")
+        expect(entries.nth(1).locator("time")).to_have_attribute("datetime", "2026-12-15T16:00:00.000Z")
+        assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 2")
         # Live refresh: automatic job appears without navigating or submitting.
         jobs.insert(0, {"source_id": "second", "operation": "automatic-update", "state": "queued"})
         expect(review.locator('[data-update-state="active"] .badge')).to_have_text("Waiting for a download slot", timeout=12000)

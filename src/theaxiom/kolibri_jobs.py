@@ -8,7 +8,9 @@ paths; no production installation or service startup is performed here.
 from contextlib import contextmanager
 from dataclasses import asdict
 import json
+import logging
 import os
+import sqlite3
 from pathlib import Path
 import secrets
 import stat
@@ -18,7 +20,7 @@ import tempfile
 import threading
 import time
 
-from . import acquisition_queue, catalog_store, kolibri_native as native, kolibri_scope as scope, kolibri_publication, job_logging
+from . import acquisition_queue, catalog_store, kolibri_native as native, kolibri_scope as scope, kolibri_publication, job_logging, source_activity
 
 
 class Jobs:
@@ -82,6 +84,14 @@ class Jobs:
                     os.close(fd)
             finally:
                 Path(path).unlink(missing_ok=True)
+
+    def _journal_update(self, sid, action, old, new, *, outcome="completed", key=None):
+        # Versions are the reviewed selection versions, not mutable catalog titles.
+        try:
+            source_activity.record(sid, action, outcome=outcome, key=key,
+                                   old_edition=str(old.version), new_edition=str(new.version))
+        except (OSError, sqlite3.Error):
+            logging.getLogger(__name__).warning("Could not journal educational update")
 
     def _package(self, sid, artifact):
         catalog_store.CatalogStore._validate_id(sid)
@@ -411,11 +421,18 @@ class Jobs:
                 self._write(sid, dict(job, state="completed", verified=True, active=False,
                     downloaded_bytes=selection.media_bytes, speed_bytes_per_second=0, phase="", **transfer_counts,
                     **{"candidate" if update else "installed": artifact}))
+                if update:
+                    self._journal_update(sid, "staged", old, selection,
+                        key=source_activity.event_id("kolibri-stage", sid, artifact["token"]))
                 return artifact["token"]
             except BaseException as exc:
                 # Retain recovery identity; incomplete packages are never published.
                 job = self.read(sid)
-                self._write(sid, dict(job, state="cancelled" if isinstance(exc, acquisition_queue.Cancelled) else "failed", active=False, detail=str(exc)[:300], **transfer_counts))
+                cancelled = isinstance(exc, acquisition_queue.Cancelled)
+                self._write(sid, dict(job, state="cancelled" if cancelled else "failed", active=False, detail=str(exc)[:300], **transfer_counts))
+                if update:
+                    self._journal_update(sid, "update_cancelled" if cancelled else "update_failed",
+                                         old, selection, outcome="cancelled" if cancelled else "failed")
                 raise
 
     def save_reviewed(self, sid, selection):
@@ -539,6 +556,8 @@ class Jobs:
                 self._write(sid, job)
                 self._acknowledge(acknowledge, published)
 
+            self._journal_update(sid, "rolled_back" if rollback else "updated",
+                                 self._selection(old), self._selection(artifact))
             # Only a successful promotion supersedes the older rollback package.
             if superseded and superseded["token"] not in (artifact["token"], old["token"]):
                 self._phase(sid, "Cleaning up superseded rollback package")

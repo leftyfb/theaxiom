@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import time
 from pathlib import Path
@@ -67,13 +68,30 @@ def source_name(sid):
         return sid
 
 
+def event_timestamp():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def edition_label(value):
+    """Expose reviewed human-readable edition labels, never opaque validators."""
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    if (not value or len(value) > 128 or any(ord(c) < 32 for c in value)
+            or "://" in value or re.fullmatch(r"[a-fA-F0-9]{32,}", value)
+            or value.startswith(('"', 'W/"'))):
+        return None
+    return value
+
+
 def record(sid, action, *, name=None, old_edition=None, new_edition=None,
-           trigger="manual", outcome="completed", key=None, target=None, reason=None):
+           trigger="manual", outcome="completed", key=None, target=None, reason=None,
+           timestamp=None):
     if action not in ACTIONS or trigger not in TRIGGERS or outcome not in {"completed", "failed", "cancelled"}:
         raise ValueError("Invalid activity event")
     if name is None:
         name = source_name(sid)
-    event = dict(event_id=key or uuid4().hex, timestamp=datetime.now(timezone.utc).isoformat(),
+    event = dict(event_id=key or uuid4().hex, timestamp=timestamp or event_timestamp(),
                  source_id=sid, name=name, action=action, outcome=outcome,
                  old_edition=old_edition, new_edition=new_edition, trigger=trigger, reason=reason)
     with closing(connect(target)) as db, db:
@@ -211,6 +229,20 @@ def query(source=None, action=None, before=None, limit=50):
             "(SELECT MAX(sequence) FROM events GROUP BY source_id) ORDER BY name COLLATE NOCASE")]
     return {"events": rows[:limit], "next": rows[limit - 1]["sequence"] if len(rows) > limit else None,
             "sources": sources, "actions": list(ACTIONS)}
+
+
+def update_history(limit=50):
+    """Read terminal lifecycle events, independent of transient queue retention."""
+    with closing(connect()) as db, db:
+        _reconcile(db)
+        rows = db.execute("""SELECT event_id,timestamp,source_id,name,action,outcome,old_edition,
+                          new_edition,reason FROM events
+                          WHERE action IN ('staged','updated','rolled_back','update_failed','update_cancelled')
+                             OR (action IN ('download_failed','download_cancelled')
+                                 AND (old_edition IS NOT NULL OR new_edition IS NOT NULL))
+                          ORDER BY timestamp DESC, sequence DESC LIMIT ?""", (limit,)).fetchall()
+    return [dict(row) | {"old_edition": edition_label(row["old_edition"]),
+                         "new_edition": edition_label(row["new_edition"])} for row in rows]
 
 
 NOTIFICATION_LEASE = 30
