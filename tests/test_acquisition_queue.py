@@ -345,3 +345,43 @@ def test_exclusive_mutation_waits_for_live_download():
         assert not acquisition_queue.run_next(lambda *_: pytest.fail("download during mutation"), shutdown)
         return "completed", ""
     assert acquisition_queue.run_next(mutation, shutdown)
+
+
+
+def test_update_history_records_terminal_time_and_reviewed_editions(monkeypatch):
+    now = 1000
+    monkeypatch.setattr(acquisition_queue.time, "time", lambda: now)
+    first, second = acquisition_queue.enqueue([
+        dict(job("first", 10), operation="download-update", history_editions=("2026-10", "2026-11")),
+        dict(job("second", 10), operation="publish-update", history_editions=("2026-09", "2026-10")),
+    ], 100, {})
+    assert all(row["finished_at"] is None for row in acquisition_queue.status())
+    now = 1100
+    acquisition_queue.cancel(second)
+    now = 1200
+    assert acquisition_queue.run_next(lambda *_: ("completed", "Replacement ready"), threading.Event())
+    rows = {row["id"]: row for row in acquisition_queue.status()}
+    assert (rows[first]["finished_at"], rows[first]["old_edition"], rows[first]["new_edition"]) == (1200, "2026-10", "2026-11")
+    assert (rows[second]["finished_at"], rows[second]["state"], rows[second]["new_edition"]) == (1100, "cancelled", "2026-10")
+    acquisition_queue.enqueue([dict(job("first", 10), operation="download-update",
+                                    history_editions=("2026-11", "2026-12"))], 100, {})
+    assert next(row for row in acquisition_queue.status() if row["id"] == first)["new_edition"] == "2026-11"
+    with acquisition_queue.database() as db:
+        db.execute("DELETE FROM job_history WHERE job_id=?", (first,))
+    legacy = next(row for row in acquisition_queue.status() if row["id"] == first)
+    assert legacy["finished_at"] is None and legacy["new_edition"] is None
+
+
+def test_history_uses_persisted_activity_and_hides_opaque_versions():
+    from theaxiom import source_activity
+    source_activity.record("archive", "updated", name="Historical name", old_edition="2026-10", new_edition="2026-11",
+                           timestamp="2026-12-01T12:00:00+00:00")
+    source_activity.record("archive", "rolled_back", old_edition="2026-11", new_edition="2026-10",
+                           timestamp="2026-12-02T12:00:00+00:00")
+    source_activity.record("archive", "staged", new_edition="a"*64,
+                           timestamp="2026-12-03T12:00:00+00:00")
+    rows = source_activity.update_history()
+    assert [row["action"] for row in rows] == ["staged", "rolled_back", "updated"]
+    assert rows[0]["new_edition"] is None
+    assert rows[1]["new_edition"] == "2026-10"
+    assert rows[2]["name"] == "Historical name" and rows[2]["new_edition"] == "2026-11"
