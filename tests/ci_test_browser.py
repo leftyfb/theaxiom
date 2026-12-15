@@ -1241,10 +1241,13 @@ def exercise(browser, base, name, viewport, artifacts):
         remove_source = card.locator("[data-catalog-remove]")
         remove_source.focus()
         expect(remove_source).to_be_focused()
-        page.once("dialog", lambda dialog: dialog.dismiss())
         page.keyboard.press("Enter")
+        confirmation = card.get_by_role("group", name="Confirm action")
+        expect(confirmation).to_be_visible()
+        confirmation.get_by_role("button", name="Cancel", exact=True).click()
+        expect(confirmation).to_have_count(0)
         expect(card).to_be_visible()
-        # Dismissing the native confirmation must preserve the catalog entry
+        # Cancelling the inline confirmation must preserve the catalog entry
         # even after a fresh server response, not only in the current DOM.
         page.reload()
         card = page.locator(".source-card[data-source-id='" + sid + "']")
@@ -1254,9 +1257,9 @@ def exercise(browser, base, name, viewport, artifacts):
         card.get_by_text("More actions", exact=True).click()
         remove_source = card.locator("[data-catalog-remove]")
         remove_source.focus()
-        page.once("dialog", lambda dialog: dialog.accept())
+        page.keyboard.press("Enter")
         with page.expect_navigation(wait_until="domcontentloaded"):
-            page.keyboard.press("Enter")
+            card.get_by_role("group", name="Confirm action").get_by_role("button", name="Confirm", exact=True).click()
         expect(page.locator(".source-card[data-source-id='" + sid + "']")).to_have_count(0)
         page.reload()
         expect(page.locator(".source-card[data-source-id='" + sid + "']")).to_have_count(0)
@@ -1320,9 +1323,9 @@ def exercise(browser, base, name, viewport, artifacts):
         renamed = "Browser Renamed " + name
         for kind, inline_name in inline_groups.items():
             page.get_by_role("tab", name=kind.capitalize()).click()
-            page.once("dialog", lambda dialog: dialog.accept())
+            page.get_by_role("button", name="Delete " + inline_name, exact=True).click()
             with page.expect_navigation(wait_until="domcontentloaded"):
-                page.get_by_role("button", name="Delete " + inline_name, exact=True).click()
+                page.get_by_role("group", name="Confirm action").get_by_role("button", name="Confirm", exact=True).click()
             expect(page.get_by_role("button", name="Delete " + inline_name, exact=True)).to_have_count(0)
         page.get_by_role("tab", name="Collections").click()
         page.locator("#manage-new").fill(group_name)
@@ -1382,9 +1385,9 @@ def exercise(browser, base, name, viewport, artifacts):
         delete_group = page.get_by_role("button", name="Delete " + renamed)
         delete_group.focus()
         expect(delete_group).to_be_focused()
-        page.once("dialog", lambda dialog: dialog.accept())
+        page.keyboard.press("Enter")
         with page.expect_navigation(wait_until="domcontentloaded"):
-            page.keyboard.press("Enter")
+            page.get_by_role("group", name="Confirm action").get_by_role("button", name="Confirm", exact=True).click()
         page.get_by_role("tab", name="Collections").click()
         expect(page.get_by_role("button", name="Manage members of " + renamed)).to_have_count(0)
 
@@ -3166,8 +3169,8 @@ def exercise_batch_update_journey(browser, viewport):
         expect(page.locator("#update-batch-feedback")).to_be_empty()
         assert not dialogs
         individual.click()
-        assert len(dialogs) == 1 and dialogs[0].startswith("Publish ")
         expect(review.locator('[data-update-state="staged"]')).to_have_count(0)
+        assert not dialogs
         review.get_by_text("Update history", exact=True).click()
         expect(review.get_by_text("OSM World · Publication completed")).to_be_visible()
         # Live refresh: automatic job appears without navigating or submitting.

@@ -776,8 +776,54 @@ function nestedSummary(card, kind, text, percent) {
       body:has(dialog[open]) .admin-bottom-nav,
       body:has(.mobile-selection:not([hidden])) .admin-bottom-nav { display:none; }
     }
+    .inline-confirmation { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; padding:.5rem; border:1px solid currentColor; border-radius:.35rem; max-width:100%; box-sizing:border-box; }
+    .inline-confirmation p { flex:1 0 100%; margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
   </style>
 <script id="admin-api-response-script">
+    // Keep destructive confirmation adjacent to the action; never block the page.
+    let activeInlineConfirmation;
+    function axiomInlineConfirm(trigger, message) {
+      activeInlineConfirmation?.(false);
+      if (!trigger?.isConnected || trigger.disabled) return Promise.resolve(false);
+      return new Promise(resolve => {
+        const panel = document.createElement('div');
+        panel.className = 'inline-confirmation';
+        panel.setAttribute('role','group');
+        panel.setAttribute('aria-label','Confirm action');
+        const note = document.createElement('p');
+        note.setAttribute('role','status');
+        note.textContent = message;
+        const accept = document.createElement('button');
+        accept.type = 'button'; accept.className = 'button danger-action'; accept.textContent = 'Confirm';
+        const cancel = document.createElement('button');
+        cancel.type = 'button'; cancel.className = 'button'; cancel.textContent = 'Cancel';
+        panel.append(note,accept,cancel);
+        trigger.after(panel);
+        trigger.disabled = true;
+        const observer = new MutationObserver(() => {
+          if (!trigger.isConnected || !panel.isConnected || !panel.getClientRects().length) finish(false);
+        });
+        function finish(accepted) {
+          if (activeInlineConfirmation !== finish) return;
+          activeInlineConfirmation = undefined;
+          observer.disconnect();
+          panel.remove();
+          if (trigger.isConnected) {
+            trigger.disabled = false;
+            if (!accepted) trigger.focus();
+          }
+          resolve(accepted && trigger.isConnected);
+        }
+        activeInlineConfirmation = finish;
+        accept.addEventListener('click', () => finish(true));
+        cancel.addEventListener('click', () => finish(false));
+        panel.addEventListener('keydown', event => {
+          if (event.key === 'Escape') { event.preventDefault(); finish(false); }
+        });
+        observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['open','hidden']});
+        cancel.focus();
+      });
+    }
     // Preserve HTTP status and structured application errors for existing callers.
     // Never interpret an unreadable successful response as an accepted write.
     const axiomResponseWrites = new WeakMap();
@@ -1132,8 +1178,9 @@ function nestedSummary(card, kind, text, percent) {
             },'Manage members of '+group.name);
             members.classList.add('organization-name');
             const rename = action('Rename',() => { editingGroup=group.group_id; render(); list.querySelector('input')?.focus(); },'Rename '+group.name);
-            const remove = action('Delete',() => {
-              if (window.confirm('Delete ' + group.name + ' and its ' + group.source_ids.length + ' source assignments? Sources and files will remain.'))
+            const remove = action('Delete',async () => {
+              if (busy) return;
+              if (await axiomInlineConfirm(remove,'Delete ' + group.name + ' and its ' + group.source_ids.length + ' source assignments? Sources and files will remain.'))
                 mutate({operation:'delete',kind:group.kind,group_id:group.group_id});
             },'Delete '+group.name);
             row.append(members,count,rename);
@@ -1180,8 +1227,7 @@ function nestedSummary(card, kind, text, percent) {
         mutate({operation:'create',kind:kind.value,group_id:id,name:value});
       };
       document.getElementById('manage-defaults').onclick = () => {
-        if (window.confirm('Add missing starter categories and tags? Existing groups and memberships are preserved. Previously deleted defaults may be restored.'))
-          mutate({operation:'merge-defaults',kind:'categories',group_id:'defaults'});
+        mutate({operation:'merge-defaults',kind:'categories',group_id:'defaults'});
       };
       const activeGroup = () => groups.find(g => g.kind === kind.value && g.group_id === selectedGroup);
       function changeMembers(operation, ids) {
@@ -4493,7 +4539,8 @@ function nestedSummary(card, kind, text, percent) {
         const source_id = button.dataset.catalogRemove;
         const card = button.closest('.source-card');
         if (button.disabled || card.dataset.deletePosting === 'true' || card.dataset.deletionPending === 'true') return;
-        if (!window.confirm('Remove this source? It will be unpublished automatically. Installed files will not be deleted.')) return;
+        if (!await axiomInlineConfirm(button,'Remove this source? It will be unpublished automatically. Installed files will not be deleted.')) return;
+        if (button.disabled || card.dataset.deletePosting === 'true' || card.dataset.deletionPending === 'true') return;
         const busy = card.querySelector('[data-deletion-busy]');
         const note = card.querySelector('[data-delete-feedback]');
         card.dataset.deletePosting = 'true';
@@ -4733,8 +4780,6 @@ function nestedSummary(card, kind, text, percent) {
         const operation = button.dataset.zimReplacement;
         const snapshot = operation === 'restart' && button.dataset.snapshot;
     if (operation === 'restart' && !window.confirm((snapshot ? 'Download the newly checked dataset instead of the failed version? ' : '')+'Restart update from zero? Retained replacement bytes will be overwritten once the new transfer starts. The installed edition will be kept.')) return;
-        if (['activate','rollback'].includes(operation) &&
-            !window.confirm(operation === 'activate' ? 'Switch to the verified update? The source will keep its current publication setting.' : 'Restore the previous verified content?')) return;
         const feedback = card.querySelector('[data-replacement-feedback]');
         card.dataset.zimReplacementPosting = 'true';
         card.querySelectorAll('[data-zim-replacement]').forEach(b => b.disabled = true);
@@ -4761,9 +4806,7 @@ function nestedSummary(card, kind, text, percent) {
         const card = button.closest('.source-card');
         const operation = button.dataset.zimControl;
         if (operation === 'cancel' && !window.confirm('Cancel and permanently discard the partial download? Installed versions will be kept.')) return;
-        if (operation === 'cancel-keep' && !window.confirm('Cancel this download but retain partial bytes for a possible resume?')) return;
         if (operation === 'restart' && !window.confirm('Restart this download from the beginning? Any retained partial must first be discarded explicitly.')) return;
-        if (operation === 'revalidate' && !window.confirm('Recheck the complete retained ZIM using only saved local bytes? No network download will occur.')) return;
         const feedback = card.querySelector('[data-zim-feedback]');
         card.dataset.zimPosting = 'true';
         card.querySelectorAll('[data-zim-control],[data-zim-download]').forEach(b => b.disabled = true);
@@ -6058,7 +6101,7 @@ function nestedSummary(card, kind, text, percent) {
                        ['queued','running'].includes(row.job.state) && row.job.operation!=='publish-update' &&
                        row.replacement.state!=='publishing') {
               actions.append(button('Cancel','Cancel '+label, async () => {
-                if (posting || !window.confirm('Cancel the update for '+label+'?')) return;
+                if (posting) return;
                 posting=true;
                 selectionChanged();
                 try {
@@ -6217,10 +6260,7 @@ function nestedSummary(card, kind, text, percent) {
         if (posting || checking() || !picked.length) return;
         const downloading=operation==='download-update';
         const once=downloading?picked.filter(r=>publishOnce.has(r.key)).map(r=>r.sid):[];
-        if (!downloading) {
-          const target=picked.length===1?picked[0].title:picked.length+' updates';
-          if (!window.confirm('Publish '+target+'? Current publication settings will be preserved.')) return;
-        }
+        // Publishing a verified update is already an explicit user action.
         posting = true;
         batchFeedback.textContent = 'Submitting…';
         for(const row of picked){publishOnce.delete(row.key);selectedKeys.delete(row.key);}
