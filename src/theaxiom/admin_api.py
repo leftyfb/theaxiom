@@ -844,7 +844,8 @@ def _document_update_job(record, reviewed_digest, operation, *, previous=None):
             else:
                 raise ValueError("The previously applied representation is not eligible again")
     return dict(source_id=sid, title=record["profile"]["title"], operation=operation,
-                configuration=payload, bytes=reservation)
+                configuration=payload, bytes=reservation,
+                history_editions=(record["profile"].get("edition"), None))
 
 
 def _reviewed_structured_snapshot(record, reviewed_digest, *, unattended_at=None):
@@ -927,6 +928,9 @@ def _publisher_update_job(record, reviewed_digest, operation, *, rollback_retry=
         if not current or current["state"] != "verified" or current["artifact"]["sha256"] != reviewed_digest:
             raise ValueError("The verified candidate changed; review it again")
         payload = config
+        live = zim_jobs.read(sid)
+        old_edition = zim_jobs._activity_edition(live) if live else None
+        new_edition = None if structured else record["profile"].get("edition")
     else:
         catalog_store.CatalogStore._validate_id(sid + "-candidate")
         if structured:
@@ -951,6 +955,8 @@ def _publisher_update_job(record, reviewed_digest, operation, *, rollback_retry=
         if not live or live.get("state") != "completed" or not live.get("artifact"):
             raise ValueError("No installed archive to replace")
         payload = {"original": config, "fields": fields, "base": live["artifact"]}
+        old_edition = zim_jobs._activity_edition(live)
+        new_edition = fields.get("edition")
         reservation = update["candidate_bytes"]
         if rollback_retry:
             if (_matching_rollback(record, current, reviewed_digest) != rollback_retry
@@ -965,7 +971,8 @@ def _publisher_update_job(record, reviewed_digest, operation, *, rollback_retry=
                 raise ValueError("Resolve the existing replacement on its source card")
             payload["supersede_rollback"] = zim_jobs.rollback_token(current)
     return dict(source_id=sid, title=record["profile"]["title"], operation=operation,
-                configuration=payload, bytes=reservation)
+                configuration=payload, bytes=reservation,
+                history_editions=(old_edition, new_edition))
 
 
 def _queued_update_configuration(payload):
@@ -1970,6 +1977,12 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 self._send_json(400, {"error": "Invalid activity filters"})
             except (OSError, sqlite3.Error):
                 self._send_json(503, {"error": "Source activity unavailable"})
+            return
+        if self.path == "/api/update-history":
+            try:
+                self._send_json(200, {"events": source_activity.update_history()})
+            except (OSError, sqlite3.Error):
+                self._send_json(503, {"error": "Update history unavailable"})
             return
         if self.path == "/api/acquisition-batch":
             try:

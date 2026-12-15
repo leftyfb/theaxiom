@@ -47,6 +47,9 @@ def database():
             rollback_token TEXT PRIMARY KEY
         )""")
         db.execute("CREATE TABLE IF NOT EXISTS activity_outbox (event_id TEXT PRIMARY KEY, payload TEXT NOT NULL)")
+        db.execute("""CREATE TABLE IF NOT EXISTS job_history (
+            job_id TEXT PRIMARY KEY, finished_at REAL, old_edition TEXT, new_edition TEXT
+        )""")
         db.execute("CREATE TABLE IF NOT EXISTS queue_preferences (key TEXT PRIMARY KEY, value INTEGER NOT NULL)")
         db.execute("CREATE TABLE IF NOT EXISTS queue_deferrals (job_id TEXT PRIMARY KEY, ready_at REAL NOT NULL)")
         db.execute("""CREATE TABLE IF NOT EXISTS direct_reservations (
@@ -96,10 +99,27 @@ def _activity(db, job, action, *, detail="", outcome="completed"):
     trigger = ("scheduled" if config.get("original", config).get("update_policy") == "scheduled" else "automatic") if job["operation"] == "automatic-update" else ("manual" if config.get("trigger") == "manual" else "batch")
     reason = REASONS.get(detail, "See source status for details" if detail and action in {"update_deferred", "update_failed"} else None)
     key = source_activity.event_id("queue", job["id"], action, reason)
+    old, new = _history_editions(db, job["id"], config)
     payload = dict(sid=job["source_id"], name=job["title"], action=action, trigger=trigger, outcome=outcome,
-                   old_edition=config.get("original", {}).get("edition"),
-                   new_edition=config.get("fields", {}).get("edition"), reason=reason, key=key)
+                   old_edition=old, new_edition=new, reason=reason, key=key,
+                   timestamp=source_activity.event_timestamp())
     db.execute("INSERT OR IGNORE INTO activity_outbox VALUES (?,?)", (key, json.dumps(payload)))
+
+
+def _history_editions(db, job_id, config):
+    row = db.execute("SELECT old_edition,new_edition FROM job_history WHERE job_id=?", (job_id,)).fetchone()
+    if row is not None:
+        return row["old_edition"], row["new_edition"]
+    return (source_activity.edition_label(config.get("original", {}).get("edition")),
+            source_activity.edition_label(config.get("fields", {}).get("edition")))
+
+
+def _finish_history(db, job_id):
+    config = json.loads(db.execute("SELECT configuration FROM jobs WHERE id=?", (job_id,)).fetchone()[0])
+    old, new = _history_editions(db, job_id, config)
+    db.execute("""INSERT INTO job_history(job_id,finished_at,old_edition,new_edition) VALUES (?,?,?,?)
+                  ON CONFLICT(job_id) DO UPDATE SET finished_at=excluded.finished_at""",
+               (job_id, time.time(), old, new))
 
 
 def flush_activity():
@@ -167,22 +187,37 @@ def enqueue(jobs, available, settings):
                           VALUES (?, ?, ?, ?, ?, ?, ?, 'queued')""",
                        (job_id, job["source_id"], job["title"], job["operation"],
                         json.dumps(job["configuration"]), snapshot, job["bytes"]))
+            if job["operation"] in UPDATE_OPERATIONS:
+                editions = job.get("history_editions")
+                old, new = editions if editions is not None else _history_editions(db, job_id, job["configuration"])
+                db.execute("INSERT INTO job_history(job_id,old_edition,new_edition) VALUES (?,?,?)",
+                           (job_id, source_activity.edition_label(old), source_activity.edition_label(new)))
             _activity(db, dict(job, id=job_id), "update_queued")
             ids.append(job_id)
         db.execute("""DELETE FROM jobs WHERE state NOT IN ('queued', 'running') AND rowid NOT IN (
                       SELECT rowid FROM jobs ORDER BY rowid DESC LIMIT 100)""")
         db.execute("DELETE FROM queue_deferrals WHERE job_id NOT IN (SELECT id FROM jobs WHERE state='queued')")
+        db.execute("DELETE FROM job_history WHERE job_id NOT IN (SELECT id FROM jobs)")
     flush_activity()
     return ids
 
 
 def status():
     with database() as db:
-        return [dict(row) for row in db.execute(
-            """SELECT id, source_id, title, operation, bytes, state, stop, detail,
+        rows = []
+        for row in db.execute(
+            """SELECT jobs.id, source_id, title, operation, bytes, state, stop, detail, configuration,
                    CASE WHEN operation IN ('download-update', 'automatic-update') AND json_valid(configuration) THEN json_extract(configuration, '$.base.sha256') END AS base_sha256,
-                   CASE WHEN operation = 'publish-update' AND json_valid(configuration) THEN json_extract(configuration, '$.sha256') END AS target_sha256
-            FROM jobs ORDER BY rowid DESC""")]
+                   CASE WHEN operation = 'publish-update' AND json_valid(configuration) THEN json_extract(configuration, '$.sha256') END AS target_sha256,
+                   history.finished_at
+            FROM jobs LEFT JOIN job_history history ON jobs.id=history.job_id ORDER BY jobs.rowid DESC"""):
+            result = dict(row)
+            configuration = result.pop("configuration")
+            if row["operation"] in UPDATE_OPERATIONS:
+                old, new = _history_editions(db, row["id"], json.loads(configuration))
+                result.update(old_edition=old, new_edition=new)
+            rows.append(result)
+        return rows
 
 
 def deletion_jobs():
@@ -231,6 +266,8 @@ def cancel(job_id):
         db.execute("""UPDATE automatic_attempts SET state = 'cancelled' WHERE job_id = ?
                    AND EXISTS (SELECT 1 FROM jobs WHERE id = ? AND state = 'cancelled')""", (job_id, job_id))
         if job["state"] == "queued":
+            if job["operation"] in UPDATE_OPERATIONS:
+                _finish_history(db, job_id)
             _activity(db, job, "update_cancelled", outcome="cancelled")
     flush_activity()
 
@@ -411,6 +448,9 @@ def run_next(execute, shutdown):
                 db.execute("""UPDATE jobs SET state = CASE
                     WHEN ? = 'queued' AND stop = 1 THEN 'cancelled' ELSE ? END,
                     detail = ? WHERE id = ?""", (state, state, detail, job["id"]))
+                actual = db.execute("SELECT state FROM jobs WHERE id=?", (job["id"],)).fetchone()[0]
+                if actual not in PENDING and job["operation"] in UPDATE_OPERATIONS:
+                    _finish_history(db, job["id"])
                 db.execute("""UPDATE automatic_attempts SET ready_at = ?,
                            state = (SELECT state FROM jobs WHERE id = ?) WHERE job_id = ?""",
                            (time.time() + 60 if deferred else 0, job["id"], job["id"]))
