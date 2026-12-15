@@ -287,7 +287,7 @@ def acquire_candidate(sid, config):
 
 
 def start_candidate_acquisition(sid, config, *, automatic_job=None, activity_trigger=None, recovering=False, restart=False,
-                                compare_equivalent=False, refreshed_snapshot=None):
+                                compare_equivalent=False, refreshed_snapshot=None, reviewed_edition=None):
     """Queue a replacement download without blocking the HTTP request."""
     configuration = identity(config)
     with LOCK:
@@ -365,6 +365,9 @@ def start_candidate_acquisition(sid, config, *, automatic_job=None, activity_tri
             candidate["restart_recovery"] = recovering
             candidate.update(state="downloading", automatic_retry_count=candidate.get("automatic_retry_count", 0) if recovering else 0,
                              transfer_activity_id=uuid4().hex,
+                             transfer_old_edition=source_activity.edition_label(_activity_edition(live)),
+                             transfer_new_edition=source_activity.edition_label(reviewed_edition or
+                                 config.get("edition") or candidate.get("transfer_new_edition")),
                              transfer_activity_trigger=activity_trigger or (
                                  ("scheduled" if config.get("update_policy") == "scheduled" else "automatic")
                                  if automatic_job else "manual"))
@@ -691,7 +694,8 @@ def _activate_candidate(sid, config, *, rollback_retry=None, activity_trigger=No
                 if candidate.get("automatic_job") or rollback_retry else "manual")
             candidate["activity_name"] = source_activity.source_name(sid)
             candidate["activity_old_edition"] = _activity_edition(live)
-            candidate["activity_new_edition"] = _activity_edition(replacement) or config.get("edition")
+            candidate["activity_new_edition"] = (_activity_edition(replacement) or
+                candidate.get("transfer_new_edition") or config.get("edition"))
             if rollback_retry is not None:
                 candidate["automatic_job"] = rollback_retry[2]
             _save_candidate(candidate)
@@ -832,6 +836,8 @@ def _save_candidate(candidate):
         source_activity.prepare_write(target, payload, sid=sid, name=source_activity.source_name(sid),
             action=action, outcome={"failed":"failed", "cancelled":"cancelled"}.get(candidate["state"], "completed"),
             trigger=candidate.get("transfer_activity_trigger", "unknown"),
+            old_edition=candidate.get("transfer_old_edition"),
+            new_edition=candidate.get("transfer_new_edition"),
             key=source_activity.event_id(sid, event, action))
     elif source_activity.path().exists():
         source_activity.reconcile_write(target)

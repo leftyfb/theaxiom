@@ -930,7 +930,9 @@ def _publisher_update_job(record, reviewed_digest, operation, *, rollback_retry=
         payload = config
         live = zim_jobs.read(sid)
         old_edition = zim_jobs._activity_edition(live) if live else None
-        new_edition = None if structured else record["profile"].get("edition")
+        new_edition = None if structured else (current.get("transfer_new_edition") or
+            zim_jobs._activity_edition(dict(source_id=sid, state="completed", verified=True,
+                active=False, configuration=current["configuration"], artifact=current["artifact"])))
     else:
         catalog_store.CatalogStore._validate_id(sid + "-candidate")
         if structured:
@@ -1371,6 +1373,7 @@ def _execute_automatic_update(job, payload, stopping, shutdown):
                     if shutdown.is_set():
                         return "running", ""
                     zim_jobs.start_candidate_acquisition(sid, config, automatic_job=job_id,
+                        **({"reviewed_edition": payload["fields"]["edition"]} if payload.get("fields", {}).get("edition") else {}),
                         **({"activity_trigger": trigger} if manual else {}),
                         **({"compare_equivalent": True} if kind == "csv" and config.get("data_index") else {}),
                         **({"recovering": True} if owned and candidate.get("restart_pending") else {}))
@@ -4842,7 +4845,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 # A prepared candidate survives a failed attempt to start the worker.
                 SOURCE_CATALOG.mutate("edit", sid, fields, revision)
                 zim_jobs.prepare_candidate(sid, replacement_config, replace_activated=True)
-                result = zim_jobs.start_candidate_acquisition(sid, replacement_config)
+                result = zim_jobs.start_candidate_acquisition(sid, replacement_config,
+                    reviewed_edition=fields.get("edition"))
             except BlockingIOError:
                 self._send_json(409, {"error": "This ZIM already has an active job or storage maintenance is running"})
                 return

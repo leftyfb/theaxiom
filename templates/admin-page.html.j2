@@ -6270,7 +6270,11 @@ function nestedSummary(card, kind, text, percent) {
         const history=node('details');
         history.append(node('summary','Update history'));
         history.open=historyOpen;
-        history.ontoggle=()=>{if(history.isConnected)historyOpen=history.open;};
+        history.ontoggle=()=>{
+          if (!history.isConnected || historyOpen===history.open) return;
+          historyOpen=history.open;
+          if(historyOpen) refreshReview();
+        };
         const editionText = (oldEdition, newEdition, attempt) => {
           const old = typeof oldEdition === 'string' && oldEdition.trim() ? oldEdition : '';
           const next = typeof newEdition === 'string' && newEdition.trim() ? newEdition : '';
@@ -6326,13 +6330,15 @@ function nestedSummary(card, kind, text, percent) {
         refreshing = true;
         try {
           const [data, queue, activity] = await Promise.all([request('/api/sources'), request('/api/acquisition-batch'),
-            request('/api/update-history').catch(()=>null)]);
+            historyOpen ? request('/api/update-history').catch(()=>null) : Promise.resolve(undefined)]);
           if (seq !== reviewRequest) return;
           if (!Array.isArray(data.sources) || !Array.isArray(queue.jobs)) throw new Error('Update status is unavailable');
           catalog = data;
           jobs = queue.jobs;
-          historyUnavailable = !Array.isArray(activity?.events);
-          if (!historyUnavailable) lifecycleEvents = activity.events;
+          if (activity !== undefined) {
+            historyUnavailable = !Array.isArray(activity?.events);
+            if (!historyUnavailable) lifecycleEvents = activity.events;
+          }
           revision = catalog.revision;
           byId('updates-refresh-feedback').textContent = '';
           renderReview();
