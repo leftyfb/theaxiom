@@ -1681,6 +1681,7 @@ def exercise_kolibri_transfer_poll(browser, viewport):
         loading = card.locator('[data-kolibri-download-loading]')
         page.on("dialog", lambda dialog: dialog.accept())
         download.click()
+        card.get_by_role("button", name="Acknowledge and continue", exact=True).click()
         expect(loading).to_be_visible()
         expect(download).to_be_disabled()
         expect(download).to_have_text("Preparing download…")
@@ -1701,6 +1702,7 @@ def exercise_kolibri_transfer_poll(browser, viewport):
         expect(button).to_be_enabled()
         expect(card.get_by_role("checkbox", name="Select Math")).to_be_enabled()
         download.click()
+        card.get_by_role("button", name="Acknowledge and continue", exact=True).click()
         expect(loading).to_be_visible()
         assert len(pending) == 1
         active = True
@@ -1734,6 +1736,7 @@ def exercise_kolibri_transfer_poll(browser, viewport):
         expect(download).to_have_text("Apply selection")
         expect(download).to_be_visible()
         download.click()
+        card.get_by_role("button", name="Acknowledge and continue", exact=True).click()
         expect(download).to_have_text("Applying selection…")
         expect(loading).to_be_visible()
         expect(download).to_be_disabled()
@@ -2077,6 +2080,7 @@ def exercise_source_revision_reconciliation(browser, viewport):
             expect(card.locator('[data-field="status"]')).to_have_text("100 B")
         assert [r["revision"] for r in requests] == list(range(8)), requests
         second.locator("[data-delete-staged-update]").click()
+        second.get_by_role("group", name="Confirm action").get_by_role("button", name="Confirm", exact=True).click()
         expect(second.locator("[data-delete-staged-update]")).to_be_hidden()
         # Keep an open editor through an unrelated update.
         first.locator("[data-catalog-edit]").click()
@@ -2594,6 +2598,7 @@ def exercise_statewide_trails(browser, viewport):
         expect(picker).to_be_disabled()
         expect(download).to_be_hidden()
         manager.locator('[data-overlay-bulk="publish"]').click()
+        manager.get_by_role("button", name="Acknowledge and continue", exact=True).click()
         expect(rows).to_contain_text("Published")
         # The published package disappeared from discovery and a preferred format
         # became available for the other installed state. Both must be reused.
@@ -3218,6 +3223,12 @@ def exercise_batch_update_journey(browser, viewport):
         expect(restart).to_be_visible(timeout=12000)
         expect(failed_row.get_by_role("link", name="Review")).to_have_count(0)
         restart.click()
+        confirmation = failed_row.get_by_role("group", name="Confirm action")
+        expect(confirmation).to_be_visible()
+        confirmation.get_by_role("button", name="Cancel", exact=True).click()
+        assert not restart_calls
+        restart.click()
+        confirmation.get_by_role("button", name="Confirm", exact=True).click()
         expect(review.get_by_role("progressbar", name="Download progress for Second archive")).to_have_js_property("value", 25)
         assert restart_calls == [{"source_id": "second", "revision": 1,
                                   "action": "zim-replacement-restart", "snapshot_sha256": digest,

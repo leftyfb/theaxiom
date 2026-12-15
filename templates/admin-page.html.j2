@@ -782,9 +782,10 @@ function nestedSummary(card, kind, text, percent) {
 <script id="admin-api-response-script">
     // Keep destructive confirmation adjacent to the action; never block the page.
     let activeInlineConfirmation;
-    function axiomInlineConfirm(trigger, message) {
+    function axiomInlineConfirm(trigger, message, {acknowledge=false, locked=false}={}) {
+      if (activeInlineConfirmation?.trigger === trigger) return Promise.resolve(false);
       activeInlineConfirmation?.(false);
-      if (!trigger?.isConnected || trigger.disabled) return Promise.resolve(false);
+      if (!trigger?.isConnected || (!locked && trigger.disabled)) return Promise.resolve(false);
       return new Promise(resolve => {
         const panel = document.createElement('div');
         panel.className = 'inline-confirmation';
@@ -794,33 +795,41 @@ function nestedSummary(card, kind, text, percent) {
         note.setAttribute('role','status');
         note.textContent = message;
         const accept = document.createElement('button');
-        accept.type = 'button'; accept.className = 'button danger-action'; accept.textContent = 'Confirm';
+        accept.type = 'button'; accept.className = acknowledge ? 'button' : 'button danger-action';
+        accept.textContent = acknowledge ? 'Acknowledge and continue' : 'Confirm';
         const cancel = document.createElement('button');
         cancel.type = 'button'; cancel.className = 'button'; cancel.textContent = 'Cancel';
         panel.append(note,accept,cancel);
         trigger.after(panel);
-        trigger.disabled = true;
         const observer = new MutationObserver(() => {
-          if (!trigger.isConnected || !panel.isConnected || !panel.getClientRects().length) finish(false);
+          if (!trigger.isConnected || !panel.isConnected || !panel.getClientRects().length ||
+              (!locked && trigger.disabled)) finish(false);
         });
-        function finish(accepted) {
+        function outside(event) {
+          if (!panel.contains(event.target) && !trigger.contains(event.target)) finish(false, false);
+        }
+        function finish(accepted, restoreFocus=true) {
           if (activeInlineConfirmation !== finish) return;
           activeInlineConfirmation = undefined;
           observer.disconnect();
+          document.removeEventListener('click',outside,true);
+          document.removeEventListener('change',outside,true);
+          document.removeEventListener('input',outside,true);
           panel.remove();
-          if (trigger.isConnected) {
-            trigger.disabled = false;
-            if (!accepted) trigger.focus();
-          }
-          resolve(accepted && trigger.isConnected);
+          if (!accepted && restoreFocus && trigger.isConnected && !trigger.disabled) trigger.focus();
+          resolve(accepted && trigger.isConnected && (locked || !trigger.disabled));
         }
+        finish.trigger = trigger;
         activeInlineConfirmation = finish;
+        document.addEventListener('click',outside,true);
+        document.addEventListener('change',outside,true);
+        document.addEventListener('input',outside,true);
         accept.addEventListener('click', () => finish(true));
         cancel.addEventListener('click', () => finish(false));
         panel.addEventListener('keydown', event => {
           if (event.key === 'Escape') { event.preventDefault(); finish(false); }
         });
-        observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['open','hidden']});
+        observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['open','hidden','disabled']});
         cancel.focus();
       });
     }
@@ -1691,6 +1700,7 @@ function nestedSummary(card, kind, text, percent) {
     </div>
     <p class="source-note" id="source-refresh-feedback" role="status" hidden>Source status refresh delayed. Showing the last available information.</p>
     <p id="catalog-feedback" role="status" aria-live="polite"></p>
+    <p id="catalog-operation-feedback" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
     <dialog id="selection-file-dialog" aria-labelledby="selection-file-title">
       <h3 id="selection-file-title">Preview a library selection</h3>
       <p class="source-note">Review a starter preset, selection file or ZIM transfer manifest against your catalog.</p>
@@ -2486,12 +2496,10 @@ function nestedSummary(card, kind, text, percent) {
               b.textContent=title;if(title==='Delete downloaded files')b.classList.add('danger-action'); b.addEventListener('click',fn); actions.append(b);
             };
             if (item.metadata_reviewable && !active) button('Accept updated metadata',()=>{
-              if(window.confirm('Accept the current upstream metadata for this selection? No file will be downloaded or published.'))
-                perform({action:'accept-metadata',revision,item_id:item.id});
+              perform({action:'accept-metadata',revision,item_id:item.id});
             });
             if (item.update_available && !active) button('Update',()=>{
-              if(window.confirm('Download and verify the updated map? The old version is removed after successful replacement; publication is preserved.'))
-                perform({action:'update',revision,ids:[item.id]});
+              perform({action:'update',revision,ids:[item.id]});
             });
             if (item.downloadable && !active) button(item.job && ['failed','cancelled','interrupted'].includes(item.job.state)?'Retry download':'Download',()=>perform({action:'download',revision,ids:[item.id]}));
             if (item.published) {
@@ -2500,12 +2508,19 @@ function nestedSummary(card, kind, text, percent) {
             } else if(item.can_publish && !active) {
               button('Publish',()=>perform({action:'publish',revision,item_id:item.id,enabled:true}));
             }
-            if(item.retained && !active) button('Delete downloaded files',async()=>{
+            if(item.retained && !active) button('Delete downloaded files',async event=>{
+              const trigger=event.currentTarget;
+              if(busy || trigger.disabled) return;
+              trigger.disabled=true;
+              const reviewedRevision=revision;
               try {
-                const preview=await send({action:'delete',revision,item_id:item.id});
-                if(window.confirm('Delete '+preview.files.length+' local file(s) and unpublish this map?'))
-                  await perform({action:'delete',revision,item_id:item.id,confirmation:preview.confirmation});
+                const preview=await send({action:'delete',revision:reviewedRevision,item_id:item.id});
+                if(await axiomInlineConfirm(trigger,'Delete '+preview.files.length+' local file(s) and unpublish this map?',{locked:true})) {
+                  if(busy || revision!==reviewedRevision) throw Error('Catalog changed. Review the item before deleting.');
+                  await perform({action:'delete',revision:reviewedRevision,item_id:item.id,confirmation:preview.confirmation});
+                }
               } catch(e){el('feedback').textContent=e.message;}
+              finally {if(trigger.isConnected)trigger.disabled=false;}
             });
             if(active) button(item.job.operation==='catalog-check'?'Cancel check':'Cancel download',async()=>{
               try {
@@ -2581,9 +2596,9 @@ function nestedSummary(card, kind, text, percent) {
           el('open').textContent=el('panel').hidden?'Browse catalog':'Hide catalog';el('refresh').hidden=el('panel').hidden;
           if (!el('panel').hidden) perform(undefined,'Loading catalog…'); else clearTimeout(poll);});
         el('refresh').addEventListener('click',()=>perform({action:'refresh'}));
-        el('download').addEventListener('click',()=>{if(window.confirm('Download eligible selected files? Up to 128 MiB per PDF or 256 MiB per JPEG/ZIP will be reserved.')) perform({action:'download',revision});});
-        el('update').addEventListener('click',()=>{if(downloadSummary?.checkable && window.confirm('Check and update '+downloadSummary.checkable+' installed selected file(s)? Unchanged files are kept; verified replacements preserve publication.')) perform({action:'update-selected',revision});});
-        el('publish').addEventListener('click',()=>{if(downloadSummary?.publishable && window.confirm('Publish '+downloadSummary.publishable+' verified selected file(s) to the library?')) perform({action:'publish-selected',revision});});
+        el('download').addEventListener('click',()=>perform({action:'download',revision}));
+        el('update').addEventListener('click',()=>{if(downloadSummary?.checkable) perform({action:'update-selected',revision});});
+        el('publish').addEventListener('click',()=>{if(downloadSummary?.publishable) perform({action:'publish-selected',revision});});
         const filter = ()=>{filters={query:el('query').value,format:el('format').value,selected_only:el('selected').checked};page=1;perform(undefined,'Searching catalog…');};
         el('search').addEventListener('click',filter);
         el('query').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();filter();}});
@@ -2856,7 +2871,7 @@ function nestedSummary(card, kind, text, percent) {
         };
         panel.querySelector('[data-kolibri-root]').addEventListener('click',()=>{if (root) render(root.children,root.channel.name);});
         panel.querySelector('[data-kolibri-full]').addEventListener('click',()=>{
-          if (!root || !confirm('Select the entire channel? Review the full estimated size before confirming a download.')) return;
+          if (!root) return;
           chosen.clear(); chosen.add(root.channel.root_id); allowFull=true; invalidate();
         });
         const planButton = panel.querySelector('[data-kolibri-plan]');
@@ -2888,13 +2903,22 @@ function nestedSummary(card, kind, text, percent) {
           finally {planButton.disabled=false; estimateLoading.hidden=true;}
         });
         save.addEventListener('click',async()=>{
-          if (!reviewed || !confirm('Save this reviewed scope for batch download? Confirm publisher terms.')) return;
+          if (!reviewed || working || submittingDownload) return;
+          const reviewedPlan=reviewed;
+          if (!await axiomInlineConfirm(save,'Save this reviewed scope for batch download? Confirm publisher terms.',{acknowledge:true}) ||
+              reviewed!==reviewedPlan || working || submittingDownload) return;
+          working=true; save.disabled=true; download.disabled=true; planButton.disabled=true;
+          feedback.textContent='Saving selection…';
           try { await post('save-selection',{nodes:[...chosen],allow_full:allowFull,total_bytes:reviewed.total_bytes,metadata_sha256:reviewed.metadata_sha256,acknowledge_rights:true}); selector.hidden=true; feedback.textContent='Selection saved for batch download.'; } catch(e){feedback.textContent=e.message;}
+          finally {working=false; save.disabled=false; download.disabled=false; planButton.disabled=false;}
         });
         download.addEventListener('click',async()=>{
-          if (submittingDownload || working || !reviewed || planButton.disabled || !confirm(reviewed.direct_lifecycle && (editingTopics || updating) ?
+          if (submittingDownload || working || !reviewed || planButton.disabled) return;
+          const reviewedPlan=reviewed;
+          if (!await axiomInlineConfirm(download,reviewed.direct_lifecycle && (editingTopics || updating) ?
             'Apply this reviewed native selection? Changes are applied in place; the reader may be temporarily unavailable and offline rollback is not guaranteed. Confirm publisher terms.' :
-            'Download this reviewed selection? Confirm you accept the publisher terms.')) return;
+            'Download this reviewed selection? Confirm you accept the publisher terms.',{acknowledge:true}) ||
+              reviewed!==reviewedPlan || submittingDownload || working || planButton.disabled) return;
           submittingDownload = true;
           const controls = [...selector.querySelectorAll('button, input'), ...panel.querySelectorAll('[data-kolibri-action]')];
           const disabledBefore = controls.map(control => control.disabled);
@@ -2921,9 +2945,12 @@ function nestedSummary(card, kind, text, percent) {
           if (queued) await refreshStatus();
         });
         for (const button of panel.querySelectorAll('[data-kolibri-action]')) button.addEventListener('click',async()=>{
+          if(working || submittingDownload || button.disabled) return;
+          const action=button.dataset.kolibriAction;
+          if(action.startsWith('delete') && !await axiomInlineConfirm(button,'Delete the selected downloaded educational files?')) return;
+          if(working || submittingDownload || button.disabled) return;
           working=true; button.disabled=true;
           try {
-            const action=button.dataset.kolibriAction;
             if (action==='select' || action==='update' || action==='topics') {
               selectionLoading.hidden=false; feedback.textContent='Loading official channel metadata…';
               if(action==='update') await post('check-update');
@@ -2936,8 +2963,6 @@ function nestedSummary(card, kind, text, percent) {
               download.textContent = selectionActionLabel();
               selector.hidden=false; invalidate(); render(root.children,root.channel.name);
             } else {
-              if (action.startsWith('delete') && !confirm('Delete the selected downloaded educational files?')) return;
-              if (action==='recover' && !confirm('Restore the previous acknowledged native publications from verified packages?')) return;
               await post(action,{confirm:true});
             }
           } catch(e){feedback.textContent=e.message;}
@@ -3165,7 +3190,20 @@ function nestedSummary(card, kind, text, percent) {
           requestAnimationFrame(() => window.scrollTo(0, saved.scroll));
         }
       } catch (_) { /* Storage may be disabled. */ }
-      function reloadSources() {
+      const feedbackKey = 'theaxiom-source-operation-feedback';
+      try {
+        const prior = sessionStorage.getItem(feedbackKey);
+        sessionStorage.removeItem(feedbackKey);
+        if (prior) document.getElementById('catalog-operation-feedback').textContent = prior;
+      } catch (_) { /* Storage may be disabled. */ }
+      function reloadSources(message = '') {
+        if (message) {
+          try { sessionStorage.setItem(feedbackKey,message); }
+          catch (_) {
+            document.getElementById('catalog-operation-feedback').textContent = message + '\nReload to review the updated catalog.';
+            return;
+          }
+        }
         if (addContentPage) {
           window.location.assign('/admin/sources');
           return;
@@ -3871,7 +3909,7 @@ function nestedSummary(card, kind, text, percent) {
           };
         }
       }
-      async function groupChange(operation) {
+      async function groupChange(operation, trigger) {
         if (bulkBusy) return;
         const kind = groupKind.value, ids = selectedIds(), name = groupName.value.trim();
         let payload = {operation, kind, group_id:groupExisting.value};
@@ -3883,12 +3921,13 @@ function nestedSummary(card, kind, text, percent) {
           if (!name) { groupFeedback.textContent = 'Enter a new name.'; return; }
           payload.name = name;
         } else if (operation === 'delete') {
-          if (!window.confirm('Delete this group? Sources and installed files will be retained.')) return;
+          if (!await axiomInlineConfirm(trigger,'Delete this group? Sources and installed files will be retained.')) return;
         } else if (operation.startsWith('bulk-')) {
           const group_ids = Array.from(groupExisting.selectedOptions, option => option.value);
-          if (operation === 'bulk-replace' && !window.confirm('Replace all ' + kind + ' memberships for ' + ids.length + ' selected sources with ' + group_ids.length + ' chosen groupings? Other grouping types are preserved.')) return;
+          if (operation === 'bulk-replace' && !await axiomInlineConfirm(trigger,'Replace all ' + kind + ' memberships for ' + ids.length + ' selected sources with ' + group_ids.length + ' chosen groupings? Other grouping types are preserved.')) return;
           payload = {operation,kind,group_id:'bulk',group_ids,source_ids:ids};
         } else payload.source_ids = ids;
+        if (bulkBusy) return;
         bulkBusy = true;
         selectAll.disabled = true;
         selectMode.disabled = true;
@@ -3900,7 +3939,8 @@ function nestedSummary(card, kind, text, percent) {
             try {
               await groupPost({operation:'add-members',kind,group_id:payload.group_id,source_ids:ids}, result.revision);
             } catch (error) {
-              window.alert('Tag created, but assignment failed. Reload and select the tag to retry: ' + error.message);
+              reloadSources('Tag created, but assignment failed. Select the tag to retry: ' + error.message);
+              return;
             }
           }
           reloadSources();
@@ -3910,10 +3950,10 @@ function nestedSummary(card, kind, text, percent) {
       for (const [id, operation] of Object.entries({
         defaults:'initialize-categories',create:'create',rename:'rename',delete:'delete',
         assign:'bulk-add',unassign:'bulk-remove',replace:'bulk-replace','create-assign':'create-assign'
-      })) document.getElementById('group-' + id).addEventListener('click', () => groupChange(operation));
+      })) document.getElementById('group-' + id).addEventListener('click', event => groupChange(operation,event.currentTarget));
       document.addEventListener("axiom-source-filters-changed", groupControls);
       selectionMode();
-      async function bulkLifecycle(action) {
+      async function bulkLifecycle(action, trigger) {
         if (bulkBusy) return;
         const ids = selectedIds();
         if (!ids.length || (action !== 'remove' && !bulkPublicationEligible(action, ids))) return;
@@ -3921,7 +3961,9 @@ function nestedSummary(card, kind, text, percent) {
         const rightsIds = new Set(action === 'publish' ? ids.filter(id => groupChecks.find(item => item.value === id).closest('.source-row').querySelector('[data-field="publication-toggle"]').dataset.acknowledgeRights === 'true') : []);
         const rightsTitles = groupChecks.filter(item => rightsIds.has(item.value)).map(item => item.closest('.source-row').querySelector('.source-card').dataset.filterTitle || item.value);
         const suffix = action === 'remove' ? ' Catalog entries will be removed and unpublished; installed files will not be deleted.' : action === 'publish' ? (rightsIds.size ? '\n\nConfirm you have permission to make these documents available to library users:\n' + rightsTitles.join('\n') : '') : ' Installed files will be retained.';
-        if (!window.confirm(verb + ' ' + ids.length + ' selected sources?' + suffix)) return;
+        if ((action === 'remove' || rightsIds.size) &&
+            !await axiomInlineConfirm(trigger,verb + ' ' + ids.length + ' selected sources?' + suffix,{acknowledge:rightsIds.size>0})) return;
+        if (bulkBusy) return;
         bulkBusy = true;
         selectAll.disabled = true;
         selectMode.disabled = true;
@@ -3962,8 +4004,7 @@ function nestedSummary(card, kind, text, percent) {
               break;
             }
           }
-          window.alert(results.join('\n'));
-          reloadSources();
+          reloadSources(results.join('\n'));
         } finally {
           bulkBusy = false;
           selectMode.disabled = false;
@@ -3973,7 +4014,7 @@ function nestedSummary(card, kind, text, percent) {
         }
       }
       for (const action of ['publish','unpublish','remove'])
-        document.getElementById('bulk-' + action).addEventListener('click', () => bulkLifecycle(action));
+        document.getElementById('bulk-' + action).addEventListener('click', event => bulkLifecycle(action,event.currentTarget));
       const dialog = document.getElementById('source-dialog');
       const form = document.getElementById('source-form');
       const guide = document.getElementById('source-guide');
@@ -4398,7 +4439,8 @@ function nestedSummary(card, kind, text, percent) {
             if (groupsChanged) {
               try { await updateEditorGroups(source_id, result.revision); }
               catch (error) {
-                window.alert('Source profile saved, but grouping changes may be incomplete. Reload and review memberships: ' + error.message);
+                reloadSources('Source profile saved, but grouping changes may be incomplete. Review memberships: ' + error.message);
+                return;
               }
             }
             if (groupsChanged || structural) { reloadSources(); return; }
@@ -4417,7 +4459,8 @@ function nestedSummary(card, kind, text, percent) {
             if (!Number.isInteger(result.revision)) throw new Error('Missing updated revision');
             await updateEditorGroups(source_id, result.revision);
           } catch (error) {
-            window.alert('Source profile saved, but grouping changes may be incomplete. Reload and review memberships: ' + error.message);
+            reloadSources('Source profile saved, but grouping changes may be incomplete. Review memberships: ' + error.message);
+                return;
           }
         }
         reloadSources();
@@ -4434,9 +4477,7 @@ function nestedSummary(card, kind, text, percent) {
           if (current && Object.entries(pending.fields).every(([key,value]) =>
               same(value, current.profile?.[key] ?? current.configuration?.[key] ?? '')) &&
               (!pending.install || current.installed_verified === true)) {
-            if (pending.operation === 'edit')
-              window.alert('Source profile saved. Reloading to review any grouping changes separately.');
-            reloadSources();
+            reloadSources(pending.operation === 'edit' ? 'Source profile saved. Review any grouping changes separately.' : 'Source saved.');
             return;
           }
           formFeedback.textContent = pending.message + (current
@@ -4739,7 +4780,7 @@ function nestedSummary(card, kind, text, percent) {
           const files = plan.files.map(file => file.filename + ' (' + previewSize(file.bytes) + ')');
           const message = (plan.published ? 'This source will be unpublished first.\n\n' : '') +
             'Permanently delete these downloaded files? The source profile will be kept.\n\n' + files.join('\n');
-          if (!window.confirm(message)) return;
+          if (!await axiomInlineConfirm(button,message,{locked:true})) return;
           card.querySelector('[data-deletion-busy]').hidden = false;
           const accepted = await request({...payload, confirmation: plan.confirmation});
           if (!accepted.job_id) throw Error('Deletion acceptance was not confirmed; review source status.');
@@ -4757,14 +4798,16 @@ function nestedSummary(card, kind, text, percent) {
         if (button.disabled || !button.dataset.digest) return;
         const card = button.closest('.source-card');
         const edition = button.dataset.edition;
-        if (!window.confirm('Delete the staged update files' + (edition ? ' for ' + edition : '') +
+        const digest=button.dataset.digest;
+        if (!await axiomInlineConfirm(button,'Delete the staged update files' + (edition ? ' for ' + edition : '') +
             '? The installed edition will stay in service.')) return;
+        if (button.disabled || button.dataset.digest !== digest || card.dataset.stagedDeletePosting === 'true') return;
         const feedback = card.querySelector('[data-delete-feedback]');
         card.dataset.stagedDeletePosting = 'true';
         button.disabled = true;
         try {
           await sourceMutation('/api/action', card, {action:'zim-replacement-delete-verified',
-            candidate_sha256:button.dataset.digest, confirm:true}, 'Staged update deletion failed');
+            candidate_sha256:digest, confirm:true}, 'Staged update deletion failed');
           feedback.textContent = 'Staged update files deleted.';
         } catch (error) {
           feedback.textContent = error.message;
@@ -4779,7 +4822,8 @@ function nestedSummary(card, kind, text, percent) {
         const card = button.closest('.source-card');
         const operation = button.dataset.zimReplacement;
         const snapshot = operation === 'restart' && button.dataset.snapshot;
-    if (operation === 'restart' && !window.confirm((snapshot ? 'Download the newly checked dataset instead of the failed version? ' : '')+'Restart update from zero? Retained replacement bytes will be overwritten once the new transfer starts. The installed edition will be kept.')) return;
+    if (operation === 'restart' && !await axiomInlineConfirm(button,(snapshot ? 'Download the newly checked dataset instead of the failed version? ' : '')+'Restart update from zero? Retained replacement bytes will be overwritten once the new transfer starts. The installed edition will be kept.')) return;
+        if (button.disabled || card.dataset.zimReplacementPosting === 'true') return;
         const feedback = card.querySelector('[data-replacement-feedback]');
         card.dataset.zimReplacementPosting = 'true';
         card.querySelectorAll('[data-zim-replacement]').forEach(b => b.disabled = true);
@@ -4805,8 +4849,9 @@ function nestedSummary(card, kind, text, percent) {
         if (button.disabled) return;
         const card = button.closest('.source-card');
         const operation = button.dataset.zimControl;
-        if (operation === 'cancel' && !window.confirm('Cancel and permanently discard the partial download? Installed versions will be kept.')) return;
-        if (operation === 'restart' && !window.confirm('Restart this download from the beginning? Any retained partial must first be discarded explicitly.')) return;
+        if (operation === 'cancel' && !await axiomInlineConfirm(button,'Cancel and permanently discard the partial download? Installed versions will be kept.')) return;
+        if (operation === 'restart' && !await axiomInlineConfirm(button,'Restart this download from the beginning? Any retained partial must first be discarded explicitly.')) return;
+        if (button.disabled || card.dataset.zimPosting === 'true') return;
         const feedback = card.querySelector('[data-zim-feedback]');
         card.dataset.zimPosting = 'true';
         card.querySelectorAll('[data-zim-control],[data-zim-download]').forEach(b => b.disabled = true);
@@ -4834,7 +4879,8 @@ function nestedSummary(card, kind, text, percent) {
         if (button.disabled) return;
         const enabled = button.dataset.enabled !== 'true';
         const acknowledge = enabled && button.dataset.acknowledgeRights === 'true';
-        if (acknowledge && !window.confirm("Publish this PDF to library users? Confirm that you have permission to make it available in this library.")) return;
+        if (acknowledge && !await axiomInlineConfirm(button,"Publish this PDF to library users? Confirm that you have permission to make it available in this library.",{acknowledge:true})) return;
+        if (button.disabled || button.dataset.posting === 'true' || enabled === (button.dataset.enabled === 'true')) return;
         const card = button.closest('.source-card');
         const status = card.querySelector('[data-publication-feedback]');
         const hadFocus = document.activeElement === button;
@@ -6096,7 +6142,7 @@ function nestedSummary(card, kind, text, percent) {
               control.dataset.updateItemAction=row.sid;
               control.classList.add('update-item-action');
             } else if (state==='failed' && row.replacement.restart_sha256 && !row.blocked) {
-              actions.append(button('Restart with checked file','Restart with checked file for '+label,()=>restartChecked(row,label)));
+              actions.append(button('Restart with checked file','Restart with checked file for '+label,event=>restartChecked(row,label,event.currentTarget)));
             } else if (state==='active' && row.job?.id && !row.job.stop &&
                        ['queued','running'].includes(row.job.state) && row.job.operation!=='publish-update' &&
                        row.replacement.state!=='publishing') {
@@ -6282,9 +6328,10 @@ function nestedSummary(card, kind, text, percent) {
         }
       }
 
-      async function restartChecked(row,label) {
+      async function restartChecked(row,label,trigger) {
         if (posting || checking() || !row.replacement.restart_sha256 || row.blocked) return;
-        if (!window.confirm('Restart the update for '+label+' with the checked file? Retained replacement bytes will be overwritten. The installed copy will be kept.')) return;
+        if (!await axiomInlineConfirm(trigger,'Restart the update for '+label+' with the checked file? Retained replacement bytes will be overwritten. The installed copy will be kept.')) return;
+        if (posting || checking()) return;
         posting=true;
         selectionChanged();
         batchFeedback.textContent='Submitting…';
@@ -7143,10 +7190,9 @@ function nestedSummary(card, kind, text, percent) {
     const entries=rows();
     const selected=[...choices].filter(key=>eligible(entries.get(key),operation));
     if(!selected.length)return;
-    if(operation==='cancel'&&!confirm('Cancel selected downloads and retain partial files for resume?'))return;
-    if(operation==='remove'&&!confirm('Remove trails and downloaded files for '+selected.map(key=>entries.get(key).name).join(', ')+'?'))return;
-    if(operation==='download'&&!confirm('Download '+selected.length+' selected regional packages? Review available storage first.'))return;
-    if(operation==='publish'&&!confirm('Publish selected verified regions? Confirm the recorded USGS rights and contributor attribution.'))return;
+    if(operation==='remove'&&!await axiomInlineConfirm(button,'Remove trails and downloaded files for '+selected.map(key=>entries.get(key).name).join(', ')+'?'))return;
+    if(operation==='publish'&&!await axiomInlineConfirm(button,'Publish selected verified regions? Confirm the recorded USGS rights and contributor attribution.',{acknowledge:true}))return;
+    if(busy||button.disabled)return;
     busy=true;
     manager.setAttribute('aria-busy','true');updateButtons();
     try{
