@@ -3562,20 +3562,27 @@ function nestedSummary(card, kind, text, percent) {
             const historical = !deleting && ['automatic-update','download-update','publish-update','replacement'].includes(job?.operation) &&
               ['failed','cancelled','interrupted'].includes(job.state) &&
               ['downloading','retrying','verifying','cancelling','publishing','verified','activated','rolled_back'].includes(replacement?.state);
+            const publicationJob = job?.operation === 'publish-update';
+            const publicationLabels = {queued:'Publication queued', running:'Publishing update', failed:'Publication failed',
+              cancelled:'Publication cancelled', interrupted:'Publication interrupted'};
+            const jobLabel = publicationJob ? publicationLabels[job.state] : queueStates[job?.state];
             const label = historical ? '' : deleting ? (pendingDeletion ? 'Deleting…' : job.state === 'completed' ? (job.operation === 'remove-source' ? 'Source removed' : 'Files deleted') : 'Deletion incomplete') :
+              publicationJob ? jobLabel || '' :
               job?.stop && job.state === 'running' ? 'Stopping batch download' :
               retry ? (retry.state === 'retrying' ? 'Waiting to retry' : 'Downloading') +
                 ' · automatic retry ' + retry.automatic_retry_count + ' of 3' : queueStates[job?.state] || '';
             if (badge.textContent !== label) badge.textContent = label;
             badge.hidden = !label;
-            cancel.hidden = deleting || !job || !!job.stop || !['queued', 'running'].includes(job.state);
+            cancel.hidden = deleting || !job || !!job.stop || !['queued', 'running'].includes(job.state) ||
+              (publicationJob && job.state !== 'queued');
+            cancel.textContent = publicationJob ? 'Cancel queued publication' : 'Cancel queued download';
             cancel.dataset.jobId = job?.id || '';
             const message = historical ? '' : detail.dataset.error || (label ? job?.detail || '' : '');
             detail.hidden = !message;
             if (detail.textContent !== message) detail.textContent = message;
             const history = card.querySelector('[data-batch-history]');
             if (history) {
-              history.textContent = historical ? [queueStates[job.state], job.detail].filter(Boolean).join(' · ') : '';
+              history.textContent = historical ? [jobLabel, job.detail].filter(Boolean).join(' · ') : '';
               history.hidden = !historical;
               card.querySelector('[data-batch-history-label]').hidden = !historical;
             }
@@ -5422,6 +5429,7 @@ function nestedSummary(card, kind, text, percent) {
         }
         const replacement = source?.replacement;
         const replacementState = replacement?.state || '';
+        const pendingPublication = source?.pending_publication;
         const replacementStatus = card.querySelector('[data-zim-replacement-status]');
         const native = source?.adapter === 'kolibri' && card.dataset.nativeStatusOwned === 'true';
     const replacementTransfer = transferStatus(source?.installed_verified && source.document_progress || replacement, true);
@@ -5432,7 +5440,7 @@ function nestedSummary(card, kind, text, percent) {
         if (summary && !native) {
           const terminal = {failed:'Failed', interrupted:'Interrupted', cancelled:'Cancelled', paused:'Paused',
         verified:'Verified · ready to publish'}[replacementState];
-      const text = (replacementTransfer || initialTransfer)?.text || (terminal ? 'Update · '+terminal : '');
+      const text = pendingPublication ? '' : (replacementTransfer || initialTransfer)?.text || (terminal ? 'Update · '+terminal : '');
           summary.hidden = !text;
           if (summary.textContent !== text) summary.textContent = text;
         }
@@ -5453,7 +5461,7 @@ function nestedSummary(card, kind, text, percent) {
             cancelled: 'Update download cancelled', interrupted: 'Update download interrupted',
             unavailable: 'Update status unavailable'
           };
-          const replacementText = replacementState ?
+          const replacementText = pendingPublication ? (pendingPublication === 'queued' ? 'Publication queued' : 'Publishing update') : replacementState ?
             (transfer?.text || replacementLabels[replacementState] || 'Update status unavailable') +
             (replacement.automatic_retry_count ? ' · automatic retries: ' + replacement.automatic_retry_count + ' of 3' : '') +
             (replacement.error ? ' · ' + datasetMessage(replacement.error,replacement) : '') +
@@ -5478,8 +5486,9 @@ function nestedSummary(card, kind, text, percent) {
               button.textContent = replacement?.restart_sha256 ? 'Restart with checked file' : 'Restart update from zero';
             }
             if (op === 'download' && replacement?.restart_sha256) button.hidden = true;
+            if (pendingPublication && op === 'activate') button.hidden = true;
             if (op === 'download') button.textContent = replacementState === 'equivalent' ? 'Finish unchanged update' : ['failed','interrupted','cancelled'].includes(replacementState) ? 'Retry update download' : 'Download replacement';
-            button.disabled = (['pdf','epub'].includes(source?.adapter) && blocked) || card.dataset.zimReplacementPosting === 'true' ||
+            button.disabled = !!pendingPublication || (['pdf','epub'].includes(source?.adapter) && blocked) || card.dataset.zimReplacementPosting === 'true' ||
               card.dataset.stagedDeletePosting === 'true' ||
               (op === 'prepare' && !source?.replacement_available) ||
               (op === 'download' && !['prepared','failed','interrupted','cancelled','equivalent'].includes(replacementState));
@@ -6154,7 +6163,7 @@ function nestedSummary(card, kind, text, percent) {
               const status = cell(tr);
               status.append(node('span', row.label, 'badge'));
               if (problems) line(status,row.evidence);
-              if (state==='active' && row.job?.state==='queued') {
+              if (state==='active' && (row.job?.state==='queued' || row.job?.operation==='publish-update')) {
                 line(status,row.job.detail);
               } else if (state==='active') {
                 const transfer = transferStatus(row.documentProgress || row.replacement,true) ||
@@ -6185,7 +6194,8 @@ function nestedSummary(card, kind, text, percent) {
             } else if (state==='failed' && row.replacement.restart_sha256 && !row.blocked) {
               actions.append(button('Restart with checked file','Restart with checked file for '+label,event=>restartChecked(row,label,event.currentTarget)));
             } else if (state==='active' && row.job?.id && !row.job.stop &&
-                       ['queued','running'].includes(row.job.state) && row.job.operation!=='publish-update' &&
+                       ['queued','running'].includes(row.job.state) &&
+                       (row.job.operation!=='publish-update' || row.job.state==='queued') &&
                        row.replacement.state!=='publishing') {
               actions.append(button('Cancel','Cancel '+label, async () => {
                 if (posting) return;
@@ -6193,7 +6203,7 @@ function nestedSummary(card, kind, text, percent) {
                 selectionChanged();
                 try {
                   await request('/api/acquisition-batch',{cancel:row.job.id});
-                  batchFeedback.textContent='Cancellation requested for '+label;
+                  batchFeedback.textContent=(row.job.operation==='publish-update' ? 'Publication cancellation requested for ' : 'Cancellation requested for ')+label;
                   await refreshReview();
                 } catch (error) { batchFeedback.textContent=error.message; }
                 finally { posting=false; selectionChanged(); }
@@ -7001,7 +7011,7 @@ function nestedSummary(card, kind, text, percent) {
     }
     return entries;
   }
-  const active = source => source?.acquisition?.status_unconfirmed === true || source?.acquisition?.active === true ||
+  const active = source => !!source?.pending_publication || source?.acquisition?.status_unconfirmed === true || source?.acquisition?.active === true ||
     ['queued','downloading','verifying','retrying','publishing','pausing','cancelling'].includes(source?.acquisition?.state);
   const staged = source => source?.replacement?.state && source.replacement.state!=='activated';
   function candidate(source) {
