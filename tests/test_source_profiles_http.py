@@ -1828,8 +1828,12 @@ def test_batch_updates_keep_old_archives_and_isolate_download_and_activation_fai
                                          "selection": selection}, status=202)
     assert set(batch["rejected"]) == {"bad-download"}
     assert set(batch["queued"]) == {"bad-reader", "ready-public", "ready-private"}
-    for _ in batch["queued"]:
-        assert queue.run_next(admin_api._execute_batch_job, shutdown)
+    queue.set_concurrency_limit(1)
+    with queue.direct_acquisition("unrelated-large-download", 10, 10000,
+                                  admin_api.storage_settings.load_settings()), jobs.worker_lock(source_id="unrelated-large-download"):
+        for _ in batch["queued"]:
+            assert queue.run_next(admin_api._execute_batch_job, shutdown)
+            assert queue.direct_pending("unrelated-large-download")
     assert {job["source_id"]: job["state"] for job in queue.status() if job["operation"] == "publish-update"} == {
         "bad-reader": "failed", "ready-public": "completed", "ready-private": "completed",
     }
