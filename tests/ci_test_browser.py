@@ -7,6 +7,8 @@ import json
 from base64 import b64decode
 import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 import tempfile
 import threading
@@ -2772,7 +2774,7 @@ def exercise_admin_navigation(browser, viewport, artifacts):
             expect(page.locator(".admin-nav")).to_be_hidden()
             if current in ("Sources", "Maps", "Organize & order", "Updates"):
                 artifacts.mkdir(parents=True, exist_ok=True)
-                page.screenshot(path=str(artifacts / f"admin-layout-{'mobile' if mobile else 'desktop'}-{slug}.png"),
+                page.screenshot(path=str(artifacts / f"admin-layout-{'narrow' if viewport['width'] == 320 else 'mobile' if mobile else 'desktop'}-{slug}.png"),
                                 full_page=True)
             if current == "Sources":
                 add_link = quick.get_by_role("link", name="Add", exact=True) if mobile else sidebar.get_by_role("link", name="Add content")
@@ -3001,6 +3003,19 @@ def exercise_batch_update_journey(browser, viewport):
     from test_admin_page_template import profile, render
 
     page = browser.new_page(viewport=viewport)
+    # The complete route-mocked journey has no wall-clock timing contract.
+    # Advance Playwright's virtual browser clock through the real scheduler
+    # after synthetic server state changes, rather than spending minutes
+    # waiting for unchanged production polling intervals. Keep all assertions
+    # and allow normal Playwright waits for async network/rendering work.
+    virtual_poll = os.getenv("AXIOM_BROWSER_SHARD", "").startswith("poll-")
+    if virtual_poll:
+        page.clock.install()
+
+    def advance_poll():
+        if virtual_poll:
+            page.clock.run_for(5100)
+
     digest = "a" * 64
     sources = [profile("first", "OSM World", format="zim"),
                profile("second", "Second archive", format="zim")]
@@ -3164,14 +3179,17 @@ def exercise_batch_update_journey(browser, viewport):
         expect(review.locator('[data-update-state="current"]')).to_have_count(0)
         sources[0]["replacement"] = {"state": "downloading", "downloaded_bytes": 512,
                                      "expected_bytes": 2048, "speed_bytes_per_second": 128, "eta_seconds": 12}
+        advance_poll()
         progress = review.get_by_role("progressbar", name="Download progress for OSM World")
         expect(progress).to_have_js_property("value", 25)
         expect(review.get_by_text("Downloading update · 25.0%", exact=False)).to_contain_text("128 B/s")
         sources[0]["replacement"] = {"state": "verifying", "downloaded_bytes": 2048,
                                      "expected_bytes": 2048, "checksum_bytes": 1024,
                                      "checksum_pass": 1, "checksum_passes": 1}
+        advance_poll()
         expect(review.get_by_role("progressbar", name="Verification progress for OSM World")).to_have_js_property("value", 50)
         sources[0]["replacement"] = None
+        advance_poll()
         expect(progress).to_have_count(0)
         expect(review.get_by_text("Verifying update", exact=False)).to_have_count(0)
         check_all.click()
@@ -3180,22 +3198,28 @@ def exercise_batch_update_journey(browser, viewport):
         # Disabling a source immediately excludes retained discovery from attention and selection.
         sources[1]["automatic_update"]["policy"] = "disabled"
         sources[1]["discovery"]["periodic"] = False
+        advance_poll()
         expect(review.get_by_text("Second archive", exact=True)).to_have_count(0, timeout=12000)
         expect(review.locator('[data-update-item-action="first"]')).to_be_visible()
         expect(download).to_have_count(0)
         sources[1]["update_check"] = {"state": "unable_to_determine", "evidence": "Historical 403"}
+        advance_poll()
         expect(review.get_by_text("Historical 403")).to_have_count(0)
         sources[1]["replacement"] = {"state": "downloading", "downloaded_bytes": 512, "expected_bytes": 2048}
+        advance_poll()
         expect(review.get_by_role("progressbar", name="Download progress for Second archive")).to_be_visible(timeout=12000)
         sources[1]["replacement"] = {"state": "verified", "sha256": digest, "expected_bytes": 2048}
+        advance_poll()
         expect(review.get_by_text("Second archive", exact=True)).to_be_visible(timeout=12000)
         expect(review.get_by_role("table", name="Ready to publish")).to_be_visible()
         sources[1]["replacement"] = {"state": "failed", "error": "fixture transfer failed"}
+        advance_poll()
         expect(review.get_by_text("fixture transfer failed")).to_be_visible(timeout=12000)
         sources[1]["replacement"] = None
         sources[1]["automatic_update"]["policy"] = "scheduled"
         sources[1]["discovery"]["periodic"] = True
         sources[1]["update_check"] = candidate()
+        advance_poll()
         select = review.get_by_role("checkbox", name="Select all available updates")
         select.check(timeout=12000)
         expect(download).to_have_text("Download selected (2)")
@@ -3230,10 +3254,12 @@ def exercise_batch_update_journey(browser, viewport):
         assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 2")
         # Live refresh: automatic job appears without navigating or submitting.
         jobs.insert(0, {"source_id": "second", "operation": "automatic-update", "state": "queued"})
+        advance_poll()
         expect(review.locator('[data-update-state="active"] .badge')).to_have_text("Waiting for a download slot", timeout=12000)
         expect(review.locator('[data-update-state="active"] progress')).to_have_count(0)
         jobs[0]["state"] = "failed"
         jobs[0]["detail"] = "fixture failure"
+        advance_poll()
         problem = review.locator('[data-update-state="failed"]')
         expect(problem).to_contain_text("Automatic update failed · fixture failure", timeout=12000)
         expect(problem.locator("details")).to_have_js_property("open", False)
@@ -3266,11 +3292,13 @@ def exercise_batch_update_journey(browser, viewport):
         # A reviewed failed snapshot can restart in place; ordinary failures keep Review.
         sources[1]["replacement"] = {"state": "failed", "can_recheck_content": True,
                                      "error": "fixture checksum mismatch"}
+        advance_poll()
         failed_row = review.locator('[data-update-state="failed"]')
         restart = review.get_by_role("button", name="Restart with checked file for Second archive")
         expect(failed_row.get_by_role("link", name="Review")).to_be_visible(timeout=12000)
         expect(restart).to_have_count(0)
         sources[1]["replacement"]["restart_sha256"] = digest
+        advance_poll()
         expect(restart).to_be_visible(timeout=12000)
         expect(failed_row.get_by_role("link", name="Review")).to_have_count(0)
         restart.click()
@@ -3286,6 +3314,7 @@ def exercise_batch_update_journey(browser, viewport):
                                   "confirm_restart": True}]
         expect(page).to_have_url("http://fixture.local/admin/updates")
         sources[1]["replacement"] = None
+        advance_poll()
         expect(review.locator('[data-update-item-action="second"]')).to_have_text("Download", timeout=12000)
         review.locator('[data-update-state="available"] summary').evaluate("(node) => { node.parentElement.open = true; }")
         review.get_by_role("link", name="Source details for Second archive").click()
@@ -3318,14 +3347,17 @@ def exercise_batch_update_journey(browser, viewport):
             expect(badge).to_be_visible()
         matching_status("Update available")
         sources[1]["replacement"] = {"state": "downloading", "downloaded_bytes": 512, "expected_bytes": 2048}
+        advance_poll()
         matching_status("Downloading update")
         sources[0]["replacement"] = None
         sources[0]["update_check"] = candidate()
+        advance_poll()
         matching_status("Downloading update", " · 1 ready")
         expect(page.locator('#source-first [data-field="update-status"]')).to_have_text("Update available")
         jobs[0].update(detail="Reviewed document URL redirected; check again")
         sources[1]["replacement"]["state"] = "verifying"
         sources[1]["replacement"].update(index_rows=3921000, index_elapsed_seconds=2124)
+        advance_poll()
         matching_status("Verifying update", " · 1 ready")
         card = page.locator("#source-second")
         expect(card.locator('[data-field="transfer-summary"]')).to_contain_text("Building search index")
@@ -3335,13 +3367,17 @@ def exercise_batch_update_journey(browser, viewport):
         expect(card.locator('[data-field="replacement-summary-progress"]')).not_to_have_attribute("value", re.compile(".+"))
         sources[0]["update_check"] = {"state": "up_to_date"}
         sources[1]["replacement"] = {"state": "verified", "sha256": digest, "expected_bytes": 2048}
+        advance_poll()
         matching_status("Update ready")
         sources[1]["replacement"] = {"state": "publishing"}
+        advance_poll()
         matching_status("Publishing update")
         sources[1]["replacement"] = {"state": "failed", "error": "fixture failure"}
+        advance_poll()
         matching_status("Update needs review")
         sources[1]["replacement"] = {"state": "activated"}
         sources[1]["update_check"] = {"state": "up_to_date"}
+        advance_poll()
         expect(indicator).to_be_hidden(timeout=12000)
         expect(badge).to_be_hidden()
         if viewport["width"] > 640:
@@ -3366,6 +3402,7 @@ def exercise_batch_update_journey(browser, viewport):
             "Manual check required · no automatic endpoint")
         expect(review.get_by_text("No automatic metadata discovery endpoint")).to_be_visible()
         sources[1]["discovery"]["method"] = "head"
+        advance_poll()
         expect(review.locator('[data-update-state="unknown"] .badge')).to_have_text(
             "Update check inconclusive")
         issue_row = review.locator('[data-update-state="unknown"]')
@@ -3378,16 +3415,19 @@ def exercise_batch_update_journey(browser, viewport):
         sources[1]["configuration"].update(map_overlay="trails", format="zip")
         sources[1]["discovery"].update(method="gis", periodic=True)
         sources[1]["update_check"] = dict(state="unable_to_determine", evidence="no current check evidence")
+        advance_poll()
         pending = review.locator('[data-update-state="unchecked"]')
         expect(review.locator('[data-update-state="unknown"]')).to_have_count(0, timeout=10000)
         expect(pending).to_have_count(0)
         sources[1]["update_check"] = dict(state="unable_to_determine", evidence="Publisher unavailable",
                                           checked_at=1795000000)
+        advance_poll()
         expect(review.locator('[data-update-state="unknown"]')).to_contain_text("Publisher unavailable", timeout=10000)
         sources[1]["replacement"] = dict(state="failed", can_recheck_content=True,
                                          error="PDF exceeds download limit")
         jobs.append(dict(source_id="second", state="failed", operation="download-update",
                          detail="PDF exceeds download limit"))
+        advance_poll()
         failed = review.locator('[data-update-state="failed"]')
         expect(failed).to_contain_text("Dataset does not match", timeout=10000)
         review.locator('.update-group button[aria-expanded]').click()
@@ -3400,9 +3440,11 @@ def exercise_batch_update_journey(browser, viewport):
         sources[1]["replacement"] = dict(state="activated", sha256=digest)
         sources[1]["update_check"] = dict(state="up_to_date")
         jobs[-1]["base_sha256"] = "b" * 64
+        advance_poll()
         expect(failed).to_have_count(0, timeout=12000)
         # A failure against the current serving copy is not historical.
         jobs[-1]["base_sha256"] = digest
+        advance_poll()
         expect(failed).to_have_count(1, timeout=12000)
         sources[1]["configuration"]["format"] = "zip"
         jobs.clear()
@@ -3419,6 +3461,7 @@ def exercise_batch_update_journey(browser, viewport):
         sources.extend([other, same_region])
         sources[0]["replacement"] = None
         sources[0]["update_check"] = candidate()
+        advance_poll()
         group = review.get_by_role("button", name="OSM World — Trail overlays (1)", exact=True)
         expect(group).to_be_visible(timeout=12000)
         expect(group).to_have_attribute("aria-expanded", "false")
@@ -3684,10 +3727,54 @@ def exercise_phase_progress(browser, viewport):
         page.close()
 
 
+def run_parallel(shards):
+    """Each lane owns its browser, process globals, loopback server and fixture files."""
+    # Respect smaller hosted runners while allowing tux to exploit its 16
+    # physical cores. Keep at least two logical CPUs per concurrent lane.
+    cpu_count = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+    workers = max(1, min(5, cpu_count // 2))
+    failures = []
+    with tempfile.TemporaryDirectory(prefix="axiom-browser-lanes-") as work:
+        for offset in range(0, len(shards), workers):
+            children = []
+            try:
+                for shard in shards[offset:offset + workers]:
+                    root = Path(work) / shard
+                    root.mkdir()
+                    # Isolate import-time state as well as the runtime catalog.
+                    # Keep PYTHONUSERBASE and the installed browser image intact.
+                    env = dict(os.environ, AXIOM_BROWSER_SHARD=shard,
+                               HOME=str(root), XDG_CONFIG_HOME=str(root / "config"),
+                               XDG_STATE_HOME=str(root / "state"),
+                               XDG_DATA_HOME=str(root / "data"),
+                               XDG_CACHE_HOME=str(root / "cache"),
+                               THEAXIOM_STORAGE_SETTINGS=str(root / "storage.json"))
+                    print(f"BROWSER_LANE_START {shard}", flush=True)
+                    children.append((shard, subprocess.Popen(
+                        [sys.executable, str(Path(__file__).resolve())], env=env)))
+                for shard, child in children:
+                    status = child.wait()
+                    print(f"BROWSER_LANE_END {shard} {status}", flush=True)
+                    if status:
+                        failures.append((shard, status))
+            finally:
+                for _, child in children:
+                    if child.poll() is None:
+                        child.terminate()
+                for _, child in children:
+                    try:
+                        child.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        child.kill()
+                        child.wait()
+    if failures:
+        raise RuntimeError(f"Browser regression lane failures: {failures}")
+
+
 def main():
-    # Keep the unsharded local entry point identical. CI isolates only the
-    # two expensive, fully route-mocked polling scenarios per viewport;
-    # real HTTP journeys retain their original shared fixture and order.
+    # Retain the unsharded entry point and the original real HTTP journey
+    # ordering. Only independent route-mocked cases and the isolated
+    # toolbar/layout fixture run in separate processes, never shared threads.
     shard = os.environ.get("AXIOM_BROWSER_SHARD", "all")
     polling_scenarios = (
         ("batch-update", exercise_batch_update_journey),
@@ -3699,7 +3786,18 @@ def main():
         ("mobile", {"width": 390, "height": 844}),
         ("narrow", {"width": 320, "height": 640}),
     )
-    if shard not in {"all", "journeys", *(name for name, _ in viewports)}:
+    viewport_names = {name for name, _ in viewports}
+    if shard == "journeys":
+        run_parallel(["journeys-global", "journeys-real",
+                      *(f"journeys-mocked-{name}" for name, _ in viewports)])
+        return
+    if shard in viewport_names:
+        run_parallel([f"poll-{shard}-{scenario}" for scenario, _ in polling_scenarios])
+        return
+    poll_lanes = {f"poll-{name}-{scenario}": (name, scenario)
+                  for name, _ in viewports for scenario, _ in polling_scenarios}
+    mock_lanes = {f"journeys-mocked-{name}": name for name, _ in viewports}
+    if shard not in {"all", "journeys-global", "journeys-real", *poll_lanes, *mock_lanes}:
         raise ValueError(f"Unknown browser shard: {shard}")
     artifacts = Path(os.environ.get("AXIOM_BROWSER_ARTIFACTS", "/tmp/axiom-browser-artifacts"))
     with tempfile.TemporaryDirectory(prefix="axiom-browser-fixtures-") as tmp:
@@ -3729,38 +3827,49 @@ def main():
                         with sync_playwright() as playwright:
                             browser = playwright.chromium.launch(headless=True, executable_path=os.getenv("AXIOM_TEST_CHROMIUM"))
                             try:
-                                if shard in {"all", "journeys"}:
+                                if shard in {"all", "journeys-global"}:
                                     timed_case("toolbar-bounds", "chromium", exercise_toolbar_bounds, browser)
                                     timed_case("desktop-library-layout", "chromium", exercise_desktop_library_layout,
                                                browser, f"http://{host}:{port}", artifacts)
+                                if shard == "journeys-global":
+                                    return
                                 for name, viewport in viewports:
-                                    if shard not in {"all", "journeys"}:
-                                        if name == shard:
+                                    if shard in poll_lanes:
+                                        lane_viewport, lane_scenario = poll_lanes[shard]
+                                        if name == lane_viewport:
                                             for scenario, run in polling_scenarios:
-                                                timed_case(scenario, name, run, browser, viewport)
+                                                if scenario == lane_scenario:
+                                                    timed_case(scenario, name, run, browser, viewport)
                                         continue
-                                    timed_case("public-filters", name, exercise_public_filters, browser,
-                                               f"http://{host}:{port}", viewport)
-                                    timed_case("source-permissions", name, exercise_source_permissions, browser,
-                                               f"http://{host}:{port}", viewport)
-                                    timed_case("artwork-rendering", name, exercise_artwork_rendering, browser,
-                                               f"http://{host}:{port}", viewport)
-                                    timed_case("inline-collections", name, exercise_inline_collections, browser,
-                                               f"http://{host}:{port}", viewport)
-                                    timed_case("inline-managed-catalog", name, exercise_inline_managed_catalog, browser,
-                                               f"http://{host}:{port}", viewport)
+                                    real = shard in {"all", "journeys-real"}
+                                    mocked = shard == "all" or mock_lanes.get(shard) == name
+                                    if real:
+                                        timed_case("public-filters", name, exercise_public_filters, browser,
+                                                   f"http://{host}:{port}", viewport)
+                                        timed_case("source-permissions", name, exercise_source_permissions, browser,
+                                                   f"http://{host}:{port}", viewport)
+                                        timed_case("artwork-rendering", name, exercise_artwork_rendering, browser,
+                                                   f"http://{host}:{port}", viewport)
+                                        timed_case("inline-collections", name, exercise_inline_collections, browser,
+                                                   f"http://{host}:{port}", viewport)
+                                        timed_case("inline-managed-catalog", name, exercise_inline_managed_catalog, browser,
+                                                   f"http://{host}:{port}", viewport)
+                                        if name == "desktop":
+                                            timed_case("desktop-journey", name, exercise, browser,
+                                                       f"http://{host}:{port}", name, viewport, artifacts)
+                                        else:
+                                            mobile_page = browser.new_page(viewport=viewport, is_mobile=True, has_touch=True)
+                                            try:
+                                                timed_case("kiwix-navigation", name, check_kiwix_article_navigation,
+                                                           mobile_page, f"http://{host}:{port}")
+                                            finally:
+                                                mobile_page.close()
+                                    if not mocked:
+                                        continue
                                     if name == "desktop":
-                                        timed_case("desktop-journey", name, exercise, browser,
-                                                   f"http://{host}:{port}", name, viewport, artifacts)
                                         timed_case("source-actions", name, exercise_source_actions, browser, viewport)
                                         timed_case("update-notifications", name, exercise_update_notifications, browser, viewport)
                                     else:
-                                        mobile_page = browser.new_page(viewport=viewport, is_mobile=True, has_touch=True)
-                                        try:
-                                            timed_case("kiwix-navigation", name, check_kiwix_article_navigation,
-                                                       mobile_page, f"http://{host}:{port}")
-                                        finally:
-                                            mobile_page.close()
                                         timed_case("compact-sources", name, exercise_compact_sources, browser, viewport)
                                     timed_case("phase-progress", name, exercise_phase_progress, browser, viewport)
                                     for scenario, run in (
@@ -3778,7 +3887,7 @@ def main():
                                         ("source-reconciliation", exercise_source_revision_reconciliation),
                                         ("uncertain-source-save", exercise_uncertain_source_save),
                                     ):
-                                        if shard == "journeys" and (scenario, run) in polling_scenarios:
+                                        if shard != "all" and (scenario, run) in polling_scenarios:
                                             continue
                                         if scenario == "admin-navigation":
                                             timed_case(scenario, name, run, browser, viewport, artifacts)
