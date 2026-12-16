@@ -1630,7 +1630,8 @@ def _execute_batch_job(job, stopping, shutdown):
             try:
                 is_published = _publish_queued_update(sid, config, recovering, activity_trigger="batch")
             except BlockingIOError:
-                return "running" if recovering else "queued", ""
+                return ("running" if recovering else "queued",
+                        "Waiting for source archive worker or storage maintenance")
         if operation != "publish-update":
             replacement = operation in {"replacement", "download-update"}
             inspect = zim_jobs.candidate_status if replacement else zim_jobs.status
@@ -3295,18 +3296,22 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         sources = []
         staged_ids = {}
         queue_rows = ()
+        pending_publications = {}
         document_pending = set()
         try:
             deletions = {row["source_id"]: row for row in acquisition_queue.deletion_jobs()}
         except (OSError, sqlite3.Error):
             deletions = {}
-        if any(row["configuration"]["format"] in document_replacement.FORMATS or row["configuration"]["format"] == "catalog" for row in catalog["sources"]):
-            try:
-                queue_rows = acquisition_queue.status()
+        try:
+            queue_rows = acquisition_queue.status()
+            pending_publications = {job["source_id"]: job["state"] for job in queue_rows
+                                    if job["operation"] == acquisition_queue.PUBLICATION_OPERATION
+                                    and job["state"] in acquisition_queue.PENDING}
+            if any(row["configuration"]["format"] in document_replacement.FORMATS or row["configuration"]["format"] == "catalog" for row in catalog["sources"]):
                 document_pending = {job["source_id"] for job in queue_rows
                                     if job["state"] in acquisition_queue.PENDING} | acquisition_queue.direct_sources()
-            except (OSError, sqlite3.Error):
-                document_pending = {row["source_id"] for row in catalog["sources"]}
+        except (OSError, sqlite3.Error):
+            document_pending = {row["source_id"] for row in catalog["sources"]}
         if timings is not None:
             timings["profile_setup"] = time.perf_counter() - profile_started
         for record in catalog["sources"]:
@@ -3492,8 +3497,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                                 discovery=discovery, automatic_update=automatic, rights=source_rights.describe(record),
                                 document_capability=document_capability.status(record), kolibri=native_status, catalog_status=catalog_status,
                                 installed_verified=verified, installed_edition=installed_edition,
-                                publication=state, mutation_blocked=busy or deletions.get(sid, {}).get("state") in acquisition_queue.PENDING,
-                                deletion=deletions.get(sid),
+                                publication=state, mutation_blocked=busy or sid in pending_publications or deletions.get(sid, {}).get("state") in acquisition_queue.PENDING,
+                                pending_publication=pending_publications.get(sid), deletion=deletions.get(sid),
                                 publication_filter=publication_filter, download_filter=download_filter))
             if timings is not None:
                 kind = record["configuration"].get("format")
@@ -4755,6 +4760,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             try:
                 if acquisition_queue.deletion_pending(sid):
                     raise ValueError("Source deletion is pending")
+                if acquisition_queue.publication_pending(sid):
+                    raise ValueError("Update publication is already queued or running")
                 catalog = SOURCE_CATALOG.get()
                 if revision != catalog["revision"]:
                     raise ValueError("Catalog changed. Reload and review the staged update.")
@@ -4892,6 +4899,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             try:
                 if acquisition_queue.deletion_pending(sid):
                     raise ValueError("Source deletion is pending")
+                if acquisition_queue.publication_pending(sid):
+                    raise ValueError("Update publication is already queued or running")
                 catalog = SOURCE_CATALOG.get()
                 if data["revision"] != catalog["revision"]:
                     raise ValueError("catalog revision changed")
