@@ -178,6 +178,27 @@ def reconcile_write(file, *, target=None, discard_uncommitted=False):
         _reconcile(db, file=str(file), discard_uncommitted=discard_uncommitted)
 
 
+def installation_details(source, event=None, acquired=None):
+    """Display only evidence bound to installed content, never candidate/profile data."""
+    if not source["installed_verified"]:
+        return dict(version="Not installed", updated="Not installed")
+    event = event or {}
+    version = edition_label(source.get("installed_edition")) or edition_label(event.get("edition"))
+    updated = "Unknown"
+    try:
+        if event.get("timestamp"):
+            when = datetime.fromisoformat(event["timestamp"])
+        elif acquired and acquired > 0:
+            when = datetime.fromtimestamp(acquired, timezone.utc)
+        else:
+            when = None
+        if when and when.tzinfo:
+            updated = when.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    except (OverflowError, OSError, TypeError, ValueError):
+        pass
+    return dict(version=version or "Unknown", updated=updated)
+
+
 def update_dates(source_ids, staged_ids):
     """Read local lifecycle dates in one snapshot. Never infer editions from checks."""
     installed, staged = {}, {}
@@ -186,17 +207,34 @@ def update_dates(source_ids, staged_ids):
     try:
         uri = path().absolute().as_uri() + "?mode=ro"
         with closing(sqlite3.connect(uri, uri=True, timeout=0.1)) as db:
-            # A removal, deletion or rollback invalidates earlier installation dates.
+            # Only committed transitions change the serving selection. A failed
+            # automatic rollback compensates an unconfirmed activation.
+            previous = {}
             rows = db.execute("""
-                SELECT source_id, action, timestamp FROM events WHERE sequence IN (
-                    SELECT MAX(sequence) FROM events WHERE
-                        action IN ('added','removed','deleted','rolled_back','updated','uploaded','downloaded')
-                        AND (outcome='completed' OR action='rolled_back')
-                    GROUP BY source_id
-                )""")
-            for sid, action, timestamp in rows:
-                if sid in source_ids and action in ('updated', 'uploaded', 'downloaded'):
-                    installed[sid] = dict(action=action, timestamp=timestamp)
+                SELECT source_id, action, timestamp, new_edition FROM events
+                WHERE outcome='completed' AND action IN
+                ('added','removed','deleted','rolled_back','updated','uploaded','downloaded')
+                ORDER BY sequence""")
+            for sid, action, timestamp, edition in rows:
+                if sid not in source_ids:
+                    continue
+                if action in ('added', 'removed', 'deleted'):
+                    installed.pop(sid, None)
+                    previous.pop(sid, None)
+                elif action == 'rolled_back':
+                    restored = previous.pop(sid, None)
+                    if restored:
+                        installed[sid] = restored
+                    else:
+                        installed.pop(sid, None)
+                        if edition_label(edition):
+                            installed[sid] = dict(action=action, timestamp=None, edition=edition_label(edition))
+                else:
+                    previous[sid] = installed.get(sid) if action == 'updated' else None
+                    event = dict(action=action, timestamp=timestamp)
+                    if edition_label(edition):
+                        event["edition"] = edition_label(edition)
+                    installed[sid] = event
             if staged_ids:
                 # Match the exact transfer, even if the same source was retried.
                 keys = {event_id(sid, token, "staged"): sid for sid, token in staged_ids.items()}

@@ -1785,7 +1785,8 @@ def exercise_history_poll(browser, viewport):
 
     first = dict(profile("history-first", format="zim", source_url="https://publisher.org/first.zim"),
                  publication={"enabled": True, "published": True}, publication_filter="published",
-                 acquisition=None, installed_verified=True, artifact={"bytes": 2097152})
+                 acquisition=None, installed_verified=True, artifact={"bytes": 2097152},
+                 installation={"version": "2026-10", "updated": "2026-10-21 12:34:56 UTC"})
     second = dict(profile("history-second", format="zim", source_url="https://publisher.org/second.zim"),
                   publication={}, acquisition=None)
     page = browser.new_page(viewport=viewport)
@@ -1831,6 +1832,9 @@ def exercise_history_poll(browser, viewport):
         page.keyboard.press("Enter")
         expect(technical.locator('[data-field="acquisition-history"]')).to_contain_text("Succeeded")
         expect(technical.locator('[data-field="last-acquisition"]')).not_to_have_text("—")
+        expect(technical.locator('[data-field="installed-version"]')).to_have_text("2026-10")
+        expect(technical.locator('[data-field="installed-updated"]')).to_have_text("2026-10-21 12:34:56 UTC")
+        expect(other.locator('[data-field="installed-version"]')).to_have_text("Not installed")
         details = technical.locator('[data-field="update-details"]')
         expect(details).to_contain_text("Estimated transfer and staging: 1.05 MB")
         expect(details).to_contain_text("Installed and candidate archives together: 3.15 MB")
@@ -1855,6 +1859,8 @@ def exercise_history_poll(browser, viewport):
         expect(technical.locator('[data-field="acquisition-history"]')).to_contain_text("Failed")
         expect(details).to_be_hidden()
         expect(technical.locator('[data-field="update-evidence"]')).to_contain_text("Last known candidate 2026-11")
+        expect(technical.locator('[data-field="installed-version"]')).to_have_text("2026-10")
+        expect(technical.locator('[data-field="installed-updated"]')).to_have_text("2026-10-21 12:34:56 UTC")
         expect(other.locator('[data-field="status"]')).to_have_text("Acquisition completed")
         expect(other.locator('[data-field="transfer-summary"]')).to_be_hidden()
         expect(card).to_have_attribute("open", "")

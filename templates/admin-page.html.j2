@@ -2261,6 +2261,10 @@ function nestedSummary(card, kind, text, percent) {
         {% endif %}
 
           <dl class="storage-status source-details">
+            {% set installation = source.installation|default({}) %}
+            {% set unavailable = 'Unknown' if source.installed_verified else 'Not installed' %}
+            <dt>Installed version</dt><dd data-field="installed-version">{{ installation.get('version') or unavailable }}</dd>
+            <dt>Last updated</dt><dd data-field="installed-updated">{{ installation.get('updated') or unavailable }}</dd>
             {% if document %}
             {% for key, label in [('source_url','Source URL'),('expected_size_bytes','Expected size (bytes)'),('sha256','Expected SHA-256')] %}
             {% set value = source.configuration.get(key, '') %}
@@ -5654,6 +5658,11 @@ function nestedSummary(card, kind, text, percent) {
                 auto.next, auto.check, auto.attempt ? 'Last automatic attempt: ' + auto.attempt : '',
                 auto.server_time ? `Server local: ${auto.server_time} (${auto.time_zone})` : ''
               ].filter(Boolean).join(' · ') : '';
+            }
+            if (source) {
+              const unavailable = source.installed_verified ? 'Unknown' : 'Not installed';
+              card.querySelector('[data-field="installed-version"]').textContent = source.installation?.version || unavailable;
+              card.querySelector('[data-field="installed-updated"]').textContent = source.installation?.updated || unavailable;
             }
             const technical = card.querySelector('[data-field="update-evidence"]');
             if (technical && card.dataset.updateCheckPosting !== 'true') {

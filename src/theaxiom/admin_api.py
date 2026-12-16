@@ -3295,6 +3295,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 pass  # Source profiles remain available when queue status is unknown.
         sources = []
         staged_ids = {}
+        acquired = {}
         queue_rows = ()
         pending_publications = {}
         document_pending = set()
@@ -3376,6 +3377,14 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                             identity = kiwix_update_discovery.installed_identity_from_job(local_job, artifact)
                             if identity:
                                 installed_edition = identity["edition"]
+                            # Legacy archives retain acquisition attempts on the serving
+                            # job. Never use candidate transfers or revalidation times.
+                            if local_job.get("artifact") == artifact:
+                                installed_edition = installed_edition or local_job["configuration"].get("edition")
+                                acquired[sid] = next((entry.get("finished_at") for entry in
+                                    reversed(local_job.get("attempt_history") or [])
+                                    if entry.get("state") == "completed"
+                                    and entry.get("operation") != "revalidate"), None)
                             update_check = update_check_store.load(sid, update_discovery_config.cache_identity(
                                 record["configuration"], artifact["sha256"]))
                         elif matches_profile and local_job["state"] == "completed":
@@ -3508,12 +3517,12 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 timings[key] = timings.get(key, 0) + time.perf_counter() - row_started
         if timings is not None:
             timings["profiles"] = time.perf_counter() - profile_started
-        missing = {s["source_id"] for s in sources if s["installed_verified"] and not s["installed_edition"]
-                   and ((s.get("update_check") or {}).get("state") in {"update_available", "representation_changed"}
-                        or (s.get("replacement") or {}).get("state") == "verified")}
-        installed_dates, staged_dates = source_activity.update_dates(missing, staged_ids)
+        installed_ids = {s["source_id"] for s in sources if s["installed_verified"]}
+        installed_dates, staged_dates = source_activity.update_dates(installed_ids, staged_ids)
         for source in sources:
             sid = source["source_id"]
+            source["installation"] = source_activity.installation_details(
+                source, installed_dates.get(sid), acquired.get(sid))
             if sid in installed_dates:
                 source["installed_event"] = installed_dates[sid]
             if sid in staged_dates:

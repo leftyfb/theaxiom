@@ -1184,7 +1184,7 @@ def save(job, *, activity=None):
                             trigger=job.get("activity_trigger", "manual"),
                             outcome={"failed":"failed","cancelled":"cancelled"}.get(job["state"], "completed"),
                             key=source_activity.event_id(sid, attempt["activity_id"], action),
-                            new_edition=_activity_edition(job) if action == "downloaded" else None)
+                            new_edition=(_activity_edition(job) or attempt.get("edition")) if action == "downloaded" else None)
     if activity:
         source_activity.prepare_write(target, payload, **activity)
     elif source_activity.path().exists():
@@ -1586,6 +1586,8 @@ def start(sid, config, *, resume=False, restart=False, retry=False, activity_tri
             job.pop("retry_exhausted", None)
             job["activity_trigger"] = activity_trigger
             _record_attempt(job, started=True)
+            if edition := source_activity.edition_label(config.get("edition")):
+                job["attempt_history"][-1]["edition"] = edition
             if retry:
                 job["attempt_history"][-1]["operation"] = "retry"
                 # Compute from the previous persisted record before mutating

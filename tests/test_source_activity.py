@@ -142,3 +142,39 @@ def test_unseen_notifications_survive_activity_retention(tmp_path, monkeypatch):
     item = source_activity.claim_update_notification()
     assert item and item["name"] == "Fixture"
     assert source_activity.acknowledge_update_notification(item["event_id"], item["claim"])
+
+
+def test_installed_metadata_tracks_successful_transitions_only(tmp_path, monkeypatch):
+    monkeypatch.setenv("THEAXIOM_SOURCE_CATALOG", str(tmp_path / "sources.json"))
+    source = dict(installed_verified=True, profile={"edition": "edited"},
+                  update_check={"candidate_edition": "next"})
+
+    def details():
+        events, _ = source_activity.update_dates({"fixture"}, {})
+        return source_activity.installation_details(source, events.get("fixture"))
+
+    unknown = dict(version="Unknown", updated="Unknown")
+    assert details() == unknown
+    source_activity.record("fixture", "uploaded", name="Fixture", new_edition="1",
+                           timestamp="2026-10-21T08:34:56-04:00")
+    original = dict(version="1", updated="2026-10-21 12:34:56 UTC")
+    for action in ("edited", "update_discovered", "staged", "update_failed", "rolled_back"):
+        source_activity.record("fixture", action, name="Fixture", new_edition="next",
+                               outcome="failed" if action in ("update_failed", "rolled_back") else "completed")
+        assert details() == original
+    source_activity.record("fixture", "updated", name="Fixture", new_edition="2",
+                           timestamp="2026-11-10T12:00:00+00:00")
+    assert details() == dict(version="2", updated="2026-11-10 12:00:00 UTC")
+    source_activity.record("fixture", "rolled_back", name="Fixture")
+    assert details() == original
+    source_activity.record("fixture", "deleted", name="Fixture")
+    assert details() == unknown
+    source["installed_verified"] = False
+    assert details() == dict(version="Not installed", updated="Not installed")
+
+
+def test_legacy_installation_uses_verified_identity_and_acquisition():
+    source = dict(installed_verified=True, installed_edition="v5")
+    assert source_activity.installation_details(source, acquired=1700000000) == dict(
+        version="v5", updated="2023-11-14 22:13:20 UTC")
+    assert source_activity.installation_details(source, {"timestamp": "bad"})["updated"] == "Unknown"

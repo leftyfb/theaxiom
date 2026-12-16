@@ -175,6 +175,9 @@ class DirectJobs(Jobs):
             if job.get("installed"):
                 self._journal_update(sid, "updated", self._selection(job["installed"]), selected,
                     key=source_activity.event_id("kolibri-native-update", sid, artifact["token"]))
+            else:
+                self._journal_update(sid, "downloaded", None, selected,
+                    key=source_activity.event_id("kolibri-install", sid, artifact["token"]))
 
     def direct_download(self, sid, selection, *, update=False, edit_topics=False, reserved=False,
                         stop=lambda: False):
