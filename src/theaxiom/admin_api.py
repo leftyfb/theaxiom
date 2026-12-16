@@ -2374,8 +2374,13 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             try:
                 catalog = SOURCE_CATALOG.get()
                 timings["catalog"] = time.perf_counter() - started
-                payload = self._source_profiles(catalog, timings=timings)
-                if self.headers.get("X-Axiom-Omit-Artwork") == "1":
+                # The editor already holds this catalog. Avoid lifecycle and reader
+                # probes for policy-only edits. The write still checks the revision.
+                if self.headers.get("X-Axiom-Editor-Revision") == str(catalog["revision"]):
+                    payload = {"unchanged": True, "revision": catalog["revision"]}
+                else:
+                    payload = self._source_profiles(catalog, timings=timings)
+                if "sources" in payload and self.headers.get("X-Axiom-Omit-Artwork") == "1":
                     for source in payload["sources"]:
                         source["profile"] = {key: value for key, value in source["profile"].items()
                                              if key != "icon_png"}
@@ -4395,6 +4400,9 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             # Overlay batches add one package at a time. Rendering every
             # source profile after each add repeats filesystem and reader
             # status work and can exceed the reverse-proxy request timeout.
+            self._send_json(200, {"source_id": sid, "revision": result["revision"]})
+            return
+        if operation == "edit" and self.headers.get("X-Axiom-Edit-Summary") == "1":
             self._send_json(200, {"source_id": sid, "revision": result["revision"]})
             return
         self._send_json(200, self._source_profiles(result))
