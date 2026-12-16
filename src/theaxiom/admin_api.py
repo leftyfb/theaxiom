@@ -4220,7 +4220,7 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 # manifest and wait for independently monitored Kiwix OPDS.
                 zim_refresh.schedule(lambda: SOURCE_CATALOG.get()["sources"])
             if is_document and enabled:
-                library_search.document_search.schedule(artifact, "epub" if is_epub else "pdf")
+                library_search.document_search.published()
             self._send_json(200, {"enabled": enabled, "revision": catalog["revision"]})
         elif self.path.rstrip("/") == "/api/storage-settings":
             data = self._read_body()
@@ -5071,6 +5071,31 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         return
 
 
+def _published_documents():
+    """Discover pins without holding the publication lock during extraction."""
+    with publication.LOCK:
+        enabled = publication.load()
+        records = SOURCE_CATALOG.get()["sources"]
+    for record in records:
+        config = record["configuration"]
+        if config.get("search_enabled") == "no":
+            continue
+        kind = config.get("format")
+        if kind == "catalog":
+            for entry in managed_catalog.safe_entries(record):
+                if entry["record"]["configuration"]["format"] == "pdf":
+                    yield entry["artifact"], "pdf"
+            continue
+        sid = record["source_id"]
+        if kind not in {"pdf", "epub"} or not enabled.get(sid):
+            continue
+        adapter = pdf_source if kind == "pdf" else epub_source
+        try:
+            yield adapter.pin(sid, config), kind
+        except ValueError:
+            continue
+
+
 def main() -> None:
     """Start the admin API server."""
     job_logging.configure()
@@ -5081,6 +5106,7 @@ def main() -> None:
     recovery_shutdown = _start_archive_recovery()
     queue_shutdown = acquisition_queue.start(_execute_batch_job, poll=_poll_automatic_updates)
     schedule_shutdown = kiwix_update_scheduler.start()
+    stop_indexing = library_search.document_search.start(_published_documents)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -5089,6 +5115,7 @@ def main() -> None:
         recovery_shutdown.set()
         queue_shutdown.set()
         schedule_shutdown.set()
+        stop_indexing()
         server.server_close()
 
 

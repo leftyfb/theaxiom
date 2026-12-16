@@ -2,13 +2,13 @@
 import hashlib
 import io
 import json
+import logging
 import os
 import stat
 import subprocess
 import sys
 import tempfile
 import threading
-import time
 import zipfile
 
 from . import epub_source, pdf_source, storage_settings
@@ -17,8 +17,10 @@ MAX_INDEX_BYTES = 2 * 1024 * 1024
 MAX_TEXT = 240_000
 MAX_SECTIONS = 1500
 WORKER = threading.Lock()
-RETRY_AFTER = 60
-_failed = None
+REFRESH_SECONDS = 300
+INDEX_VERSION = 2
+_wake = threading.Event()
+_failed = {}
 
 
 class IndexPending(ValueError):
@@ -47,8 +49,15 @@ def _load(artifact):
         if len(raw) > MAX_INDEX_BYTES:
             return None
         data = json.loads(raw)
+        return _validate(data, artifact)
+    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+        return None
+
+
+def _validate(data, artifact):
+    try:
         identity = [artifact["filename"], artifact["sha256"], artifact["bytes"]]
-        if (data["artifact"] != identity or not isinstance(data["sections"], list)
+        if (not isinstance(data, dict) or data["artifact"] != identity or not isinstance(data["sections"], list)
                 or len(data["sections"]) > MAX_SECTIONS or type(data["partial"]) is not bool):
             return None
         for number, text in data["sections"]:
@@ -60,7 +69,6 @@ def _load(artifact):
 
 
 def _index(artifact, kind, target):
-    global _failed
     try:
         adapter = pdf_source if kind == "pdf" else epub_source
         with adapter.installed(artifact, verify=False) as stream:
@@ -73,7 +81,12 @@ def _index(artifact, kind, target):
             timeout=12, check=True,
         )
         extracted = json.loads(completed.stdout)
+        if not isinstance(extracted, dict):
+            raise ValueError("Invalid document index")
+        extracted["version"] = INDEX_VERSION
         extracted["artifact"] = [artifact["filename"], artifact["sha256"], artifact["bytes"]]
+        if _validate(extracted, artifact) is None:
+            raise ValueError("Invalid document sections")
         raw = json.dumps(extracted, ensure_ascii=False).encode("utf-8")
         if len(raw) > MAX_INDEX_BYTES:
             raise ValueError("Document index exceeds size limit")
@@ -86,24 +99,61 @@ def _index(artifact, kind, target):
         finally:
             if os.path.exists(temp):
                 os.unlink(temp)
-    except (OSError, ValueError, subprocess.SubprocessError):
-        _failed = (target, artifact["sha256"], time.monotonic() + RETRY_AFTER)
+        _failed.pop(target, None)
+    except (OSError, ValueError, subprocess.SubprocessError, RecursionError, TypeError):
+        _failed[target] = artifact["sha256"]
+        logging.getLogger(__name__).warning("Document indexing failed for %s", target.stem)
+
+
+def refresh(documents, shutdown):
+    """Serialize sweeps. A failed document must not starve the rest."""
+    if not WORKER.acquire(blocking=False):
+        return
+    try:
+        seen = set()
+        for artifact, kind in documents:
+            if shutdown.is_set():
+                return
+            target = _path(artifact)
+            if target in seen:
+                continue
+            seen.add(target)
+            current = _load(artifact)
+            # Older valid indexes for this exact publication remain readable
+            # until the replacement has been validated and atomically installed.
+            if current is None or current.get("version") != INDEX_VERSION:
+                _index(artifact, kind, target)
+        for target in set(_failed) - seen:
+            _failed.pop(target, None)
     finally:
         WORKER.release()
 
 
-def schedule(artifact, kind):
-    if artifact and _load(artifact) is None and WORKER.acquire(blocking=False):
-        target = _path(artifact)
-        if _failed and _failed[:2] == (target, artifact["sha256"]) and time.monotonic() < _failed[2]:
-            WORKER.release()
-            return
-        worker = threading.Thread(target=_index, args=(artifact, kind, target),
-                                  name="document-search-index", daemon=True)
-        try:
-            worker.start()
-        except RuntimeError:
-            WORKER.release()
+def start(documents):
+    shutdown = threading.Event()
+
+    def run():
+        while not shutdown.is_set():
+            _wake.clear()
+            try:
+                refresh(documents(), shutdown)
+            except Exception:
+                logging.getLogger(__name__).exception("Document search sweep failed")
+            _wake.wait(REFRESH_SECONDS)
+
+    thread = threading.Thread(target=run, name="document-search-index", daemon=True)
+    thread.start()
+
+    def stop():
+        shutdown.set()
+        _wake.set()
+        thread.join(timeout=2)
+
+    return stop
+
+
+def published():
+    _wake.set()
 
 
 def search_document(route, query):
@@ -127,10 +177,9 @@ def search_document(route, query):
             matches.append(Result(f"{route['name']} · Document details", href, metadata[:600]))
     data = _load(artifact)
     if data is None:
-        schedule(artifact, kind)
         if metadata_match:
             return Page(matches, partial=True)
-        if _failed and _failed[:2] == (_path(artifact), artifact["sha256"]) and time.monotonic() < _failed[2]:
+        if _failed.get(_path(artifact)) == artifact["sha256"]:
             raise ValueError("Document indexing temporarily unavailable")
         raise IndexPending
     if not data["sections"]:

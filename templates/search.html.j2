@@ -34,19 +34,9 @@
 <p><a href="/search?{{ dict(selected, q=query)|urlencode }}">Search all selected sources</a></p>
 {% endif %}
 {% if not matched and not incomplete %}
-<p>{% if not sources %}No published collections are available to search.{% elif search_source %}No matching results on this page.{% else %}No matching results.{% endif %}</p>
+<p>{% if not sources %}No published collections are available to search.{% else %}No results found{% endif %}</p>
 {% endif %}
-{% if incomplete %}
-<details class="search-issues">
-<summary>Search incomplete · {{ incomplete|length }} affected {{ "source" if incomplete|length == 1 else "sources" }}</summary>
-<ul>
-{% for group in incomplete %}
-<li>{{ group.name }} — {{ {"timeout": "Search timed out", "unavailable": "Search unavailable", "indexing": "Indexing in progress", "partial": "Only part of the source is indexed", "unsupported": "Search unsupported"}[group.status] }}</li>
-{% endfor %}
-</ul>
-</details>
-{% endif %}
-{% for group in groups if group.results or group.has_more or group.page|default(1) > 1 %}
+{% for group in groups if group.results or (search_source and group.page|default(1) > 1) %}
 <section aria-labelledby="source-{{ group.source_id }}">
 <details class="result-group" open>
 <summary><span id="source-{{ group.source_id }}">{{ group.name }}</span> <span class="result-count">· {{ group.results|length }} {{ "result" if group.results|length == 1 else "results" }} shown{% if group.page|default(1) > 1 %} on this page{% endif %}</span></summary>
@@ -67,5 +57,15 @@
 </details>
 </section>
 {% endfor %}
+{% if incomplete %}
+<details class="search-issues">
+<summary>Search incomplete · {{ incomplete|length }} affected {{ "source" if incomplete|length == 1 else "sources" }}</summary>
+<ul>
+{% for group in incomplete %}
+<li>{{ group.name }} — {{ {"timeout": "Search timed out", "unavailable": "Search unavailable", "indexing": "Indexing in progress", "partial": "Only part of the source is indexed", "unsupported": "Search unsupported"}[group.status] }}</li>
+{% endfor %}
+</ul>
+</details>
+{% endif %}
 {% endif %}
 </main>{% include "search-wait.html.j2" %}<script src="/api/update-notifications.js"></script></body></html>

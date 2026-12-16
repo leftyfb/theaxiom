@@ -696,8 +696,7 @@ def search_items(route, query):
             return Page(matches[:MAX_RESULTS], has_more=True, partial=partial)
         if entry["record"]["configuration"]["format"] != "pdf":
             continue
-        # Search existing local indexes and schedule bounded extraction when
-        # needed; metadata results remain available for image-only maps.
+        # Background maintenance builds PDF indexes independently of queries.
         offset = 0
         while time.monotonic() < route["deadline"]:
             try:
