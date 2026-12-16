@@ -89,7 +89,7 @@ class Jobs:
         # Versions are the reviewed selection versions, not mutable catalog titles.
         try:
             source_activity.record(sid, action, outcome=outcome, key=key,
-                                   old_edition=str(old.version), new_edition=str(new.version))
+                                   old_edition=str(old.version) if old is not None else None, new_edition=str(new.version))
         except (OSError, sqlite3.Error):
             logging.getLogger(__name__).warning("Could not journal educational update")
 
@@ -424,6 +424,9 @@ class Jobs:
                 if update:
                     self._journal_update(sid, "staged", old, selection,
                         key=source_activity.event_id("kolibri-stage", sid, artifact["token"]))
+                else:
+                    self._journal_update(sid, "downloaded", None, selection,
+                        key=source_activity.event_id("kolibri-install", sid, artifact["token"]))
                 return artifact["token"]
             except BaseException as exc:
                 # Retain recovery identity; incomplete packages are never published.
