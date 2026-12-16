@@ -28,8 +28,9 @@ jobs:
           echo "KOLIBRI_PROBE_VENV=$venv" >> "$GITHUB_ENV"
       - name: Install pinned native package and browser
         run: |
-          python -m pip install -e '.[dev]' 'kolibri==0.19.5' 'playwright>=1.50,<2'
-          python -m playwright install chromium
+          python -m pip install -e '.[dev]' 'kolibri==0.19.5' 'playwright==1.65.3'
+          # Keep shared browser revisions across temporary runner environments.
+          PLAYWRIGHT_SKIP_BROWSER_GC=1 python -m playwright install chromium
       - name: Native package regression tests
         run: python -m pytest -q tests/test_kolibri_scope.py tests/test_kolibri_native.py tests/test_kolibri_search.py tests/test_kolibri_publication.py tests/test_kolibri_jobs.py tests/test_kolibri_admin.py
       - name: Verify native scoped import and offline browser
