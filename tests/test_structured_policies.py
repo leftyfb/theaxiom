@@ -127,7 +127,19 @@ def test_dataset_policy(app, disk, monkeypatch, outcome):
         searchable("Apple")
         request("/api/update-batch", dict(operation="publish-update", revision=request("/api/sources")["revision"],
             selection={SID: sha256(new).hexdigest()}), status=202)
-        queue.run_next(admin_api._execute_batch_job, stop)
+        pending_catalog = request("/api/sources")
+        pending = source(pending_catalog, SID)
+        assert pending["pending_publication"] == "queued" and pending["mutation_blocked"]
+        duplicate = request("/api/action", dict(action="zim-replacement-activate", source_id=SID,
+            revision=pending_catalog["revision"], confirm_restart=True), status=409)
+        assert "already queued or running" in duplicate["error"]
+        queue.set_concurrency_limit(1)
+        with queue.direct_acquisition("unrelated-large-download", 10, available,
+                                      admin_api.storage_settings.load_settings()), jobs.worker_lock(source_id="unrelated-large-download"):
+            assert queue.run_next(admin_api._execute_batch_job, stop)
+            searchable("Pear")
+            assert queue.direct_pending("unrelated-large-download")
+        assert source(request("/api/sources"), SID)["pending_publication"] is None
     searchable("Pear")
     assert jobs.read(SID)["artifact"]["sha256"] == sha256(new).hexdigest()
     assert request("/api/source-activity?action=updated")["events"][0]["trigger"] == ("batch" if manual else "automatic")
