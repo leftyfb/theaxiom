@@ -46,8 +46,10 @@ Publishers and creators retain their rights in their work. A source listing or l
 
 Administrators can record content and artwork permissions separately in **License / permissions** on a source card. Readers can find **Notices** in the library footer. See [bundled artwork](docs/source-icon-artwork.md) and [NOTICE](NOTICE) for attribution and provenance.
 
-## Contributing and license
+## Contributing
 
 Start with the [architecture overview](docs/architecture.md) and [development guide](docs/development.md). When reporting a problem, include the source format, steps to reproduce and what you expected. Remove private addresses, paths and credentials from examples.
 
-The original application code and project documentation are licensed under [Apache License 2.0](LICENSE). Third-party software, artwork and library content retain their own terms. See [licensing and provenance](docs/licensing.md).
+## License
+
+The original application code and project documentation are licensed under the [Apache License, Version 2.0](LICENSE). This license does not apply to third-party software, artwork or library content. Each retains its own terms. See [licensing and provenance](docs/licensing.md).
