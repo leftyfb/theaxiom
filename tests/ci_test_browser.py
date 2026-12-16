@@ -2938,7 +2938,8 @@ def exercise_dataset_policy(browser, viewport):
     row.update(installed_verified=True, automatic_update={"policy":"notify", "snapshot_methods":["head"]},
                discovery={"method":"head", "periodic":True}, update_check={"state":"representation_changed",
                "candidate_token":"a" * 64, "candidate_bytes":128, "candidate_snapshot":"head"})
-    catalog = dict(sources=[row], revision=1, groups=[])
+    catalog = dict(sources=[row], revision=1, groups=[], acquisition_stale=False)
+    jobs = []
     page = browser.new_page(viewport=viewport)
 
     def admin(route):
@@ -2948,7 +2949,7 @@ def exercise_dataset_policy(browser, viewport):
     try:
         page.route("http://fixture.local/admin/*", admin)
         page.route("http://fixture.local/api/**", lambda r: r.fulfill(json=catalog if
-                   r.request.url.endswith("/sources") else {"jobs":[], "paused":False}))
+                   r.request.url.endswith("/sources") else {"jobs":jobs, "paused":False}))
         mock_idle_update_notifications(page)
         page.goto("http://fixture.local/admin/updates")
         expect(page.locator("#update-review")).to_contain_text("does not prove a newer edition")
@@ -2965,6 +2966,33 @@ def exercise_dataset_policy(browser, viewport):
         expect(policy.locator('option[value="scheduled"]')).to_be_disabled()
         expect(page.locator("#dataset-policy-help")).to_contain_text("strong installed ETag")
         assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 2")
+
+        row.update(replacement={"state":"verified", "sha256":"b"*64}, pending_publication="queued",
+                   mutation_blocked=True)
+        jobs.append({"id":"a"*32, "source_id":"dataset", "title":"Fruit", "operation":"publish-update",
+                     "state":"queued", "detail":"Waiting for another publication"})
+        page.goto("http://fixture.local/admin/updates")
+        active = page.locator('[data-update-state="active"]')
+        expect(active).to_contain_text("Publication queued")
+        expect(active).to_contain_text("Waiting for another publication")
+        expect(active.get_by_role("button", name="Cancel Fruit")).to_be_visible()
+        expect(active.locator("progress")).to_have_count(0)
+        expect(active.get_by_role("link", name="Manage")).to_have_count(0)
+        page.goto("http://fixture.local/admin/sources")
+        card = page.locator("#source-dataset")
+        card.locator(":scope > summary").click()
+        expect(card.locator("[data-batch-status]")).to_have_text("Publication queued")
+        expect(card.locator('[data-zim-replacement="activate"]')).to_be_hidden()
+        expect(card.locator("[data-zim-replacement-status]")).to_have_text("Publication queued")
+        expect(card.get_by_role("button", name="Cancel queued publication")).to_be_visible()
+        row["pending_publication"] = "running"
+        jobs[0]["state"] = "running"
+        expect(card.locator("[data-batch-status]")).to_have_text("Publishing update", timeout=12000)
+        expect(card.get_by_role("button", name="Cancel queued publication")).to_be_hidden()
+        expect(card.locator('[data-zim-replacement="activate"]')).to_be_hidden()
+        row.update(pending_publication=None, mutation_blocked=False)
+        jobs[0]["state"] = "cancelled"
+        expect(card.locator('[data-zim-replacement="activate"]')).to_be_visible(timeout=12000)
     finally:
         page.close()
 
