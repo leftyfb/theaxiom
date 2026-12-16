@@ -98,10 +98,6 @@ def exercise(browser, base, viewport_name, viewport, artifact_dir):
             from urllib.parse import urlencode
             page.goto(base + "/search?" + urlencode({"q": word}))
             link = page.get_by_role("link", name=caption, exact=True)
-            deadline = time.monotonic() + 25
-            while not link.count() and time.monotonic() < deadline:
-                page.wait_for_timeout(250)
-                page.reload()
             expect(link).to_have_attribute("href", path)
             link.click()
             if word == "beta":
@@ -665,9 +661,19 @@ def main(lane="all"):
                                                "admin", PasswordStore(credential))
             server.acquisition_monitor = SimpleNamespace(snapshot=lambda: {"stale": False, "acquisitions": []})
             queue_shutdown = admin_api.acquisition_queue.start(admin_api._execute_batch_job)
+            # This fixture constructs the HTTP server without admin_api.main.
+            # Complete real startup indexing before the first (single) query.
+            indexed = threading.Event()
+
+            def startup_documents():
+                yield from admin_api._published_documents()
+                indexed.set()
+
+            stop_indexing = admin_api.library_search.document_search.start(startup_documents)
             worker = threading.Thread(target=server.serve_forever, daemon=True)
             worker.start()
             try:
+                assert indexed.wait(30), "Background document indexing did not finish"
                 with sync_playwright() as playwright:
                     browser = playwright.chromium.launch(headless=True)
                     try:
@@ -713,6 +719,7 @@ def main(lane="all"):
                     finally:
                         browser.close()
             finally:
+                stop_indexing()
                 queue_shutdown.set()
                 server.shutdown()
                 server.server_close()
