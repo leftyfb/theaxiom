@@ -17,8 +17,4 @@ For browser journeys, install Playwright and its Chromium browser as described i
 
 Keep changes focused. For a code change, run the affected fixture-backed checks first. The CI workflow runs the repository’s complete verification matrix, including Python and browser checks. Do not use live archives, private credentials, or production content as test fixtures.
 
-For documentation changes, check relative links, examples, and the rendered Markdown. Screenshots should come from the running application with synthetic or otherwise approved demo data; remove any hostnames, credentials, personal information, or private administrator details before committing them.
-
-## Deployment
-
-Passing CI does not itself deploy the application. Deployment requires the project’s separate safeguards and explicit operator authorization. See [deployment instructions](../deploy/README.md).
+For documentation changes, check relative links, examples, and the rendered Markdown. For public documentation, capture the running application with real material suitable for publication. Check attribution and artwork terms. Exclude hostnames, credentials, personal information and private administration details. Keep synthetic fixtures in tests.

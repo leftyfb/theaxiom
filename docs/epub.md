@@ -1,6 +1,6 @@
 # EPUB books
 
-Add Source accepts a local EPUB file or a direct HTTPS URL ending in .epub. The source title and format are inferred from the filename; available package title, author, publisher and language are extracted, preserving explicit overrides. Installation records the observed byte count and SHA-256, not an independent publisher authenticity guarantee.
+**Add content** accepts a local EPUB file or a direct HTTPS URL ending in .epub. The source title and format are inferred from the filename; available package title, author, publisher and language are extracted, preserving explicit overrides. Installation records the observed byte count and SHA-256, not an independent publisher authenticity guarantee.
 
 Publication is a separate administrator action. Confirm distribution rights or supply a license. Published books appear in the library and metadata search; the reader offers spine chapter navigation, heading-derived contents, adjustable type and original EPUB download. Unpublishing or removing a profile revokes subsequent reader and download requests without removing stored files. Already downloaded bytes cannot be recalled.
 
