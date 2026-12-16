@@ -4,7 +4,9 @@
 
 The Axiom is a self-hosted web application for collecting, searching and reading offline reference material. Install it on one computer, choose what to keep and share the library over your local network. Readers open it in a browser on a phone, tablet or computer.
 
-[![The Axiom homepage with Emergency Preparedness expanded to show eight published sources](docs/screenshots/library-collection.webp)](docs/screenshots/library-desktop.webp)
+<p align="center">
+  <a href="docs/screenshots/library-desktop.webp"><img src="docs/screenshots/library-desktop.webp" width="560" alt="Full desktop homepage with Emergency Preparedness expanded, other collections and the getting started guide"></a>
+</p>
 
 A teacher can prepare a set of readings before a class visits a field station. A household can keep equipment manuals and preparedness guides within reach during an outage. A community center can make a reference collection available to visitors who have limited internet access.
 

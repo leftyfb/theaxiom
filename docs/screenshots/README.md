@@ -8,7 +8,7 @@ These screenshots show one library. Its operator selected and installed the mate
 
 The Emergency Preparedness collection brings a website archive and seven PDFs together. Open the [full homepage](library-desktop.webp) to see the other collections, utilities and getting started guide.
 
-![Emergency Preparedness expanded below Wikipedia and Health and First Aid](library-collection.webp)
+![Emergency Preparedness expanded below Wikipedia and Health and First Aid](library-desktop.webp)
 
 ## Readers
 
@@ -26,6 +26,12 @@ The world map combines walking and cycling paths with U.S. Geological Survey tra
 
 ![OpenStreetMap with the layers panel open and USGS trails highlighted near Bow, New Hampshire](osm-usgs-trails.webp)
 
+The U.S. archive also offers a satellite view. Here the street grid extends from Manhattan across the East River into Queens.
+
+![Satellite view of Midtown Manhattan, Roosevelt Island and Long Island City in the OSM United States archive](manhattan-satellite.webp)
+
+## On a phone
+
 | Library | CDC poster in the PDF reader | U.S. map archive |
 | --- | --- | --- |
 | ![Collections on a phone](library-phone.webp) | ![Wash Your Hands from the Centers for Disease Control and Prevention](pdf-phone.webp) | ![Driving directions between Columbus and Dayton](directions-phone.webp) |
@@ -38,7 +44,7 @@ A search for “corn” finds the word in ingredient lists as well as product na
 
 The HearHam directory from Great Maps LLC lets readers switch between cards and a table.
 
-![HearHam offline directory search with 24,935 records and display controls](hearham-directory.webp)
+![HearHam offline directory search with 24,935 records, display controls and repeater cards](hearham-directory.webp)
 
 ## Administration
 
@@ -49,3 +55,7 @@ The Sources page separates installed material from the items readers can open.
 The Updates page shows what changed and lets the administrator choose whether to publish after downloading.
 
 ![HearHam update with estimated size and an unchecked Publish after download option](available-updates.webp)
+
+On a phone, Settings shows the library overview and the schedule for checking for updates.
+
+<img src="settings-phone.webp" width="340" alt="Mobile Settings with installed library size, source counts and update check schedule">
