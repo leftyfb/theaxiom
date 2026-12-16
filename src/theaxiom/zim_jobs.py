@@ -486,6 +486,22 @@ def _retry_archive(transfer, staging_id, signal, offset, validator, load, persis
                                                     on_retry=on_retry, wait=signal.wait, retries_used=prior_retries)
 
 
+def _archive_transfer(sid, config, *, signal, progress, **kwargs):
+    """The first verification callback follows the last network byte."""
+    with ExitStack() as phases:
+        processing = False
+
+        def report(current, total, metadata):
+            nonlocal processing
+            if metadata.get("verifying") and not processing:
+                phases.enter_context(acquisition_queue.processing_slot(sid, signal))
+                processing = True
+            progress(current, total, metadata)
+
+        return zim_source.download_resumable(sid, config, stopped=signal.is_set,
+                                              progress=report, **kwargs)
+
+
 def _run_candidate(sid, configuration, guard, signal, offset, validator, *, restart_from=0, compare_equivalent=False):
     diagnostic = job_logging.JobLog(sid, None, "replacement")
     outcome = "failed"
@@ -547,9 +563,9 @@ def _run_candidate(sid, configuration, guard, signal, offset, validator, *, rest
         last, offset, begun = 0.0, start, time.monotonic()
         if compare_equivalent:
             kwargs["compare_equivalent"] = compare
-        return zim_source.download_resumable(
+        return _archive_transfer(
             sid, configuration, offset=start, validator=stable, promote_lock=LOCK,
-            staging_id=sid + "-candidate", progress=progress, stopped=signal.is_set, write_lock=_write_lock,
+            staging_id=sid + "-candidate", progress=progress, signal=signal, write_lock=_write_lock,
             observed_total=load().get("expected_bytes"), **kwargs)
 
     try:
@@ -1770,9 +1786,9 @@ def _run(job, guard, signal, offset, validator, *, local=False, restart_from=0):
             def transfer(start, stable, **kwargs):
                 nonlocal offset, begun, last
                 offset, begun, last = start, time.monotonic(), 0.0
-                return zim_source.download_resumable(
+                return _archive_transfer(
                     sid, job["configuration"], offset=start,
-                    validator=stable, progress=progress, stopped=signal.is_set,
+                    validator=stable, progress=progress, signal=signal,
                     promote_lock=LOCK, promoting=promoting, write_lock=_write_lock,
                     observed_total=job.get("expected_bytes"), **kwargs)
             artifact = _retry_archive(transfer, sid, signal, offset, validator, lambda: job, save,

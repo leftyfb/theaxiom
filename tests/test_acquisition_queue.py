@@ -452,3 +452,80 @@ def test_history_uses_persisted_activity_and_hides_opaque_versions():
     assert rows[0]["new_edition"] is None
     assert rows[1]["new_edition"] == "2026-10"
     assert rows[2]["name"] == "Historical name" and rows[2]["new_edition"] == "2026-11"
+
+
+def test_index_build_releases_transfer_capacity_but_keeps_reservation(monkeypatch):
+    from theaxiom import zim_jobs
+    queue = acquisition_queue
+    stop = threading.Event()
+    settings = {}
+    seen = []
+
+    def small(row, *_):
+        assert row["source_id"] == "directory"
+        seen.append("directory")
+        with pytest.raises(BlockingIOError):
+            with queue.direct_acquisition("extra", 1, 100, settings):
+                pytest.fail("exceeded transfer limit")
+        return "completed", ""
+
+    def download(sid, config, *, progress, **kwargs):
+        progress(1, 2, {})
+        progress(2, 2, {"verifying": True, "checksum_bytes": 0})
+        progress(2, 2, {"verifying": True, "index_rows": 100})
+        return {"bytes": 2}
+
+    def observe(current, total, metadata):
+        if not metadata:
+            assert not queue.run_next(small, stop)
+            assert any("Download capacity" in r["detail"] for r in queue.status())
+        elif "index_rows" in metadata:
+            with pytest.raises(ValueError, match="Insufficient space"):
+                queue.enqueue([job("too-large", 90)], 100, settings)
+            with pytest.raises(ValueError, match="already has"):
+                queue.enqueue([job("dataset", 1)], 100, settings)
+            assert queue.run_next(small, stop)
+
+    def dataset(row, *_):
+        assert row["source_id"] == "dataset"
+        zim_jobs._archive_transfer("dataset", {"format": "csv"}, signal=stop, progress=observe)
+        return "completed", ""
+
+    monkeypatch.setattr(zim_jobs.zim_source, "download_resumable", download)
+    with queue.direct_acquisition("map", 10, 100, settings):
+        queue.enqueue([job("dataset", 10), job("directory", 1)], 100, settings)
+        assert queue.run_next(dataset, stop)
+    assert seen == ["directory"]
+
+
+def test_processing_limits_cancellation_and_stale_lease_recovery():
+    queue = acquisition_queue
+    stop = threading.Event()
+
+    class CancelWhileWaiting:
+        def is_set(self):
+            return False
+
+        def wait(self, timeout):
+            return True
+
+    with queue.processing_slot("first", stop), queue.processing_slot("second", stop):
+        with pytest.raises(queue.Cancelled):
+            with queue.processing_slot("third", CancelWhileWaiting()):
+                pytest.fail("processing limit exceeded")
+    with queue.processing_slot("third", stop):
+        with queue.database() as db:
+            db.execute("BEGIN IMMEDIATE")
+            assert queue._processing_sources(db) == {"third"}
+
+
+def test_direct_processing_retains_unknown_size_exclusion():
+    queue = acquisition_queue
+    queue.set_concurrency_limit(1)
+    with queue.direct_acquisition("first", 10, 100, {}), queue.processing_slot("first", threading.Event()):
+        with queue.direct_acquisition("second", 10, 100, {}):
+            pass
+    with queue.direct_acquisition("unknown", None, 100, {}), queue.processing_slot("unknown", threading.Event()):
+        with pytest.raises(BlockingIOError):
+            with queue.direct_acquisition("second", 10, 100, {}):
+                pytest.fail("unknown size must remain exclusive")
