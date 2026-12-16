@@ -3042,16 +3042,23 @@ function nestedSummary(card, kind, text, percent) {
         mutationTail = result.catch(() => {});
         return result;
       }
-      async function freshSnapshot(sid) {
+      async function freshSnapshot(sid, policyEdit = false) {
+        const cached = policyEdit && Number.isInteger(rendered.revision) && rendered.revision === revision ? rendered : null;
+        const headers = cached ? {'X-Axiom-Editor-Revision':String(cached.revision)} : {};
         const controller = new AbortController();
-        const timer = window.setTimeout(() => controller.abort(), 5000);
+        const timer = window.setTimeout(() => controller.abort(), 20000);
         try {
-          const response = await axiomFetch('/api/sources', {cache:'no-store', signal:controller.signal});
+          const response = await axiomFetch('/api/sources', {cache:'no-store', signal:controller.signal, headers});
           if (!response.ok) throw new Error('Current source profiles unavailable. No changes submitted.');
-          const data = await axiomResponseJson(response);
+          const reply = await axiomResponseJson(response);
+          const data = cached && reply.unchanged === true && reply.revision === cached.revision ? cached : reply;
           if (sid && !sourceAt(data,sid)) throw new Error('Source was removed. No changes submitted; any unsaved edits are retained.');
           if (!acceptSnapshot(data)) throw new Error('Source list or groupings changed. Reload sources and review before retrying.');
           return data;
+        } catch (error) {
+          if (controller.signal.aborted || error.name === 'AbortError')
+            throw new Error('Checking the current catalog timed out. No changes submitted. Try again.');
+          throw error;
         } finally { window.clearTimeout(timer); }
       }
       const revisionConflict = (response, result) => response.status === 409 && /revision changed|catalog changed/i.test(result.error || '');
@@ -4460,7 +4467,8 @@ function nestedSummary(card, kind, text, percent) {
           await serializeMutation(async () => {
             let result;
             for (let attempt = 0; attempt < 3; attempt++) {
-              const data = await freshSnapshot(source_id);
+              const policyOnly = !groupsChanged && Object.keys(changed).length === 1 && 'update_policy' in changed;
+              const data = await freshSnapshot(source_id, policyOnly && attempt === 0);
               const current = sourceAt(data, source_id);
               if (!current || !base.source) throw new Error('Source removed or unavailable; unsaved changes retained.');
               const value = (source, key) => source.profile?.[key] ?? source.configuration?.[key] ?? '';
@@ -4471,7 +4479,7 @@ function nestedSummary(card, kind, text, percent) {
                 throw new Error('Group memberships changed; review before saving.');
               if (!Object.keys(changed).length) { result = data; break; }
               const response = await acquisitionFetch('/api/sources', {method:'POST',
-                headers:{...(window.axiomCsrfHeaders?.() || {}),'Content-Type':'application/json'},
+                headers:{...(window.axiomCsrfHeaders?.() || {}),'Content-Type':'application/json','X-Axiom-Edit-Summary':'1'},
                 body:JSON.stringify({operation, source_id, fields:changed, revision:data.revision})});
               result = await axiomResponseJson(response);
               if (revisionConflict(response,result) && attempt < 2) continue;
@@ -4512,7 +4520,7 @@ function nestedSummary(card, kind, text, percent) {
       }
       async function reconcileSourceSave(pending) {
         const controller = new AbortController();
-        const timer = window.setTimeout(() => controller.abort(), 5000);
+        const timer = window.setTimeout(() => controller.abort(), 20000);
         try {
           const response = await axiomFetch('/api/sources', {cache:'no-store', signal:controller.signal});
           const data = await axiomResponseJson(response);

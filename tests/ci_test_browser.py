@@ -2117,6 +2117,25 @@ def exercise_source_revision_reconciliation(browser, viewport):
         second.locator("[data-delete-staged-update]").click()
         second.get_by_role("group", name="Confirm action").get_by_role("button", name="Confirm", exact=True).click()
         expect(second.locator("[data-delete-staged-update]")).to_be_hidden()
+        # Simulate an expired foreground read without delaying the suite.
+        first.locator("[data-catalog-edit]").click()
+        page.locator("#catalog-update-policy").select_option("disabled")
+        before = len(requests)
+        page.evaluate("""() => {
+            const original = window.fetch;
+            window.fetch = (url, opts) => {
+                if (url === '/api/sources' && opts?.signal && !opts.headers?.['X-Axiom-Omit-Artwork']) {
+                    window.fetch = original;
+                    return Promise.reject(new DOMException('signal is aborted without reason', 'AbortError'));
+                }
+                return original(url, opts);
+            };
+        }""")
+        page.locator('#source-form [type="submit"]').click()
+        expect(page.locator("#source-form-feedback")).to_contain_text("No changes submitted")
+        expect(page.locator("#catalog-update-policy")).to_have_value("disabled")
+        assert len(requests) == before
+        page.locator("#source-cancel").click()
         # Keep an open editor through an unrelated update.
         first.locator("[data-catalog-edit]").click()
         page.locator("#catalog-update-policy").select_option("disabled")

@@ -2835,3 +2835,16 @@ def test_admin_header_reuses_only_matching_verified_document_pin(app, monkeypatc
     no_rights = dict(record, configuration=dict(record["configuration"], license=""))
     assert admin_api.document_replacement.installed(no_rights, verified_pin=pin) is None
     assert calls == [pin, pin]
+
+
+def test_editor_revision_and_compact_response(app):
+    request, _ = app
+    rev = request("/api/sources")["revision"]
+    headers = {"X-Axiom-Editor-Revision": str(rev)}
+    assert request("/api/sources", get_headers=headers) == {"unchanged": True, "revision": rev}
+    edit = dict(operation="edit", source_id=SID, fields={"title": "Edited title"}, revision=rev)
+    summary = request("/api/sources", edit, extra_headers={"X-Axiom-Edit-Summary": "1"})
+    assert summary == {"source_id": SID, "revision": rev + 1}
+    latest = request("/api/sources", get_headers=headers)
+    assert source(latest)["profile"]["title"] == "Edited title"
+    request("/api/sources", edit, status=409, extra_headers={"X-Axiom-Edit-Summary": "1"})
