@@ -16,8 +16,10 @@ PENDING = ("queued", "running")
 DEFAULT_LIMIT = 2
 MAX_LIMIT = 4
 _CURRENT = threading.local()
-# These jobs can change serving identities or remove installed content.
-EXCLUSIVE_OPERATIONS = frozenset({"publish-update", "delete-files", "remove-source"})
+# Destructive operations remain globally exclusive. Verified publication has
+# its own single lane: it changes serving identity but does not download bytes.
+EXCLUSIVE_OPERATIONS = frozenset({"delete-files", "remove-source"})
+PUBLICATION_OPERATION = "publish-update"
 
 
 class Cancelled(ValueError):
@@ -87,6 +89,8 @@ UPDATE_OPERATIONS = {"automatic-update", "download-update", "publish-update", "r
 REASONS = {
     "Waiting for source archive worker or storage maintenance": "Archive worker or storage maintenance busy",
     "Waiting for the archive worker": "Archive worker busy",
+    "Waiting for another publication": "Another publication is in progress",
+    "Waiting for exclusive storage operation": "Exclusive storage operation in progress",
     "Waiting for the maintenance window or automatic updates to resume": "Maintenance window closed or automatic updates paused",
     "Waiting for current publisher evidence": "Waiting for current publisher evidence",
     "Waiting for free storage": "Waiting for free storage",
@@ -239,6 +243,12 @@ def deletion_pending(sid):
     return any(row["source_id"] == sid and row["state"] in PENDING for row in deletion_jobs())
 
 
+def publication_pending(sid):
+    with database() as db:
+        return db.execute("SELECT 1 FROM jobs WHERE source_id=? AND operation=? AND state IN (?, ?)",
+                          (sid, PUBLICATION_OPERATION, *PENDING)).fetchone() is not None
+
+
 def latest_update_jobs():
     """Latest update outcome per source, for lightweight admin status polling."""
     with database() as db:
@@ -265,6 +275,8 @@ def cancel(job_id):
     with database() as db:
         db.execute("BEGIN IMMEDIATE")
         job = db.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+        if job and job["operation"] == PUBLICATION_OPERATION and job["state"] == "running":
+            raise ValueError("Publication has started; wait for it to finish")
         result = db.execute("""UPDATE jobs SET stop = 1,
             state = CASE WHEN state = 'queued' THEN 'cancelled' ELSE state END
             WHERE id = ? AND state IN (?, ?)""", (job_id, *PENDING))
@@ -350,7 +362,7 @@ def direct_acquisition(source_id, size, available, settings):
             running = [row for row in pending if row["state"] == "running"]
             if any(row["source_id"] == source_id for row in pending + active):
                 raise BlockingIOError("This source already has a pending acquisition")
-            if (len(running) + len(active) >= _limit(db)
+            if (sum(row["operation"] != PUBLICATION_OPERATION for row in running) + len(active) >= _limit(db)
                     or any(row["operation"] in EXCLUSIVE_OPERATIONS for row in running)
                     or any(row["exclusive"] for row in active)):
                 raise BlockingIOError("Waiting for a download slot; retry when a slot is available")
@@ -389,11 +401,25 @@ def _claim(db, guards):
                   coalesce(queue_deferrals.ready_at, 0)) <= ?
         ORDER BY jobs.state = 'running' DESC, jobs.rowid""", (time.time(),)).fetchall()
     limit = _limit(db)
+    publication_running = any(row["operation"] == PUBLICATION_OPERATION for row in running)
+    download_count = sum(row["operation"] != PUBLICATION_OPERATION for row in running) + len(direct)
     for job in candidates:
         if job["state"] == "queued":
-            if exclusive or len(running) + len(direct) >= limit or job["source_id"] in sources:
+            if job["source_id"] in sources:
                 continue
-            if job["operation"] in EXCLUSIVE_OPERATIONS and (running or direct):
+            if job["operation"] == PUBLICATION_OPERATION:
+                # A verified candidate already occupies storage. Keep one
+                # publication lane independent of bounded transfer capacity,
+                # but preserve destructive and unknown-size reservation isolation.
+                reason = ("Waiting for exclusive storage operation" if exclusive else
+                          "Waiting for another publication" if publication_running else "")
+                if reason:
+                    if job["detail"] != reason:
+                        db.execute("UPDATE jobs SET detail=? WHERE id=?", (reason, job["id"]))
+                    continue
+            elif exclusive or download_count >= limit:
+                continue
+            elif job["operation"] in EXCLUSIVE_OPERATIONS and (running or direct):
                 continue
         try:
             guards.enter_context(_claim_lock(job["id"]))
@@ -487,7 +513,10 @@ def start(execute, poll=None):
 
     # A single database admission limit governs every worker, including
     # workers in a second process. Reducing it drains existing work.
-    for number in range(MAX_LIMIT):
+    # One extra worker permits a verified publication even when all transfer
+    # workers are occupied. SQLite admission, not the worker count, bounds
+    # both lanes across processes.
+    for number in range(MAX_LIMIT + 1):
         threading.Thread(target=run, daemon=True, name=f"batch-acquisition-{number+1}").start()
     if poll is not None:
         threading.Thread(target=poll_updates, daemon=True, name="automatic-update-poll").start()

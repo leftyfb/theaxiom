@@ -289,8 +289,9 @@ def test_cross_process_actual_overlapping_transfers():
         def log_message(self, *_):
             pass
 
-    first, second, third = acquisition_queue.enqueue(
-        [job("first", 2), job("second", 2), job("third", 2)], 20, {})
+    first, second, third, publish = acquisition_queue.enqueue(
+        [job("first", 2), job("second", 2), job("third", 2),
+         dict(job("publish", 0), operation="publish-update")], 20, {})
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -298,6 +299,8 @@ def test_cross_process_actual_overlapping_transfers():
 import sys, threading, urllib.request
 from theaxiom import acquisition_queue
 def execute(row, stopping, shutdown):
+    if row["operation"] == "publish-update":
+        return "completed", ""
     with urllib.request.urlopen(sys.argv[1] + '/' + row['source_id'], timeout=15) as response:
         assert response.read() == b'ab'
     return 'completed', ''
@@ -310,6 +313,9 @@ print(acquisition_queue.run_next(execute, threading.Event()))
             processes = [subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                          for _ in range(2)]
             assert {arrived.get(timeout=10), arrived.get(timeout=10)} == {"/first", "/second"}
+            published = subprocess.run(command, env=env, capture_output=True, timeout=10, check=True)
+            assert published.stdout.strip() == b"True"
+            assert next(row for row in acquisition_queue.status() if row["id"] == publish)["state"] == "completed"
             limited = subprocess.run(command, env=env, capture_output=True, timeout=10, check=True)
             assert limited.stdout.strip() == b"False"
             acquisition_queue.cancel(third)
@@ -327,12 +333,13 @@ print(acquisition_queue.run_next(execute, threading.Event()))
             server.shutdown()
             thread.join(timeout=5)
     assert {row["id"]: row["state"] for row in acquisition_queue.status()} == {
-        first: "completed", second: "completed", third: "cancelled"}
+        first: "completed", second: "completed", third: "cancelled", publish: "completed"}
 
 
-def test_exclusive_mutation_waits_for_live_download():
-    download, publish = acquisition_queue.enqueue([
-        job("first", 10), dict(job("second", 0), operation="publish-update")], 100, {})
+@pytest.mark.parametrize("operation", ["delete-files", "remove-source"])
+def test_exclusive_mutation_waits_for_live_download(operation):
+    download, mutation_id = acquisition_queue.enqueue([
+        job("first", 10), dict(job("second", 0), operation=operation)], 100, {})
     shutdown = threading.Event()
     def execute(row, *_):
         assert row["id"] == download
@@ -340,12 +347,72 @@ def test_exclusive_mutation_waits_for_live_download():
         return "completed", ""
     assert acquisition_queue.run_next(execute, shutdown)
     def mutation(row, *_):
-        assert row["id"] == publish
+        assert row["id"] == mutation_id
         acquisition_queue.enqueue([job("third", 10)], 100, {})
         assert not acquisition_queue.run_next(lambda *_: pytest.fail("download during mutation"), shutdown)
+        with pytest.raises(BlockingIOError):
+            with acquisition_queue.direct_acquisition("direct", 1, 100, {}):
+                pytest.fail("direct transfer during destructive mutation")
         return "completed", ""
     assert acquisition_queue.run_next(mutation, shutdown)
 
+
+@pytest.mark.parametrize("limit", [1, 2, 4])
+def test_verified_publication_has_one_lane_independent_of_full_download_capacity(limit):
+    from contextlib import ExitStack
+    acquisition_queue.set_concurrency_limit(limit)
+    shutdown = threading.Event()
+    with ExitStack() as stack:
+        for i in range(limit):
+            stack.enter_context(acquisition_queue.direct_acquisition(f"direct-{i}", 10, 100, {}))
+        blocked, first, second, destructive = acquisition_queue.enqueue([
+            job("remaining", 10), dict(job("publish-first", 0), operation="publish-update"),
+            dict(job("publish-second", 0), operation="publish-update"),
+            dict(job("delete", 0), operation="delete-files")], 100, {})
+        assert acquisition_queue.publication_pending("publish-first")
+        with pytest.raises(ValueError, match="already has"):
+            acquisition_queue.enqueue([job("publish-first", 1)], 100, {})
+        def publish(row, *_):
+            assert row["id"] == first
+            assert not acquisition_queue.run_next(lambda *_: pytest.fail("excess claim"), shutdown)
+            waiting = next(job for job in acquisition_queue.status() if job["id"] == second)
+            assert waiting["detail"] == "Waiting for another publication"
+            with pytest.raises(ValueError, match="Publication has started"):
+                acquisition_queue.cancel(first)
+            return "completed", ""
+        assert acquisition_queue.run_next(publish, shutdown)
+        assert not acquisition_queue.publication_pending("publish-first")
+        assert acquisition_queue.run_next(lambda row, *_: ("completed", "") if row["id"] == second else pytest.fail("wrong job"), shutdown)
+        assert not acquisition_queue.run_next(lambda *_: pytest.fail("excess claim"), shutdown)
+    assert {row["id"]: row["state"] for row in acquisition_queue.status()} == {
+        blocked: "queued", first: "completed", second: "completed", destructive: "queued"}
+
+
+def test_publication_does_not_consume_download_slots_or_block_known_direct_downloads():
+    acquisition_queue.set_concurrency_limit(1)
+    shutdown = threading.Event()
+    publish, = acquisition_queue.enqueue([dict(job("publish", 0), operation="publish-update")], None, {})
+    def execute_publication(row, *_):
+        assert row["id"] == publish
+        with acquisition_queue.direct_acquisition("independent", 10, 100, {}):
+            assert acquisition_queue.direct_pending("independent")
+            with pytest.raises(BlockingIOError):
+                with acquisition_queue.direct_acquisition("excess", 1, 100, {}):
+                    pytest.fail("excess direct transfer")
+        download, = acquisition_queue.enqueue([job("download", 10)], 100, {})
+        assert acquisition_queue.run_next(lambda row, *_: ("completed", "") if row["id"] == download else pytest.fail("wrong job"), shutdown)
+        return "completed", ""
+    assert acquisition_queue.run_next(execute_publication, shutdown)
+
+
+def test_publication_waits_for_unknown_size_exclusive_storage_reservation():
+    shutdown = threading.Event()
+    with acquisition_queue.direct_acquisition("unknown", None, 100, {}):
+        publish, = acquisition_queue.enqueue([dict(job("publish", 0), operation="publish-update")], None, {})
+        assert not acquisition_queue.run_next(lambda *_: pytest.fail("exclusive storage violation"), shutdown)
+        assert acquisition_queue.status()[0]["detail"] == "Waiting for exclusive storage operation"
+        acquisition_queue.cancel(publish)
+    assert acquisition_queue.status()[0]["state"] == "cancelled"
 
 
 def test_update_history_records_terminal_time_and_reviewed_editions(monkeypatch):

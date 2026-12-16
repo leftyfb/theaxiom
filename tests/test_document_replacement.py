@@ -240,8 +240,12 @@ def test_batch_update_preserves_old_until_publish(fixture):
     assert http(f["route"], raw=True)[0] == f["old"]
     http("/api/update-batch", dict(operation="publish-update", selection={SID:sha256(f["new"]).hexdigest()},
                                   revision=http("/api/sources")["revision"]), status=202)
-    assert run_queue()
-    assert http(f["route"], raw=True)[0] == f["new"]
+    admin_api.acquisition_queue.set_concurrency_limit(1)
+    with admin_api.acquisition_queue.direct_acquisition("unrelated-large-download", 10, 10000,
+            admin_api.storage_settings.load_settings()), admin_api.zim_jobs.worker_lock(source_id="unrelated-large-download"):
+        assert run_queue()
+        assert http(f["route"], raw=True)[0] == f["new"]
+        assert admin_api.acquisition_queue.direct_pending("unrelated-large-download")
 
 
 def test_unreviewed_validator_never_installed(fixture, monkeypatch):
