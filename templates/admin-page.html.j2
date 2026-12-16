@@ -6003,7 +6003,7 @@ function nestedSummary(card, kind, text, percent) {
             state = 'active';
             label = activeStates.includes(replacement.state) ? replacement.state : job.state;
             label = label[0].toUpperCase() + label.slice(1);
-            if (job?.state === 'queued') label = job.operation === 'publish-update' ? 'Publication queued' : 'Waiting for a download slot';
+            if (job?.state === 'queued') label = job.operation === 'publish-update' ? 'Publication queued' : job.detail ? 'Queued' : 'Waiting for a download slot';
             else if (job?.operation === 'publish-update') label = 'Publication ' + label.toLowerCase();
           } else if (verified) { state = 'staged'; if (replacement.state === 'rolled_back') label = 'Rolled back · verified update retained'; }
           else if (replacement.state === 'equivalent') { state = 'failed'; label = 'Dataset unchanged · finish cleanup on source card'; }

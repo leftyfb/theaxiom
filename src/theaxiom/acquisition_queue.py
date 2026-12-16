@@ -15,6 +15,7 @@ LOG = logging.getLogger(__name__)
 PENDING = ("queued", "running")
 DEFAULT_LIMIT = 2
 MAX_LIMIT = 4
+PROCESSING_LIMIT = 2
 _CURRENT = threading.local()
 # Destructive operations remain globally exclusive. Verified publication has
 # its own single lane: it changes serving identity but does not download bytes.
@@ -57,6 +58,8 @@ def database():
         db.execute("""CREATE TABLE IF NOT EXISTS direct_reservations (
             id TEXT PRIMARY KEY, source_id TEXT UNIQUE NOT NULL, bytes INTEGER NOT NULL,
             storage TEXT NOT NULL, exclusive INTEGER NOT NULL DEFAULT 0)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS processing_leases (
+            id TEXT PRIMARY KEY, source_id TEXT UNIQUE NOT NULL)""")
         yield db
 
 
@@ -330,6 +333,52 @@ def _active_direct(db):
     return active
 
 
+def _processing_sources(db):
+    """Only live verification workers release capacity, including across restarts."""
+    active = set()
+    for row in db.execute("SELECT id, source_id FROM processing_leases").fetchall():
+        try:
+            with _claim_lock(row["id"]):
+                db.execute("DELETE FROM processing_leases WHERE id=?", (row["id"],))
+        except BlockingIOError:
+            active.add(row["source_id"])
+    return active
+
+
+@contextmanager
+def processing_slot(source_id, signal):
+    """Hand off a finished transfer without dropping source or disk reservations.
+
+    At saturation apply backpressure to the bounded pool of transfer workers.
+    Never sleep inside a database transaction or the archive state lock.
+    """
+    lease = uuid4().hex
+    with _claim_lock(lease):
+        while True:
+            if signal.is_set():
+                raise Cancelled()
+            with database() as db:
+                db.execute("BEGIN IMMEDIATE")
+                active = _processing_sources(db)
+                if source_id in active:
+                    raise ValueError("Source is already being verified")
+                if len(active) < PROCESSING_LIMIT:
+                    db.execute("INSERT INTO processing_leases VALUES (?, ?)", (lease, source_id))
+                    break
+            if signal.wait(0.5):
+                raise Cancelled()
+        # Closing the flock releases capacity even on cancellation or process
+        # death. The next admission reaps the row under BEGIN IMMEDIATE.
+        yield
+
+
+def _download_count(db, running, direct):
+    processing = _processing_sources(db)
+    return (sum(row["operation"] != PUBLICATION_OPERATION and row["source_id"] not in processing
+                for row in running)
+            + sum(row["source_id"] not in processing for row in direct))
+
+
 def direct_sources():
     with database() as db:
         db.execute("BEGIN IMMEDIATE")
@@ -362,7 +411,7 @@ def direct_acquisition(source_id, size, available, settings):
             running = [row for row in pending if row["state"] == "running"]
             if any(row["source_id"] == source_id for row in pending + active):
                 raise BlockingIOError("This source already has a pending acquisition")
-            if (sum(row["operation"] != PUBLICATION_OPERATION for row in running) + len(active) >= _limit(db)
+            if (_download_count(db, running, active) >= _limit(db)
                     or any(row["operation"] in EXCLUSIVE_OPERATIONS for row in running)
                     or any(row["exclusive"] for row in active)):
                 raise BlockingIOError("Waiting for a download slot; retry when a slot is available")
@@ -402,7 +451,7 @@ def _claim(db, guards):
         ORDER BY jobs.state = 'running' DESC, jobs.rowid""", (time.time(),)).fetchall()
     limit = _limit(db)
     publication_running = any(row["operation"] == PUBLICATION_OPERATION for row in running)
-    download_count = sum(row["operation"] != PUBLICATION_OPERATION for row in running) + len(direct)
+    download_count = _download_count(db, running, direct)
     for job in candidates:
         if job["state"] == "queued":
             if job["source_id"] in sources:
@@ -417,9 +466,13 @@ def _claim(db, guards):
                     if job["detail"] != reason:
                         db.execute("UPDATE jobs SET detail=? WHERE id=?", (reason, job["id"]))
                     continue
-            elif exclusive or download_count >= limit:
-                continue
-            elif job["operation"] in EXCLUSIVE_OPERATIONS and (running or direct):
+            elif exclusive or download_count >= limit or (
+                    job["operation"] in EXCLUSIVE_OPERATIONS and (running or direct)):
+                reason = ("Waiting for exclusive storage access" if exclusive or job["operation"] in EXCLUSIVE_OPERATIONS
+                          else f"Download capacity in use: {download_count} of {limit}")
+                if not job["detail"] or job["detail"].startswith(("Download capacity", "Waiting for exclusive storage")):
+                    if job["detail"] != reason:
+                        db.execute("UPDATE jobs SET detail=? WHERE id=?", (reason, job["id"]))
                 continue
         try:
             guards.enter_context(_claim_lock(job["id"]))
@@ -513,10 +566,10 @@ def start(execute, poll=None):
 
     # A single database admission limit governs every worker, including
     # workers in a second process. Reducing it drains existing work.
-    # One extra worker permits a verified publication even when all transfer
+    # Reserve workers for processing and publication even when all transfer
     # workers are occupied. SQLite admission, not the worker count, bounds
     # both lanes across processes.
-    for number in range(MAX_LIMIT + 1):
+    for number in range(MAX_LIMIT + PROCESSING_LIMIT + 1):
         threading.Thread(target=run, daemon=True, name=f"batch-acquisition-{number+1}").start()
     if poll is not None:
         threading.Thread(target=poll_updates, daemon=True, name="automatic-update-poll").start()
