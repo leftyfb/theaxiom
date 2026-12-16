@@ -4,9 +4,11 @@
 
 The Axiom is a self-hosted web application for collecting, searching and reading offline reference material. Install it on one computer, choose what to keep and share the library over your local network. Readers open it in a browser on a phone, tablet or computer.
 
+[![The Axiom homepage with Emergency Preparedness expanded to show eight published sources](docs/screenshots/library-collection.webp)](docs/screenshots/library-desktop.webp)
+
 A teacher can prepare a set of readings before a class visits a field station. A household can keep equipment manuals and preparedness guides within reach during an outage. A community center can make a reference collection available to visitors who have limited internet access.
 
-[Install The Axiom](deploy/README.md) · [Add content](docs/adding-sources.md) · [Configure your library](docs/configuration.md)
+[Install The Axiom](deploy/README.md) · [Add content](docs/adding-sources.md) · [Configure your library](docs/configuration.md) · [Screenshot gallery](docs/screenshots/README.md)
 
 ## Explore the library
 
@@ -22,11 +24,25 @@ Expand a collection on the homepage, filter by category or tag, or search across
 
 These are examples of compatible sources. **The software includes source profiles and interface artwork. You supply the library content** by importing files or downloading selected editions from providers.
 
+### Explore offline maps
+
+![OpenStreetMap near Bow, New Hampshire, with walking paths, cycling paths and USGS trails enabled](docs/screenshots/osm-usgs-trails.webp)
+
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) · Trail overlay from the U.S. Geological Survey
+
+### On a phone
+
+| Browse collections | Read a PDF | View directions |
+| --- | --- | --- |
+| ![Mobile homepage with collections and source counts](docs/screenshots/library-phone.webp) | ![The CDC Wash Your Hands poster in the mobile PDF reader](docs/screenshots/pdf-phone.webp) | ![A route across Ohio in the OSM United States archive](docs/screenshots/directions-phone.webp) |
+
+[See the desktop readers, searchable datasets and administration screens](docs/screenshots/README.md)
+
 ## Keep a local copy up to date
 
 While connected, an administrator can download a source, review verification results and publish it to readers. Checks vary by source and can include file size, checksum and format validation. For staged updates, readers keep using the published edition while its replacement is prepared.
 
-![The Updates page shows an OpenStreetMap download in progress and the HearHam directory queued for publication](docs/screenshots/updates-in-progress.png)
+![An administrator checks publisher metadata and reviews a HearHam update before choosing whether to publish after download](docs/screenshots/available-updates.webp)
 
 Each eligible source has its own update policy. Choose notifications to review new editions yourself, enable automatic or scheduled updates, or disable checks. The [configuration guide](docs/configuration.md#sources-and-updates) explains what to set up first.
 
