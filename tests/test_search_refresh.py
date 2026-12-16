@@ -85,3 +85,50 @@ def test_results_before_coverage_and_single_empty_message():
     assert "Empty source" not in html and "No results found" not in html
     assert render([empty, empty]).count("No results found") == 1
     assert "No results found" not in render([pending])
+
+
+def test_publications_during_extraction_are_coalesced(monkeypatch, tmp_path):
+    monkeypatch.setattr(storage_settings, "SETTINGS_PATH", tmp_path / "storage.json")
+    monkeypatch.setattr(docs, "_pending", {})
+    monkeypatch.setattr(docs, "_previous", {})
+    busy, release, done = (threading.Event() for _ in range(3))
+    builds = []
+
+    def index(artifact, kind, target):
+        builds.append(artifact["filename"])
+        if len(builds) == 1:
+            busy.set()
+            release.wait(5)
+        else:
+            done.set()
+
+    monkeypatch.setattr(docs, "_index", index)
+    stop = docs.start(lambda: [])
+    try:
+        docs.schedule(dict(filename="first.a.pdf"), "pdf")
+        assert busy.wait(3)
+        docs.schedule(dict(filename="second.b.pdf"), "pdf")
+        docs.schedule(dict(filename="second.c.pdf"), "pdf")
+        release.set()
+        assert done.wait(3)
+    finally:
+        release.set()
+        stop()
+    assert builds == ["first.a.pdf", "second.c.pdf"]
+
+
+def test_previous_matches_only_survive_explicit_edition_switch(monkeypatch, tmp_path):
+    monkeypatch.setattr(storage_settings, "SETTINGS_PATH", tmp_path / "storage.json")
+    monkeypatch.setattr(docs, "_pending", {})
+    monkeypatch.setattr(docs, "_previous", {})
+    old = dict(filename="guide.a.pdf", sha256="a")
+    new = dict(filename="guide.b.pdf", sha256="b")
+    route = dict(artifact=new, kind="pdf", name="Guide", path="/guide")
+    monkeypatch.setattr(docs, "_load", lambda pin: dict(
+        sections=[(1, "original match")], partial=False) if pin == old else None)
+    docs.schedule(new, "pdf", previous=old)
+    page = docs.search_document(route, "original")
+    assert page.results and page.partial
+    docs.schedule(new, "pdf")
+    with pytest.raises(docs.IndexPending):
+        docs.search_document(route, "original")

@@ -307,9 +307,14 @@ def _switch(catalog, record, revision, *, rollback=False, trigger="manual", job=
         _save(record, data)
     sid, config = record["source_id"], record["configuration"]
     update_check_store.require_recheck(sid)
+    from . import document_search, publication
+    searchable = config.get("search_enabled") != "no" and publication.load().get(sid)
     updated = catalog.mutate("edit", sid, _fields(target), revision,
                              activity_action="rolled_back" if rollback else "updated",
                              activity_trigger=trigger)
+    if searchable:
+        document_search.schedule(_pin(record, target), config["format"],
+                                 previous=_pin(record, data["target" if rollback else "base"]))
     # The durable two-pin ledger is authoritative if this advisory write fails.
     try:
         document_origin_evidence.save(sid, config["format"], config["source_url"],

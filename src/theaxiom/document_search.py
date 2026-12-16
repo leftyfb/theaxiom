@@ -17,9 +17,10 @@ MAX_INDEX_BYTES = 2 * 1024 * 1024
 MAX_TEXT = 240_000
 MAX_SECTIONS = 1500
 WORKER = threading.Lock()
-REFRESH_SECONDS = 300
 INDEX_VERSION = 2
-_wake = threading.Event()
+_changed = threading.Condition()
+_pending = {}
+_previous = {}
 _failed = {}
 
 
@@ -100,6 +101,9 @@ def _index(artifact, kind, target):
             if os.path.exists(temp):
                 os.unlink(temp)
         _failed.pop(target, None)
+        with _changed:
+            if _previous.get(target, (None,))[0] == artifact:
+                _previous.pop(target, None)
     except (OSError, ValueError, subprocess.SubprocessError, RecursionError, TypeError):
         _failed[target] = artifact["sha256"]
         logging.getLogger(__name__).warning("Document indexing failed for %s", target.stem)
@@ -123,37 +127,56 @@ def refresh(documents, shutdown):
             # until the replacement has been validated and atomically installed.
             if current is None or current.get("version") != INDEX_VERSION:
                 _index(artifact, kind, target)
-        for target in set(_failed) - seen:
-            _failed.pop(target, None)
     finally:
         WORKER.release()
+
+
+def schedule(artifact, kind, *, previous=None):
+    """Coalesce publication events by source, retaining the latest pin."""
+    if not artifact or kind not in {"pdf", "epub"}:
+        return
+    target = _path(artifact)
+    with _changed:
+        _failed.pop(target, None)
+        if previous and _path(previous) == target:
+            _previous[target] = (artifact, previous)
+        else:
+            _previous.pop(target, None)
+        _pending[target] = (artifact, kind)
+        _changed.notify()
 
 
 def start(documents):
     shutdown = threading.Event()
 
     def run():
-        while not shutdown.is_set():
-            _wake.clear()
+        # Repair missing indexes once after upgrade or interrupted extraction.
+        # After startup the worker sleeps until a publication or rollback.
+        try:
+            refresh(documents(), shutdown)
+        except Exception:
+            logging.getLogger(__name__).exception("Document search recovery failed")
+        while True:
+            with _changed:
+                _changed.wait_for(lambda: shutdown.is_set() or _pending)
+                if shutdown.is_set():
+                    return
+                document = _pending.pop(next(iter(_pending)))
             try:
-                refresh(documents(), shutdown)
+                refresh([document], shutdown)
             except Exception:
-                logging.getLogger(__name__).exception("Document search sweep failed")
-            _wake.wait(REFRESH_SECONDS)
+                logging.getLogger(__name__).exception("Document search indexing failed")
 
     thread = threading.Thread(target=run, name="document-search-index", daemon=True)
     thread.start()
 
     def stop():
-        shutdown.set()
-        _wake.set()
+        with _changed:
+            shutdown.set()
+            _changed.notify_all()
         thread.join(timeout=2)
 
     return stop
-
-
-def published():
-    _wake.set()
 
 
 def search_document(route, query):
@@ -176,10 +199,19 @@ def search_document(route, query):
             href = route["path"] + ("#page=1" if kind == "pdf" else "/chapter/0")
             matches.append(Result(f"{route['name']} · Document details", href, metadata[:600]))
     data = _load(artifact)
+    if data is None and artifact:
+        # Only a verified edition switch may authorize the previous index.
+        # Ordinary publication and reused source IDs never inherit old text.
+        with _changed:
+            current, previous = _previous.get(_path(artifact), (None, None))
+        if current == artifact and previous:
+            data = _load(previous)
+            if data is not None:
+                data["partial"] = True
     if data is None:
         if metadata_match:
             return Page(matches, partial=True)
-        if _failed.get(_path(artifact)) == artifact["sha256"]:
+        if artifact and _failed.get(_path(artifact)) == artifact["sha256"]:
             raise ValueError("Document indexing temporarily unavailable")
         raise IndexPending
     if not data["sections"]:

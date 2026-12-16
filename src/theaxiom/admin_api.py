@@ -4219,8 +4219,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 # Never restart a reader from HTTP. Generate the new private
                 # manifest and wait for independently monitored Kiwix OPDS.
                 zim_refresh.schedule(lambda: SOURCE_CATALOG.get()["sources"])
-            if is_document and enabled:
-                library_search.document_search.published()
+            if is_document and enabled and record["configuration"].get("search_enabled") != "no":
+                library_search.document_search.schedule(artifact, "epub" if is_epub else "pdf")
             self._send_json(200, {"enabled": enabled, "revision": catalog["revision"]})
         elif self.path.rstrip("/") == "/api/storage-settings":
             data = self._read_body()
