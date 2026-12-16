@@ -1522,6 +1522,16 @@ def exercise_kolibri_transfer_poll(browser, viewport):
     source = dict(profile("education", format="kolibri", kolibri_channel_id="a"*32),
                   publication={"enabled": False, "published": False}, acquisition=None)
     page = browser.new_page(viewport=viewport)
+    virtual_poll = os.getenv("AXIOM_BROWSER_SHARD", "").startswith("poll-")
+    if virtual_poll:
+        page.clock.install()
+
+    def advance_poll():
+        # Advance actual browser timers only after synthetic state changes.
+        # The pending-request delay below remains a real wall-clock wait.
+        if virtual_poll:
+            page.clock.run_for(3100)
+
     done = 0
     installed = False
     active = True
@@ -1571,6 +1581,7 @@ def exercise_kolibri_transfer_poll(browser, viewport):
         expect(summary).to_contain_text("0.0%")
         expect(card.locator('[data-field="status"]')).to_have_text("Downloading")
         done = 25
+        advance_poll()
         expect(summary).to_contain_text("25.0% · 25 B / 100 B")
         expect(summary).to_contain_text("5 B/s")
         expect(card.locator('[data-field="summary-progress"]')).to_be_visible()
@@ -1579,12 +1590,14 @@ def exercise_kolibri_transfer_poll(browser, viewport):
         expect(card.locator('[data-field="metrics"]')).to_be_hidden()
         expect(card.locator('[data-kolibri-feedback]')).to_have_text("")
         native_unavailable = True
+        advance_poll()
         expect(summary).to_contain_text("Status delayed; last available sample")
         expect(summary).to_contain_text("25.0%")
         expect(card.locator('[data-field="summary-progress"]')).to_be_visible()
         native_unavailable = False
         installed = True
         done = 50
+        advance_poll()
         expect(summary).to_contain_text("Downloading update · 50.0%")
         expect(card.locator('[data-field="status"]')).to_have_text("80 B")
         expect(card.locator('[data-field="replacement-summary-progress"]')).to_be_visible()
@@ -1598,6 +1611,7 @@ def exercise_kolibri_transfer_poll(browser, viewport):
         catalog_unavailable = False
         done = 100
         active = False
+        advance_poll()
         expect(summary).to_be_hidden()
         expect(card.locator('[data-field="replacement-summary-progress"]')).to_be_hidden()
         expect(card.locator('[data-kolibri-action="unpublish"]')).to_be_enabled()
@@ -1608,6 +1622,7 @@ def exercise_kolibri_transfer_poll(browser, viewport):
                            bytes_read=25, total_bytes=100, elapsed_seconds=5,
                            phase_elapsed_seconds=5, last_progress_age_seconds=0,
                            speed_bytes_per_second=5, eta_seconds=15, native_process_running=None)
+        advance_poll()
         expect(bar).to_be_visible()
         expect(bar).to_have_attribute("value", "25")
         expect(metrics).to_contain_text("25.0% · 25 B / 100 B hashed")
@@ -1623,27 +1638,34 @@ def exercise_kolibri_transfer_poll(browser, viewport):
         expect(feedback).to_contain_text("Verifying staged package")
         expect(card.locator('[data-kolibri-action="publish-update"]')).to_be_disabled()
         publication = dict(publication, bytes_read=50, last_progress_age_seconds=31)
+        advance_poll()
         expect(bar).to_have_attribute("value", "50")
         expect(metrics).to_contain_text("No recent byte progress; may be stalled")
         publication = dict(publication, phase="Importing selected lessons",
                            bytes_read=None, total_bytes=None, native_process_running=True)
+        advance_poll()
         expect(bar).not_to_have_attribute("value", "50")
         expect(metrics).to_contain_text("Native process running · progress unavailable")
         publication = dict(publication, phase="Downloading selected native resources",
                            native_done=50, native_total=100, native_speed_bytes_per_second=10,
                            native_eta_seconds=5, last_progress_age_seconds=0)
+        advance_poll()
         expect(metrics).to_contain_text("10 B/s")
         expect(metrics).to_contain_text("Publisher checksums verified per resource")
         publication = dict(publication, phase="Annotating imported lessons", native_done=100)
+        advance_poll()
         expect(metrics).to_contain_text("waiting for importer to finish")
         expect(bar).not_to_have_attribute("value", "100")
         publication = dict(publication, phase="Checking installed native files",
                            native_done=None, native_total=None, files_checked=10, total_files=20)
+        advance_poll()
         expect(metrics).to_contain_text("10 / 20 files checked")
         publication = dict(publication, state="failed", detail="Checksum mismatch")
+        advance_poll()
         expect(bar).to_be_hidden()
         expect(feedback).to_contain_text("Publication failed · Checksum mismatch")
         publication = dict(publication, state="completed")
+        advance_poll()
         expect(feedback).to_contain_text("Publication completed")
         expect(card.locator('[data-kolibri-action="unpublish"]')).to_be_enabled()
         # A delayed estimate must immediately show activity, and the final
@@ -1721,6 +1743,7 @@ def exercise_kolibri_transfer_poll(browser, viewport):
         # both before and during submission and send the reviewed edit action.
         active = False
         installed = True
+        advance_poll()
         edit = card.locator('[data-kolibri-action="topics"]')
         expect(edit).to_be_visible()
         expect(edit).to_be_enabled()

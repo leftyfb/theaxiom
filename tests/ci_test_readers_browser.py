@@ -2,10 +2,13 @@
 
 No production filesystem, remote acquisition, credentials or existing archives.
 """
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import hashlib
 import io
 import os
+import subprocess
+import sys
 from pathlib import Path
 import tempfile
 import threading
@@ -585,7 +588,45 @@ def exercise_catalog_assets(browser, base, viewport, paths):
         context.close()
 
 
-def main():
+READER_VIEWPORTS = (
+    ("desktop", {"width": 1366, "height": 900}),
+    ("tablet", {"width": 768, "height": 1024}),
+    ("mobile", {"width": 390, "height": 844}),
+    ("narrow", {"width": 320, "height": 640}),
+)
+
+
+def parallel_reader_viewports():
+    """Each real reader viewport receives the complete disposable fixture."""
+    cpu_count = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+    workers = max(1, min(4, cpu_count // 2))
+    with tempfile.TemporaryDirectory(prefix="axiom-reader-lanes-") as work:
+        def run_viewport(name):
+            root = Path(work) / name
+            root.mkdir()
+            # Isolate import-time defaults, browser state and storage settings.
+            env = dict(os.environ, AXIOM_READER_LANE=name, HOME=str(root),
+                       XDG_CONFIG_HOME=str(root / "config"),
+                       XDG_DATA_HOME=str(root / "data"), XDG_STATE_HOME=str(root / "state"),
+                       XDG_CACHE_HOME=str(root / "cache"),
+                       THEAXIOM_STORAGE_SETTINGS=str(root / "storage.json"))
+            # System-installed Chromium lives in the original HOME cache on
+            # tux. Share its read-only binary location, not browser state.
+            env["PLAYWRIGHT_BROWSERS_PATH"] = os.environ.get(
+                "PLAYWRIGHT_BROWSERS_PATH", str(Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "ms-playwright"))
+            print(f"READER_LANE_START {name}", flush=True)
+            subprocess.run([sys.executable, str(Path(__file__).resolve())], env=env, check=True)
+            print(f"READER_LANE_END {name}", flush=True)
+
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            results = [executor.submit(run_viewport, name) for name, _ in READER_VIEWPORTS]
+            for result in results:
+                result.result()
+
+
+def main(lane="all"):
+    if lane not in {"all", "remaining", *(name for name, _ in READER_VIEWPORTS)}:
+        raise ValueError(f"Unknown reader lane: {lane}")
     artifacts = Path(os.environ.get("AXIOM_BROWSER_ARTIFACTS", "/tmp/axiom-browser-artifacts"))
     pdfjs_root = Path(os.environ["AXIOM_TEST_PDFJS_ROOT"]).resolve()
     assert (pdfjs_root / "build/pdf.mjs").is_file(), "CI must install the pinned PDF.js build"
@@ -630,12 +671,12 @@ def main():
                 with sync_playwright() as playwright:
                     browser = playwright.chromium.launch(headless=True)
                     try:
-                        for name, viewport in (("desktop", {"width": 1366, "height": 900}),
-                                               ("tablet", {"width": 768, "height": 1024}),
-                                               ("mobile", {"width": 390, "height": 844}),
-                                               ("narrow", {"width": 320, "height": 640})):
-                            timed_case("pdf-epub", name, exercise, browser, f"http://{host}:{port}", name, viewport,
-                                       artifacts)
+                        for name, viewport in READER_VIEWPORTS:
+                            if lane in {"all", name}:
+                                timed_case("pdf-epub", name, exercise, browser, f"http://{host}:{port}", name, viewport,
+                                           artifacts)
+                        if lane not in {"all", "remaining"}:
+                            return
                         timed_case("reader-bulk", "desktop", exercise_bulk, browser, f"http://{host}:{port}",
                                    artifacts, catalog)
                         asset_paths = seed_catalog_assets()
@@ -679,6 +720,16 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
-    from ci_test_maps_browser import main as maps_main
-    maps_main()
+    lane = os.getenv("AXIOM_READER_LANE")
+    if lane:
+        main(lane)
+    else:
+        if os.getenv("AXIOM_PROFILE_BROWSER") == "1":
+            parallel_reader_viewports()
+            # Retain bulk, catalog asset and revocation checks in their
+            # original sequence, followed by the real map reader regression.
+            main("remaining")
+        else:
+            main()
+        from ci_test_maps_browser import main as maps_main
+        maps_main()
