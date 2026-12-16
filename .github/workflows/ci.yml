@@ -59,11 +59,12 @@ jobs:
           /usr/bin/time -v python -m pytest -n 4 --dist loadfile -q --durations=15 --junitxml="$RUNNER_TEMP/axiom-junit.xml" | tee "$RUNNER_TEMP/axiom-pytest.log"
       - name: Install Chromium browser regression dependencies
         run: |
-          python -m pip install 'playwright>=1.50,<2'
+          python -m pip install 'playwright==1.65.3'
           if [[ "$RUNNER_ENVIRONMENT" == "github-hosted" ]]; then
             python -m playwright install --with-deps chromium
           else
-            python -m playwright install chromium
+            # Keep shared browser revisions across temporary runner environments.
+            PLAYWRIGHT_SKIP_BROWSER_GC=1 python -m playwright install chromium
           fi
       - name: Install isolated Kiwix smoke dependencies (GitHub-hosted only)
         if: ${{ runner.environment == 'github-hosted' }}
