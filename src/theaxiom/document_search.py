@@ -22,6 +22,33 @@ _changed = threading.Condition()
 _pending = {}
 _previous = {}
 _failed = {}
+_active = None
+_recovering = False
+_counts = dict(built=0, skipped=0, failed=0)
+
+
+def status():
+    """Cheap authenticated progress snapshot, with no catalog or disk reads."""
+    with _changed:
+        return dict(_counts, running=int(_active is not None), queued=len(_pending),
+                    checking=_recovering)
+
+
+def _reset_if_idle():
+    if not _recovering and not _pending and _active is None:
+        _counts.update(built=0, skipped=0, failed=0)
+
+
+def rebuild(documents):
+    """Force a rebuild, coalescing duplicates with already scheduled work."""
+    with _changed:
+        _reset_if_idle()
+        for artifact, kind in documents:
+            target = _path(artifact)
+            if artifact != _active:
+                _pending[target] = (artifact, kind, True)
+        _changed.notify()
+        return status()
 
 
 class IndexPending(ValueError):
@@ -109,8 +136,9 @@ def _index(artifact, kind, target):
         logging.getLogger(__name__).warning("Document indexing failed for %s", target.stem)
 
 
-def refresh(documents, shutdown):
+def refresh(documents, shutdown, *, force=False):
     """Serialize sweeps. A failed document must not starve the rest."""
+    global _active
     if not WORKER.acquire(blocking=False):
         return
     try:
@@ -122,12 +150,22 @@ def refresh(documents, shutdown):
             if target in seen:
                 continue
             seen.add(target)
-            current = _load(artifact)
+            current = None if force else _load(artifact)
             # Older valid indexes for this exact publication remain readable
             # until the replacement has been validated and atomically installed.
             if current is None or current.get("version") != INDEX_VERSION:
+                with _changed:
+                    _active = artifact
                 _index(artifact, kind, target)
+                outcome = "failed" if target in _failed else "built"
+            else:
+                outcome = "skipped"
+            with _changed:
+                _counts[outcome] += 1
+                _active = None
     finally:
+        with _changed:
+            _active = None
         WORKER.release()
 
 
@@ -137,35 +175,49 @@ def schedule(artifact, kind, *, previous=None):
         return
     target = _path(artifact)
     with _changed:
-        _failed.pop(target, None)
+        _reset_if_idle()
         if previous and _path(previous) == target:
             _previous[target] = (artifact, previous)
         else:
             _previous.pop(target, None)
-        _pending[target] = (artifact, kind)
+        queued = _pending.get(target)
+        _pending[target] = (artifact, kind, bool(queued and queued[0] == artifact and queued[2]))
         _changed.notify()
 
 
 def start(documents):
+    global _recovering
     shutdown = threading.Event()
+    with _changed:
+        _reset_if_idle()
+        _recovering = True
 
     def run():
+        global _recovering, _active
         # Repair missing indexes once after upgrade or interrupted extraction.
         # After startup the worker sleeps until a publication or rollback.
         try:
             refresh(documents(), shutdown)
         except Exception:
             logging.getLogger(__name__).exception("Document search recovery failed")
+            with _changed:
+                _counts["failed"] += 1
+        finally:
+            with _changed:
+                _recovering = False
         while True:
             with _changed:
                 _changed.wait_for(lambda: shutdown.is_set() or _pending)
                 if shutdown.is_set():
                     return
-                document = _pending.pop(next(iter(_pending)))
+                artifact, kind, force = _pending.pop(next(iter(_pending)))
+                _active = artifact
             try:
-                refresh([document], shutdown)
+                refresh([(artifact, kind)], shutdown, force=force)
             except Exception:
                 logging.getLogger(__name__).exception("Document search indexing failed")
+                with _changed:
+                    _counts["failed"] += 1
 
     thread = threading.Thread(target=run, name="document-search-index", daemon=True)
     thread.start()

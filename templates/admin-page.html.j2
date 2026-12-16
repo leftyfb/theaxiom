@@ -1679,6 +1679,18 @@ function nestedSummary(card, kind, text, percent) {
       <div class="admin-stat"><span class="stat-label">Published</span><strong>{{ managed_sources|selectattr('publication.published')|list|length }}</strong><small>Available in the library</small></div>
       <div class="admin-stat"><span class="stat-label">Needs review</span><strong>{{ available_updates }}</strong><small>Updates available</small></div>
     </div>
+    {% if not add_content_page and not maps_page %}
+    <details id="document-index-panel" class="source-technical">
+      <summary>Document search indexes · <span id="index-summary" role="status">Checking…</span></summary>
+      <p class="source-note">Published searchable PDFs, EPUBs and catalog PDFs. Archive and dataset indexes are managed separately. Readers stay online during rebuilds.</p>
+      <p id="index-counts"></p>
+      <button type="button" class="button" id="index-refresh">Refresh status</button>
+      <button type="button" class="button" id="index-all">Rebuild all search indexes</button>
+      <span id="index-feedback" role="status"></span>
+      <button type="button" class="button" id="index-confirm" hidden>Start rebuild</button>
+      <button type="button" class="button" id="index-cancel" hidden>Cancel</button>
+    </details>
+    {% endif %}
     {% if available_updates and not add_content_page and not maps_page %}<div class="admin-attention" role="status"><strong>{{ available_updates }} source{{ '' if available_updates == 1 else 's' }} with updates available</strong><span>Review new editions before publishing.</span><a class="button" href="/admin/updates">Review updates</a></div>{% endif %}
     <div id="source-overview"{% if add_content_page or maps_page %} hidden{% endif %}>
     <div id="desktop-source-count"></div>
@@ -2230,6 +2242,12 @@ function nestedSummary(card, kind, text, percent) {
         </details>
         <details class="source-technical">
           <summary>Technical details</summary>
+          {% if source.configuration.get('format') in ['pdf', 'epub', 'catalog'] and source.configuration.get('search_enabled') != 'no' %}
+          <div data-index-controls{% if not pub.published and source.configuration.get('format') != 'catalog' %} hidden{% endif %}>
+            <button type="button" class="button" data-rebuild-index>Rebuild search index</button>
+            <span role="status"></span>
+          </div>
+          {% endif %}
           {% if discovery %}
           <p class="source-note">Update discovery: {{ {'head': 'HTTPS / ETag', 'content': 'Bounded content comparison', 'kiwix': 'Kiwix OPDS / Metalink', 'archive': 'Internet Archive editions', 'builds': 'Protomaps map builds', 'manual': 'Manual update discovery'}.get(discovery.method, 'Unknown') }}</p>
           {% endif %}
@@ -2404,6 +2422,7 @@ function nestedSummary(card, kind, text, percent) {
       // Native transfers have their own lightweight status lane. Rendering the
       // complete catalog may involve unrelated archive/storage probes.
       let rendered = {{ catalog|default({})|tojson }};
+      {% include 'document-index.js.j2' %}
       const nativeInitial = new Map((rendered.sources || []).filter(source => source.adapter === 'kolibri').map(source => [source.source_id, source.kolibri]));
       // Catalog discovery and selection are independent of source-card polling.
       for (const root of document.querySelectorAll('[data-item-catalog]')) {
@@ -5522,6 +5541,8 @@ function nestedSummary(card, kind, text, percent) {
         toggle.textContent = pub?.enabled ? 'Unpublish' : 'Publish';
         toggle.dataset.acknowledgeRights = String(!!pub?.requires_rights_acknowledgement);
         toggle.disabled = !pub?.enabled && (blocked || !(pub?.serving || pub?.requires_rights_acknowledgement || pub?.ready_for_publication));
+        const indexControls = card.querySelector('[data-index-controls]');
+        if (indexControls && source.configuration?.format !== 'catalog') indexControls.hidden = !pub?.published;
         field('publication-browse').hidden = !pub?.published;
         if (pub?.entry_path) field('publication-browse').href = pub.entry_path;
         field('publication-summary').textContent = !pub || pub.error ? 'Publication status unavailable' : pub.published ? 'Published' : pub.enabled ? (pub.publication_reason || 'Reader unavailable') : '';

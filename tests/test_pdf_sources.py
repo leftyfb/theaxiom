@@ -755,6 +755,12 @@ def test_archive_reference_metadata_and_text_search_is_publication_gated(pdf_app
         release.set()
         stop_indexing()
     assert finished.is_set()
+    assert request("/api/search-index")["running"] == 0
+    assert request("/api/search-index", {"action": "preview"})["count"] == 1
+    request("/api/search-index", {"action": "rebuild_all", "count": 2}, status=409)
+    request("/api/search-index", {"action": "rebuild", "source_id": sid}, status=202)
+    assert request("/api/search-index", {"action": "rebuild_all", "count": 1}, status=202)["queued"] == 1
+    assert request("/api/search-index")["queued"] == 1
     for query in ("University", "agricultural machinery", "Farm Mechanics", "offline lathe"):
         result = lookup(query)
         assert result["source_id"] == sid
@@ -763,6 +769,7 @@ def test_archive_reference_metadata_and_text_search_is_publication_gated(pdf_app
     assert "Back to library" in request(path)
     request("/api/publication", dict(source_id=sid, enabled=False, revision=pub["revision"]))
     lookup("offline lathe", 404)
+    request("/api/search-index", {"action": "rebuild", "source_id": sid}, status=409)
     lookup("University", 404)
     request(path, status=403)
 

@@ -45,9 +45,12 @@ def test_background_first_search_and_atomic_refresh(tmp_path, monkeypatch, kind)
     assert docs.search_document(route, "original").results
     docs.refresh(documents, stop)
     assert builds == [kind]
-    monkeypatch.setattr(docs, "INDEX_VERSION", docs.INDEX_VERSION + 1)
-    docs.refresh(documents, stop)
+    # A manual rebuild bypasses the current version check but never drops
+    # the working index if the new extraction is invalid.
+    docs.refresh(documents, stop, force=True)
     assert docs.search_document(route, "original").results
+    assert docs.status()["failed"] >= 1
+    monkeypatch.setattr(docs, "INDEX_VERSION", docs.INDEX_VERSION + 1)
     assert docs._load(dict(artifact, sha256="0" * 64)) is None
     docs.refresh(documents, stop)
     assert docs.search_document(route, "updated").results

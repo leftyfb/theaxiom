@@ -2289,6 +2289,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 return
             finally:
                 _report_admin_timing("/api/kolibri", timings)
+        elif self.path == "/api/search-index":
+            self._send_json(200, library_search.document_search.status())
         elif self.path == "/api/publication":
             self._send_json(200, {item["source_id"]: state for item, state in self._pdf_publications()}
                             | {item["source_id"]: state for item, state in self._zim_publications()})
@@ -4111,6 +4113,33 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
                 self._send_json(400, {"error": "invalid source mutation"})
                 return
             self._mutate_source(data)
+        elif self.path == "/api/search-index":
+            if not self.headers.get("Origin"):
+                self._send_json(403, {"error": "same-origin request required"})
+                return
+            data = self._read_body()
+            sid = data.get("source_id")
+            action = data.get("action")
+            if not ((set(data) == {"source_id", "action"} and action == "rebuild"
+                     and isinstance(sid, str) and catalog_store.ID_RE.fullmatch(sid))
+                    or (set(data) == {"action"} and action == "preview")
+                    or (set(data) == {"action", "count"} and action == "rebuild_all"
+                        and type(data["count"]) is int and data["count"] > 0)):
+                self._send_json(400, {"error": "invalid search index request"})
+                return
+            try:
+                documents = list(_published_documents(sid))
+            except (OSError, ValueError, sqlite3.Error):
+                self._send_json(503, {"error": "Published documents unavailable."})
+                return
+            if action == "preview":
+                self._send_json(200, {"count": len(documents)})
+            elif not documents:
+                self._send_json(409, {"error": "No published searchable documents available."})
+            elif action == "rebuild_all" and data["count"] != len(documents):
+                self._send_json(409, {"error": "Document count changed. Review the total again."})
+            else:
+                self._send_json(202, library_search.document_search.rebuild(documents))
         elif self.path == "/api/publication":
             if not self.headers.get("Origin"):
                 self._send_json(403, {"error": "same-origin request required"})
@@ -5071,12 +5100,14 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         return
 
 
-def _published_documents():
+def _published_documents(source_id=None):
     """Discover pins without holding the publication lock during extraction."""
     with publication.LOCK:
         enabled = publication.load()
         records = SOURCE_CATALOG.get()["sources"]
     for record in records:
+        if source_id is not None and record["source_id"] != source_id:
+            continue
         config = record["configuration"]
         if config.get("search_enabled") == "no":
             continue
