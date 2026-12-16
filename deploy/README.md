@@ -2,16 +2,16 @@
 
 Nginx owns public HTTP delivery. The Python backend runs as an unprivileged,
 loopback-only process; it owns admin authentication and password rotation.
-The public homepage is static and requires no login. No Kiwix or acquisition
-worker is configured in this initial deployment.
+The public homepage and search are available without signing in. The backend
+serves the library and administration routes. Configure content storage in
+Settings and install the reader dependencies for the formats you plan to publish.
 
 ## Operator setup
 
 Use a dedicated `theaxiom` service account and a root-owned application checkout
 at `/opt/theaxiom/app` with a Python virtual environment installed from the
 repository. The service account needs read access to the application and write
-access only to its private application state (and eventually separately
-authorized content storage). Do not change ownership of an existing NFS export
+access only to its private application state and designated content storage. Do not change ownership of an existing NFS export
 or create content directories during deployment.
 
 1. Install Nginx and Python prerequisites using the host package manager (see
@@ -37,10 +37,10 @@ or create content directories during deployment.
    Enable the site, resolve conflicting default/listening sites with operator
    approval, run `nginx -t`, then reload Nginx. Do not port-forward to the
    public Internet unless that is a deliberate operator decision.
-6. Verify unauthenticated GET / returns the public homepage; /admin and
-   /api/storage-settings return 401 without credentials; authenticated admin
-   opens and settings work; acquisition POST returns 503; service units enabled.
-   Verify password rotation using the admin form, including old credentials
+6. Check that `GET /` opens the library without credentials and that
+   `/admin` and `/api/storage-settings` return 401 without credentials.
+   Sign in, check the storage status in Settings and verify that Nginx
+   and the backend are enabled. Verify password rotation using the admin form, including old credentials
    failing, new credentials working, and persistence across a backend restart.
    Do not put real credentials in test transcripts.
 
@@ -207,19 +207,14 @@ and preferred time overrides the default timer without changing systemd
 configuration. The Admin backend runs the custom schedule and attempts the
 latest missed slot after downtime. Scheduled and manual sweeps share a lock.
 
-On Admin → Updates, **Check for all updates** checks every eligible installed
-source, including sources with periodic checks disabled. The Sources navigation displays an available-update count; select **Updates**
-from the administration menu to review them. Use status filters and search to
-review installed and candidate editions, update policy, check timestamps,
-maintenance windows, and space estimates. Select visible eligible updates,
-then confirm **Download X updates** to queue replacements and **Publish X
-updates** to activate verified candidates. The installed archives serve until
-activation, and publication preferences remain in effect. Individual checks
-and the global automatic-update pause use the existing settings and source
-APIs; opening the page only reads status. Use **Source details** for individual
-source actions and Settings for the schedule.
+On **Updates**, use **Check for updates** to contact providers for eligible
+installed sources. Review available editions, check failures and storage before
+selecting downloads. Publish verified replacements when ready, or use the
+option to publish after download where available. The current edition remains
+available until activation. Review individual source settings before enabling
+unattended updates.
 
-This path performs only bounded publisher metadata requests and writes
+The metadata check itself performs only bounded publisher metadata requests and writes
 private check-status JSON under application state. It **never downloads a ZIM
 archive, activates a replacement, changes rights or publication, restarts
 Kiwix, deletes content, or modifies NFS storage**. Old results are bound to

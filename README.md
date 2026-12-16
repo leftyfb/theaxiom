@@ -1,71 +1,73 @@
 # The Axiom
 
-**A knowledge library you can use without the internet.**
+**Build a local library that stays available when the internet goes down.**
 
-The Axiom helps households, schools, and community groups collect useful reference material in one place and make it available over a local network. Add the books, guides, datasets, and maps you trust; then browse and search them from a phone, tablet, or computer, even when internet access is down.
+The Axiom is a self-hosted web application for collecting, searching and reading offline reference material. Install it on one computer, choose what to keep and share the library over your local network. Readers open it in a browser on a phone, tablet or computer.
 
-The application does not come with a preloaded collection. You choose the content and the hardware that stores it. Once content is installed and published, reading and searching it can happen entirely on your local network.
+<p align="center">
+  <a href="docs/screenshots/library-desktop.webp"><img src="docs/screenshots/library-desktop.webp" width="560" alt="Full desktop homepage with Emergency Preparedness expanded, other collections and the getting started guide"></a>
+</p>
+
+A teacher can prepare a set of readings before a class visits a field station. A household can keep equipment manuals and preparedness guides within reach during an outage. A community center can make a reference collection available to visitors who have limited internet access.
+
+[Install The Axiom](deploy/README.md) · [Add content](docs/adding-sources.md) · [Configure your library](docs/configuration.md) · [Screenshot gallery](docs/screenshots/README.md)
 
 ## Explore the library
 
-The homepage brings your published sources together in collections. These screenshots show the current application with temporary sample content captured on an isolated local instance.
+Expand a collection on the homepage, filter by category or tag, or search across published sources. One guide can appear in several collections without taking up space twice. Search coverage varies by format and the text available in each source.
 
-![Desktop view of The Axiom homepage with Preparedness expanded and the Maps collection visible](docs/screenshots/homepage-desktop.png)
+| What you can add | What readers can do |
+| --- | --- |
+| ZIM archives, such as an edition of Wikipedia | Search and follow links between articles served locally by Kiwix. |
+| PDFs and DRM-free EPUB books | Find words in a searchable PDF, or navigate chapters and adjust the type size in an EPUB. |
+| PMTiles maps and optional overlays | Explore an OpenStreetMap base map with USGS trails for selected states. |
+| Supported CSV and JSON datasets | Look up a product in Open Food Facts or find a repeater in the HearHam directory. |
+| Supported Kolibri channels | Browse learning materials on a locally configured Kolibri service. |
 
-![Mobile view of The Axiom homepage with a collection expanded](docs/screenshots/homepage-mobile.png)
+These are examples of compatible sources. **The software includes source profiles and interface artwork. You supply the library content** by importing files or downloading selected editions from providers.
 
-## Find and read
+### Explore offline maps
 
-Search across published content, then open supported documents in the built-in reader.
+![OpenStreetMap near Bow, New Hampshire, with walking paths, cycling paths and USGS trails enabled](docs/screenshots/osm-usgs-trails.webp)
 
-![Search results for a water safety guide in the local library](docs/screenshots/search-results.png)
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) · Trail overlay from the U.S. Geological Survey
 
-![A PDF field guide open in The Axiom reader](docs/screenshots/pdf-reader.png)
+### On a phone
 
-## Use maps offline
+| Browse collections | Read a PDF | View directions |
+| --- | --- | --- |
+| ![Mobile homepage with collections and source counts](docs/screenshots/library-phone.webp) | ![The CDC Wash Your Hands poster in the mobile PDF reader](docs/screenshots/pdf-phone.webp) | ![A route across Ohio in the OSM United States archive](docs/screenshots/directions-phone.webp) |
 
-Offline map archives and locally stored overlays are available in the map reader without loading map tiles from the internet.
+[See the desktop readers, searchable datasets and administration screens](docs/screenshots/README.md)
 
-![Offline map reader showing locally stored map layers](docs/screenshots/offline-map.png)
+## Keep a local copy up to date
 
-## Manage sources
+While connected, an administrator can download a source, review verification results and publish it to readers. Checks vary by source and can include file size, checksum and format validation. For staged updates, readers keep using the published edition while its replacement is prepared.
 
-Administrators can review sources, organize them, and manage what is published from the web interface.
+![An administrator checks publisher metadata and reviews a HearHam update before choosing whether to publish after download](docs/screenshots/available-updates.webp)
 
-![Administrator source management page with temporary sample sources](docs/screenshots/admin-sources.png)
+Each eligible source has its own update policy. Choose notifications to review new editions yourself, enable automatic or scheduled updates, or disable checks. The [configuration guide](docs/configuration.md#sources-and-updates) explains what to set up first.
 
-## What you can keep
+Once published, local material remains accessible without an internet connection as long as the host, storage and local network are available. External links and new downloads may still need internet access. A phone connected to the library reads from the server and does not automatically keep a copy when it leaves the network.
 
-The Axiom supports several kinds of offline reference material, including:
+## Get started
 
-- **Books and reference libraries:** ZIM archives served with Kiwix.
-- **Documents:** PDF and EPUB files with built-in readers and search where text is available.
-- **Structured information:** supported CSV and JSON datasets.
-- **Maps:** PMTiles map archives and optional local trail or other map overlays.
-- **Learning materials:** supported Kolibri channels.
+1. **Prepare a host.** The [installation guide](deploy/README.md#operator-setup) covers Ubuntu, Python, Nginx and systemd. Allow space for both the current library and incoming updates. Install the [reader dependencies](docs/dependencies.md) for your chosen formats.
+2. **Set up access.** Initialize the administrator password on the host, configure HTTPS and sign in at `/admin`. In **Settings**, configure storage and check that it is available.
+3. **Publish a first item.** In **Add content**, try a short PDF you wrote. Review its details, verify the installation and publish it from **Sources**. Open the library homepage on a second device and try a search with the internet disconnected and local Wi-Fi still on.
 
-The application and the content live on your own system. The web interface serves that local copy to devices on your network. Connecting to the internet may be useful when finding or updating material, but it is not needed to read already-published content.
+For larger collections, see [adding sources](docs/adding-sources.md), [EPUB books](docs/epub.md), [offline maps](docs/map-overlay-datasets.md) and [structured data](docs/structured-data.md). For help, see [troubleshooting](docs/troubleshooting.md).
 
-## Getting started
+## Publishers and attribution
 
-The Axiom is under active development and is not a turnkey appliance. A working installation needs a host with suitable storage and an administrator to configure it.
+Publishers and creators retain their rights in their work. A source listing or logo identifies a resource and does not imply endorsement. Operators should check the terms for direct downloading, offline storage, access by other readers, redistribution and mirroring separately. Logo use may have its own conditions.
 
-1. Review the [installation guide](deploy/README.md) and supported [architecture](docs/architecture.md).
-2. Set up storage, network access, and administrator security using the [configuration guide](docs/configuration.md).
-3. Open the administration page, add or import content, review it, and publish it to the library.
+Administrators can record content and artwork permissions separately in **License / permissions** on a source card. Readers can find **Notices** in the library footer. See [bundled artwork](docs/source-icon-artwork.md) and [NOTICE](NOTICE) for attribution and provenance.
 
-See the [content source guide](docs/adding-sources.md) for choosing and adding material. The screenshots use synthetic demo content; they are not a preloaded collection.
+## Contributing
 
-## More documentation
-
-- [Installation](deploy/README.md)
-- [Configuration](docs/configuration.md)
-- [Architecture](docs/architecture.md)
-- [Troubleshooting](docs/troubleshooting.md)
-- [Development](docs/development.md)
-- [Adding sources](docs/adding-sources.md)
-- [PDF and EPUB readers](docs/epub.md) · [Offline map datasets](docs/map-overlay-datasets.md) · [Structured data](docs/structured-data.md)
+Start with the [architecture overview](docs/architecture.md) and [development guide](docs/development.md). When reporting a problem, include the source format, steps to reproduce and what you expected. Remove private addresses, paths and credentials from examples.
 
 ## License
 
-The Axiom application source code and original project documentation are licensed under the **Apache License, Version 2.0**. This license does not apply to third-party content that you add or serve. Each resource retains its own copyright and license; operators are responsible for permission, attribution, and redistribution terms. See [LICENSE](LICENSE), [NOTICE](NOTICE), and the [licensing guide](docs/licensing.md).
+The original application code and project documentation are licensed under the [Apache License, Version 2.0](LICENSE). This license does not apply to third-party software, artwork or library content. Each retains its own terms. See [licensing and provenance](docs/licensing.md).

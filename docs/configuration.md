@@ -10,7 +10,7 @@ Decide what content you want to keep, how much storage it needs, and which devic
 
 Set a dedicated storage root for the application and ensure it is writable by the service account. The administration interface includes storage settings and reports whether the configured library and staging locations are available. Keep source files and the application’s private state on storage intended for that purpose.
 
-For the required directory layout, mount checks, and safe setup steps, see [standard deployment](../deploy/README.md#operator-setup).
+For service account permissions and private state setup, see [standard deployment](../deploy/README.md#operator-setup).
 
 ## Network and administration
 
@@ -22,7 +22,9 @@ Use HTTPS when administrators connect over a network they do not fully trust. Do
 
 Add a source profile for each item or collection, then install or import the content, verify it, and publish it. Source profiles record details such as title, format, publisher, provenance, and license. Review each item’s usage and redistribution terms before making it available to others.
 
-Some material can be downloaded or refreshed when connectivity is available. Already-installed and published content remains available locally. Update settings and source-specific formats are described in the [source guide](adding-sources.md) and [update documentation](generic-zim-serving.md).
+On **Updates**, check for new editions and review any problems before downloading. A manual check contacts providers. Published content stays available locally between checks.
+
+For eligible sources, choose **Disabled**, **Notify only**, **Automatic** or **Scheduled**. Use **Notify only** if you want to review each replacement yourself. Before enabling unattended updates, check storage capacity, publication preferences and the server time zone. Configure [periodic checks](../deploy/README.md#optional-publisher-update-check-timer-not-enabled-automatically) and review the next run. See the [source guide](adding-sources.md) and [Kiwix archive guide](generic-zim-serving.md) for format-specific steps.
 
 ## Related documentation
 
