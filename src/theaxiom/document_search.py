@@ -22,6 +22,11 @@ _changed = threading.Condition()
 _pending = {}
 _previous = {}
 _failed = {}
+_reasons = {}
+_KNOWN_REASONS = {
+    "Document changed", "Invalid document index", "Invalid document sections",
+    "Document index exceeds size limit",
+}
 _active = None
 _recovering = False
 _counts = dict(built=0, skipped=0, failed=0)
@@ -32,6 +37,30 @@ def status():
     with _changed:
         return dict(_counts, running=int(_active is not None), queued=len(_pending),
                     checking=_recovering)
+
+
+def failures():
+    """Failed documents as (document id, pinned sha256, safe reason), from memory only."""
+    return [(target.stem, sha256, _reasons.get(target.stem, "Indexing failed"))
+            for target, sha256 in list(_failed.items())]
+
+
+def _reason(exc):
+    """A short explanation that never includes paths, arguments or document text."""
+    if isinstance(exc, subprocess.TimeoutExpired):
+        return "Text extraction timed out after 12 seconds; the file may be too large or complex"
+    if isinstance(exc, subprocess.CalledProcessError):
+        if exc.returncode < 0:
+            return "Text extraction was stopped after exceeding its memory or time limit"
+        return "Text could not be extracted; the file may be damaged, encrypted or unsupported"
+    if isinstance(exc, subprocess.SubprocessError):
+        return "Text extraction could not be started"
+    if isinstance(exc, json.JSONDecodeError):
+        return "Text extraction returned unreadable output"
+    if isinstance(exc, (ValueError, TypeError, RecursionError)):
+        message = str(exc)
+        return message if message in _KNOWN_REASONS else "Extracted text was not valid"
+    return "The document file could not be read"
 
 
 def _reset_if_idle():
@@ -128,11 +157,13 @@ def _index(artifact, kind, target):
             if os.path.exists(temp):
                 os.unlink(temp)
         _failed.pop(target, None)
+        _reasons.pop(target.stem, None)
         with _changed:
             if _previous.get(target, (None,))[0] == artifact:
                 _previous.pop(target, None)
-    except (OSError, ValueError, subprocess.SubprocessError, RecursionError, TypeError):
+    except (OSError, ValueError, subprocess.SubprocessError, RecursionError, TypeError) as exc:
         _failed[target] = artifact["sha256"]
+        _reasons[target.stem] = _reason(exc)
         logging.getLogger(__name__).warning("Document indexing failed for %s", target.stem)
 
 
