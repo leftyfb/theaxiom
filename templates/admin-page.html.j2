@@ -1684,6 +1684,14 @@ function nestedSummary(card, kind, text, percent) {
       <summary>Document search indexes · <span id="index-summary" role="status">Checking…</span></summary>
       <p class="source-note">Published searchable PDFs, EPUBs and catalog PDFs. Archive and dataset indexes are managed separately. Readers stay online during rebuilds.</p>
       <p id="index-counts"></p>
+      <div id="index-problems" hidden>
+        <h3>Documents that could not be indexed</h3>
+        <ul id="index-failed"></ul>
+      </div>
+      <div id="index-excluded" hidden>
+        <h3>Sources excluded from search indexing</h3>
+        <ul id="index-ignored"></ul>
+      </div>
       <button type="button" class="button" id="index-refresh">Refresh status</button>
       <button type="button" class="button" id="index-all">Rebuild all search indexes</button>
       <span id="index-feedback" role="status"></span>

@@ -2290,7 +2290,13 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
             finally:
                 _report_admin_timing("/api/kolibri", timings)
         elif self.path == "/api/search-index":
-            self._send_json(200, library_search.document_search.status())
+            progress = library_search.document_search.status()
+            try:
+                failed, ignored, revision = _search_index_details(
+                    library_search.document_search.failures())
+            except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):
+                failed, ignored, revision = [], [], None
+            self._send_json(200, dict(progress, failures=failed, ignored=ignored, revision=revision))
         elif self.path == "/api/publication":
             self._send_json(200, {item["source_id"]: state for item, state in self._pdf_publications()}
                             | {item["source_id"]: state for item, state in self._zim_publications()})
@@ -5098,6 +5104,48 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         # Suppress default per-request stderr logging; structured logging
         # is handled by the systemd unit.
         return
+
+
+def _search_index_details(failures):
+    """Name failed documents and excluded sources for the admin panel.
+
+    Only current publications are reported, so a failure for a replaced
+    edition or a removed source never appears. Reasons are fixed strings.
+    """
+    wanted = {stem: (sha256, reason) for stem, sha256, reason in failures}
+    with publication.LOCK:
+        enabled = publication.load()
+        catalog = SOURCE_CATALOG.get()
+    failed, ignored = [], []
+    for record in catalog["sources"]:
+        config = record["configuration"]
+        kind = config.get("format")
+        if kind not in {"pdf", "epub", "catalog"}:
+            continue
+        sid = record["source_id"]
+        title = (record.get("profile") or {}).get("title") or sid
+        if config.get("search_enabled") == "no":
+            ignored.append(dict(source_id=sid, name=title))
+            continue
+        if not wanted:
+            continue
+        if kind == "catalog":
+            candidates = [(entry["artifact"], f"{title} · {entry['item']['title']}")
+                          for entry in managed_catalog.safe_entries(record)
+                          if entry["record"]["configuration"]["format"] == "pdf"]
+        elif enabled.get(sid):
+            adapter = pdf_source if kind == "pdf" else epub_source
+            try:
+                candidates = [(adapter.pin(sid, config), title)]
+            except ValueError:
+                continue
+        else:
+            continue
+        for artifact, name in candidates:
+            hit = wanted.get(artifact["filename"].split(".")[0])
+            if hit and hit[0] == artifact["sha256"]:
+                failed.append(dict(source_id=sid, name=name, reason=hit[1]))
+    return failed, ignored, catalog.get("revision")
 
 
 def _published_documents(source_id=None):
