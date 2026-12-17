@@ -4423,6 +4423,12 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         except OSError:
             self._send_json(503, {"error": "source catalog write failed"})
             return
+        if (operation == "edit" and isinstance(fields, dict) and fields.get("search_enabled") == "yes"
+                and existing and existing["configuration"].get("search_enabled") == "no"):
+            try:
+                library_search.document_search.rebuild(list(_published_documents(sid)))
+            except (OSError, ValueError, sqlite3.Error):
+                pass
         if operation == "remove" and (deletion_job or self.headers.get("X-Axiom-Removal-Summary") == "1"):
             self._send_json(200, {"source_id": sid, "revision": result["revision"]})
             return

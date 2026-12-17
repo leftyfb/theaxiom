@@ -1,6 +1,6 @@
 """Managed source catalog selection stays private and does not acquire content."""
 from theaxiom import item_catalog, nps_catalog, publication, acquisition_queue
-from test_source_profiles_http import app, source  # noqa: F401
+from test_source_profiles_http import app, source, mutate  # noqa: F401
 from test_item_catalog import response
 
 
@@ -304,6 +304,9 @@ def test_non_pdf_catalog_lifecycle(app, disk, monkeypatch):  # noqa: F811
     assert "Download original ZIP" in request(paths["zip"])
     for kind,path in paths.items():
         assert request(path+"/original", raw=True)[0] == contents[kind]
+    # National Park Service Maps are excluded from global search by default.
+    assert paths["jpeg"] not in request("/search?q=Panorama")
+    mutate(request, request("/api/sources"), "edit", {"search_enabled": "yes"}, sid=provider)
     assert paths["jpeg"] in request("/search?q=Panorama")
     assert paths["zip"] in request("/search?q=Illustrator")
     revision = action("clear-selection", revision=revision)["revision"]
