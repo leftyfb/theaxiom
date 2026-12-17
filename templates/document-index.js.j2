@@ -2,7 +2,7 @@
   const panel = document.getElementById('document-index-panel');
   if (!panel) return;
   const element = id => document.getElementById('index-' + id);
-  let timer, count, revision, sequence = 0;
+  let timer, count, sequence = 0;
   async function request(body) {
     const response = await axiomFetch('/api/search-index', body ? {
       method: 'POST', headers: {...(window.axiomCsrfHeaders?.() || {}), 'Content-Type':'application/json'},
@@ -12,16 +12,19 @@
     if (!response.ok) throw new Error(data.error || 'Index request failed.');
     return data;
   }
-  function row(text, label, sourceId, value) {
+  function row(text, sourceId, feedback) {
     const item = document.createElement('li');
     const description = document.createElement('span');
     description.textContent = text;
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'button';
-    button.textContent = label;
-    button.onclick = () => setSearch(button, sourceId, value);
-    item.append(description, ' ', button);
+    item.append(description);
+    if (sourceId) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'button';
+      button.textContent = 'Index now';
+      button.onclick = () => indexNow(button, sourceId, feedback);
+      item.append(' ', button);
+    }
     return item;
   }
   function list(id, rows) {
@@ -29,34 +32,16 @@
     target.replaceChildren(...rows);
     target.parentElement.hidden = !rows.length;
   }
-  async function setSearch(button, sourceId, value) {
+  async function indexNow(button, sourceId, feedback) {
     button.disabled = true;
-    element('feedback').textContent = 'Saving…';
+    feedback.textContent = 'Starting…';
     try {
-      const response = await axiomFetch('/api/sources', {
-        method: 'POST',
-        headers: {...(window.axiomCsrfHeaders?.() || {}), 'Content-Type':'application/json', 'X-Axiom-Edit-Summary':'1'},
-        body: JSON.stringify({operation:'edit', source_id:sourceId, fields:{search_enabled:value}, revision})
-      });
-      const data = await axiomResponseJson(response);
-      if (!response.ok) throw new Error(data.error || 'The source could not be updated.');
-      if (value === 'no') {
-        for (const card of document.querySelectorAll('[data-source-id]')) {
-          if (card.dataset.sourceId === sourceId) {
-            for (const controls of card.querySelectorAll('[data-index-controls]')) controls.hidden = true;
-          }
-        }
-        element('feedback').textContent = 'Source excluded from search indexing.';
-      } else {
-        // Nothing to build yet when the source is unpublished; that is not an error.
-        await request({action:'rebuild', source_id:sourceId}).catch(() => {});
-        element('feedback').textContent = 'Indexing resumed. Reload this page to show its rebuild button.';
-      }
+      await request({action:'rebuild', source_id:sourceId});
+      feedback.textContent = 'Indexing started. See Document search indexes for progress.';
       refresh();
     } catch (error) {
-      element('feedback').textContent = error.message;
-      button.disabled = false;
-    }
+      feedback.textContent = error.message;
+    } finally { button.disabled = false; }
   }
   async function refresh() {
     clearTimeout(timer);
@@ -65,18 +50,22 @@
       const s = await request();
       if (id !== sequence) return;
       const busy = s.checking || s.running || s.queued;
-      element('summary').textContent = s.checking ? 'Checking existing indexes' :
-        busy ? 'Indexing · ' + s.queued + ' queued' : s.failed ? 'Idle · ' + s.failed + ' failed' : 'Idle';
+      const unindexed = (s.unindexed || []).length;
+      element('summary').textContent = (s.checking ? 'Checking existing indexes' :
+        busy ? 'Indexing · ' + s.queued + ' queued' : s.failed ? 'Idle · ' + s.failed + ' failed' : 'Idle') +
+        (unindexed ? ' · ' + unindexed + ' not indexed' : '');
       element('counts').textContent = 'Current or last batch · ' + s.queued + ' queued · ' +
         s.running + ' running · ' + s.built + ' built · ' + s.skipped + ' skipped · ' + s.failed + ' failed';
-      revision = s.revision;
+      element('updated').textContent = 'Checked ' + new Date().toLocaleTimeString();
       list('failed', (s.failures || []).map(item => row(
-        item.name + ' — ' + item.reason, 'Stop indexing this source', item.source_id, 'no')));
-      list('ignored', (s.ignored || []).map(item => row(
-        item.name, 'Resume indexing', item.source_id, 'yes')));
+        item.name + ' — ' + item.reason, item.source_id, element('feedback'))));
+      list('unsupported', (s.unindexed || []).map(item => row(item.name + ' — ' + item.reason, null)));
       if (busy || panel.open) timer = setTimeout(refresh, busy ? 2500 : 15000);
     } catch (error) {
-      if (id === sequence) element('summary').textContent = 'Status unavailable';
+      if (id === sequence) {
+        element('summary').textContent = 'Status unavailable';
+        element('updated').textContent = 'Could not check status: ' + error.message;
+      }
     }
   }
   function reset() {
@@ -112,6 +101,31 @@
   for (const button of document.querySelectorAll('[data-rebuild-index]')) {
     button.onclick = () => submit(button, {action:'rebuild', source_id:button.closest('[data-source-id]').dataset.sourceId},
       button.nextElementSibling);
+  }
+  // Only PDF and EPUB sources (and managed catalogs of PDFs) can be indexed, so hide the controls otherwise.
+  const indexableFormats = ['unspecified', 'pdf', 'epub', 'catalog'];
+  window.syncSearchIndexingField = () => {
+    const format = document.getElementById('catalog-format');
+    const supported = !format || indexableFormats.includes(format.value);
+    for (const id of ['search-indexing-field', 'index-now-field']) {
+      const element = document.getElementById(id);
+      if (element) element.style.display = supported ? '' : 'none';
+    }
+    const note = document.getElementById('search-indexing-unsupported');
+    if (note) note.style.display = supported ? 'none' : '';
+  };
+  document.getElementById('catalog-format')?.addEventListener('change', window.syncSearchIndexingField);
+  const editorButton = document.getElementById('index-now-editor');
+  if (editorButton) {
+    editorButton.onclick = () => {
+      const feedback = document.getElementById('index-now-feedback');
+      const sourceId = document.getElementById('catalog-id')?.value;
+      if (!sourceId) {
+        feedback.textContent = 'Save the source before indexing it.';
+        return;
+      }
+      indexNow(editorButton, sourceId, feedback);
+    };
   }
   refresh();
 })();

@@ -2292,11 +2292,11 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         elif self.path == "/api/search-index":
             progress = library_search.document_search.status()
             try:
-                failed, ignored, revision = _search_index_details(
+                failed, unindexed, revision = _search_index_details(
                     library_search.document_search.failures())
             except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):
-                failed, ignored, revision = [], [], None
-            self._send_json(200, dict(progress, failures=failed, ignored=ignored, revision=revision))
+                failed, unindexed, revision = [], [], None
+            self._send_json(200, dict(progress, failures=failed, unindexed=unindexed, revision=revision))
         elif self.path == "/api/publication":
             self._send_json(200, {item["source_id"]: state for item, state in self._pdf_publications()}
                             | {item["source_id"]: state for item, state in self._zim_publications()})
@@ -4423,6 +4423,8 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         except OSError:
             self._send_json(503, {"error": "source catalog write failed"})
             return
+        if operation == "edit" and isinstance(fields, dict) and fields.get("search_enabled") == "no" and existing:
+            library_search.document_search.cancel(_index_stems(existing))
         if (operation == "edit" and isinstance(fields, dict) and fields.get("search_enabled") == "yes"
                 and existing and existing["configuration"].get("search_enabled") == "no"):
             try:
@@ -5112,26 +5114,47 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
         return
 
 
-def _search_index_details(failures):
-    """Name failed documents and excluded sources for the admin panel.
+_UNSUPPORTED_REASONS = {
+    "zim": "Offline archives (ZIM) are not indexed",
+    "pmtiles": "Map files are not indexed",
+    "kolibri": "Kolibri content is not indexed",
+    "csv": "Structured data (CSV) is not indexed",
+    "json": "Structured data (JSON) is not indexed",
+}
 
-    Only current publications are reported, so a failure for a replaced
-    edition or a removed source never appears. Reasons are fixed strings.
+
+def _index_stems(record):
+    """Document id prefixes this source's index files use: its own id, or each catalog PDF's."""
+    stems = {record["source_id"]}
+    if record["configuration"].get("format") == "catalog":
+        stems |= {entry["artifact"]["filename"].split(".")[0] for entry in managed_catalog.safe_entries(record)}
+    return stems
+
+
+def _search_index_details(failures):
+    """Report failed documents and every configured source that is not indexed.
+
+    Only current publications are listed as failed, so a failure for a replaced
+    edition or removed source never appears. Reasons are fixed strings.
     """
     wanted = {stem: (sha256, reason) for stem, sha256, reason in failures}
     with publication.LOCK:
         enabled = publication.load()
         catalog = SOURCE_CATALOG.get()
-    failed, ignored = [], []
+    failed, unindexed = [], []
     for record in catalog["sources"]:
         config = record["configuration"]
         kind = config.get("format")
-        if kind not in {"pdf", "epub", "catalog"}:
+        if kind in (None, "", "unspecified"):
             continue
         sid = record["source_id"]
         title = (record.get("profile") or {}).get("title") or sid
+        if kind not in {"pdf", "epub", "catalog"}:
+            unindexed.append(dict(source_id=sid, name=title,
+                                  reason=_UNSUPPORTED_REASONS.get(kind, "This format is not indexed")))
+            continue
         if config.get("search_enabled") == "no":
-            ignored.append(dict(source_id=sid, name=title))
+            unindexed.append(dict(source_id=sid, name=title, reason="Search indexing is turned off for this source"))
             continue
         if not wanted:
             continue
@@ -5151,7 +5174,7 @@ def _search_index_details(failures):
             hit = wanted.get(artifact["filename"].split(".")[0])
             if hit and hit[0] == artifact["sha256"]:
                 failed.append(dict(source_id=sid, name=name, reason=hit[1]))
-    return failed, ignored, catalog.get("revision")
+    return failed, unindexed, catalog.get("revision")
 
 
 def _published_documents(source_id=None):

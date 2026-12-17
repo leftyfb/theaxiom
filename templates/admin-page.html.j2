@@ -1688,11 +1688,12 @@ function nestedSummary(card, kind, text, percent) {
         <h3>Documents that could not be indexed</h3>
         <ul id="index-failed"></ul>
       </div>
-      <div id="index-excluded" hidden>
-        <h3>Sources excluded from search indexing</h3>
-        <ul id="index-ignored"></ul>
+      <div id="index-unindexed" hidden>
+        <h3>Sources that are not indexed</h3>
+        <ul id="index-unsupported"></ul>
       </div>
       <button type="button" class="button" id="index-refresh">Refresh status</button>
+      <span id="index-updated" role="status"></span>
       <button type="button" class="button" id="index-all">Rebuild all search indexes</button>
       <span id="index-feedback" role="status"></span>
       <button type="button" class="button" id="index-confirm" hidden>Start rebuild</button>
@@ -1836,13 +1837,6 @@ function nestedSummary(card, kind, text, percent) {
           </details>
           {% endfor %}
         </details>
-        <div id="editor-search-indexing" class="editor-wide">
-          <label for="catalog-search-enabled">Search indexing</label>
-          <select id="catalog-search-enabled" name="search_enabled"><option value="">Default (enabled)</option><option value="yes">Enabled</option><option value="no">Disabled</option></select>
-          <p class="source-note">Indexed documents appear in global search. Turning indexing on rebuilds this source's documents. Turning it off removes them from search and keeps reading access unchanged.</p>
-          <button class="button" type="button" data-editor-index="yes">Index this source</button>
-          <button class="button" type="button" data-editor-index="no">Stop indexing this source</button>
-        </div>
         <details id="source-advanced">
           <summary>Advanced Details</summary>
           <p class="source-note">Optional publisher-supplied metadata. These values alone do not establish verification or enable acquisition.</p>
@@ -1852,6 +1846,9 @@ function nestedSummary(card, kind, text, percent) {
             <div><label for="catalog-edition">Edition / release</label><input id="catalog-edition" name="edition" maxlength="512"></div>
             <div><label for="catalog-language">Language</label><input id="catalog-language" name="language" maxlength="512"></div>
             <div><label for="catalog-size">Expected size in bytes (candidate metadata)</label><input id="catalog-size" name="expected_size_bytes" inputmode="numeric" pattern="[1-9][0-9]{0,19}" maxlength="20"></div>
+            <div id="search-indexing-field"><label for="catalog-search-enabled">Search indexing</label><select id="catalog-search-enabled" name="search_enabled"><option value="">Default (enabled)</option><option value="yes">Enabled</option><option value="no">Disabled</option></select></div>
+            <div class="editor-wide" id="index-now-field"><button class="button" type="button" id="index-now-editor">Index now</button> <span id="index-now-feedback" role="status"></span><p class="source-note">Rebuilds this source's document search index.</p></div>
+            <p class="source-note editor-wide" id="search-indexing-unsupported" style="display:none">Search indexing is not available for this format. Maps, offline archives (ZIM), and structured data (CSV or JSON) are not indexed.</p>
             <div class="editor-wide"><label for="catalog-publisher-md5">Publisher MD5 (optional map checksum)</label><input id="catalog-publisher-md5" name="publisher_md5" pattern="[a-fA-F0-9]{32}" maxlength="32"></div>
             <div class="editor-wide"><label for="catalog-publisher-sha1">Publisher SHA-1 (optional ZIM checksum)</label><input id="catalog-publisher-sha1" name="publisher_sha1" pattern="[a-fA-F0-9]{40}" maxlength="40"></div>
             <div class="editor-wide" data-map-field hidden><label for="catalog-map-overlay">Map overlay role</label><select id="catalog-map-overlay" name="map_overlay"><option value="">Basemap</option><option value="trails">Trails</option></select></div>
@@ -4105,12 +4102,6 @@ function nestedSummary(card, kind, text, percent) {
       });
       guide.addEventListener('close',()=>guideOpener?.focus());
       const input = name => form.elements.namedItem(name);
-      for (const button of document.querySelectorAll('[data-editor-index]')) {
-        button.addEventListener('click', () => {
-          input('search_enabled').value = button.dataset.editorIndex;
-          form.requestSubmit();
-        });
-      }
       const formFeedback = document.getElementById('source-form-feedback');
       const formBusy = document.getElementById('source-form-busy');
       const formBusyText = document.getElementById('source-form-busy-text');
@@ -4155,6 +4146,7 @@ function nestedSummary(card, kind, text, percent) {
         }
         format.value = /\.epub$/i.test(file.name) ? "epub" : "pdf";
         manualFormat = true;
+        window.syncSearchIndexingField?.();
       });
       function detectFormat() {
         if (manualFormat) return;
@@ -4167,6 +4159,7 @@ function nestedSummary(card, kind, text, percent) {
             automaticTitle = true;
           }
         } catch (_) { format.value = 'unspecified'; }
+        window.syncSearchIndexingField?.();
       }
       input('source_url').addEventListener('input', detectFormat);
       format.addEventListener('change', () => { manualFormat = true; });
@@ -4420,6 +4413,7 @@ function nestedSummary(card, kind, text, percent) {
             }
             field.value = value;
           }
+          window.syncSearchIndexingField?.();
         }
         policyTouched = !!card;
         if (!card) input('update_policy').value = 'disabled';
