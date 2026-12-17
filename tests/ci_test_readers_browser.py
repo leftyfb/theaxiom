@@ -358,14 +358,19 @@ def exercise(browser, base, viewport_name, viewport, artifact_dir):
         page.locator("#submit").click()
         expect(page).to_have_url(base + "/admin")
         panel = page.locator("#document-index-panel")
-        panel.locator("summary").click()
+        # Background indexing can leave the panel already expanded, so a blind
+        # summary click would collapse it. Toggle only to reach the wanted state.
+        if not panel.locator("#index-all").is_visible():
+            panel.locator("summary").click()
+        expect(panel.locator("#index-all")).to_be_visible()
         panel.locator("#index-all").click()
         expect(panel.locator("#index-confirm")).to_be_visible()
         panel.locator("#index-confirm").click()
         expect(panel.locator("#index-feedback")).to_contain_text("Rebuild requested")
         expect(panel.locator("#index-summary")).to_have_text("Idle", timeout=30000)
         expect(panel.locator("#index-counts")).to_contain_text("2 built", timeout=30000)
-        panel.locator("summary").click()
+        if panel.locator("#index-all").is_visible():
+            panel.locator("summary").click()
         for kind, data in (("pdf", pdf_fixture()), ("epub", epub_fixture())):
             sid = f"browser-upload-{viewport_name}-{kind}"
             page.locator("#source-add").click()
