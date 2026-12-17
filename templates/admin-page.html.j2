@@ -1846,8 +1846,9 @@ function nestedSummary(card, kind, text, percent) {
             <div><label for="catalog-edition">Edition / release</label><input id="catalog-edition" name="edition" maxlength="512"></div>
             <div><label for="catalog-language">Language</label><input id="catalog-language" name="language" maxlength="512"></div>
             <div><label for="catalog-size">Expected size in bytes (candidate metadata)</label><input id="catalog-size" name="expected_size_bytes" inputmode="numeric" pattern="[1-9][0-9]{0,19}" maxlength="20"></div>
-            <div><label for="catalog-search-enabled">Search indexing</label><select id="catalog-search-enabled" name="search_enabled"><option value="">Default (enabled)</option><option value="yes">Enabled</option><option value="no">Disabled</option></select></div>
-            <div class="editor-wide"><button class="button" type="button" id="index-now-editor">Index now</button> <span id="index-now-feedback" role="status"></span><p class="source-note">Rebuilds this source's document search index. Maps, archives and datasets are not indexed.</p></div>
+            <div id="search-indexing-field"><label for="catalog-search-enabled">Search indexing</label><select id="catalog-search-enabled" name="search_enabled"><option value="">Default (enabled)</option><option value="yes">Enabled</option><option value="no">Disabled</option></select></div>
+            <div class="editor-wide" id="index-now-field"><button class="button" type="button" id="index-now-editor">Index now</button> <span id="index-now-feedback" role="status"></span><p class="source-note">Rebuilds this source's document search index.</p></div>
+            <p class="source-note editor-wide" id="search-indexing-unsupported" style="display:none">Search indexing is not available for this format. Maps, offline archives (ZIM), and structured data (CSV or JSON) are not indexed.</p>
             <div class="editor-wide"><label for="catalog-publisher-md5">Publisher MD5 (optional map checksum)</label><input id="catalog-publisher-md5" name="publisher_md5" pattern="[a-fA-F0-9]{32}" maxlength="32"></div>
             <div class="editor-wide"><label for="catalog-publisher-sha1">Publisher SHA-1 (optional ZIM checksum)</label><input id="catalog-publisher-sha1" name="publisher_sha1" pattern="[a-fA-F0-9]{40}" maxlength="40"></div>
             <div class="editor-wide" data-map-field hidden><label for="catalog-map-overlay">Map overlay role</label><select id="catalog-map-overlay" name="map_overlay"><option value="">Basemap</option><option value="trails">Trails</option></select></div>
@@ -4145,6 +4146,7 @@ function nestedSummary(card, kind, text, percent) {
         }
         format.value = /\.epub$/i.test(file.name) ? "epub" : "pdf";
         manualFormat = true;
+        window.syncSearchIndexingField?.();
       });
       function detectFormat() {
         if (manualFormat) return;
@@ -4157,6 +4159,7 @@ function nestedSummary(card, kind, text, percent) {
             automaticTitle = true;
           }
         } catch (_) { format.value = 'unspecified'; }
+        window.syncSearchIndexingField?.();
       }
       input('source_url').addEventListener('input', detectFormat);
       format.addEventListener('change', () => { manualFormat = true; });
@@ -4410,6 +4413,7 @@ function nestedSummary(card, kind, text, percent) {
             }
             field.value = value;
           }
+          window.syncSearchIndexingField?.();
         }
         policyTouched = !!card;
         if (!card) input('update_policy').value = 'disabled';

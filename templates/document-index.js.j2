@@ -102,6 +102,19 @@
     button.onclick = () => submit(button, {action:'rebuild', source_id:button.closest('[data-source-id]').dataset.sourceId},
       button.nextElementSibling);
   }
+  // Only PDF and EPUB sources (and managed catalogs of PDFs) can be indexed, so hide the controls otherwise.
+  const indexableFormats = ['unspecified', 'pdf', 'epub', 'catalog'];
+  window.syncSearchIndexingField = () => {
+    const format = document.getElementById('catalog-format');
+    const supported = !format || indexableFormats.includes(format.value);
+    for (const id of ['search-indexing-field', 'index-now-field']) {
+      const element = document.getElementById(id);
+      if (element) element.style.display = supported ? '' : 'none';
+    }
+    const note = document.getElementById('search-indexing-unsupported');
+    if (note) note.style.display = supported ? 'none' : '';
+  };
+  document.getElementById('catalog-format')?.addEventListener('change', window.syncSearchIndexingField);
   const editorButton = document.getElementById('index-now-editor');
   if (editorButton) {
     editorButton.onclick = () => {
