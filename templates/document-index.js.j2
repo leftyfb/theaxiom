@@ -2,7 +2,7 @@
   const panel = document.getElementById('document-index-panel');
   if (!panel) return;
   const element = id => document.getElementById('index-' + id);
-  let timer, count, sequence = 0;
+  let timer, count, revision, sequence = 0;
   async function request(body) {
     const response = await axiomFetch('/api/search-index', body ? {
       method: 'POST', headers: {...(window.axiomCsrfHeaders?.() || {}), 'Content-Type':'application/json'},
@@ -11,6 +11,52 @@
     const data = await axiomResponseJson(response);
     if (!response.ok) throw new Error(data.error || 'Index request failed.');
     return data;
+  }
+  function row(text, label, sourceId, value) {
+    const item = document.createElement('li');
+    const description = document.createElement('span');
+    description.textContent = text;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'button';
+    button.textContent = label;
+    button.onclick = () => setSearch(button, sourceId, value);
+    item.append(description, ' ', button);
+    return item;
+  }
+  function list(id, rows) {
+    const target = element(id);
+    target.replaceChildren(...rows);
+    target.parentElement.hidden = !rows.length;
+  }
+  async function setSearch(button, sourceId, value) {
+    button.disabled = true;
+    element('feedback').textContent = 'Saving…';
+    try {
+      const response = await axiomFetch('/api/sources', {
+        method: 'POST',
+        headers: {...(window.axiomCsrfHeaders?.() || {}), 'Content-Type':'application/json', 'X-Axiom-Edit-Summary':'1'},
+        body: JSON.stringify({operation:'edit', source_id:sourceId, fields:{search_enabled:value}, revision})
+      });
+      const data = await axiomResponseJson(response);
+      if (!response.ok) throw new Error(data.error || 'The source could not be updated.');
+      if (value === 'no') {
+        for (const card of document.querySelectorAll('[data-source-id]')) {
+          if (card.dataset.sourceId === sourceId) {
+            for (const controls of card.querySelectorAll('[data-index-controls]')) controls.hidden = true;
+          }
+        }
+        element('feedback').textContent = 'Source excluded from search indexing.';
+      } else {
+        // Nothing to build yet when the source is unpublished; that is not an error.
+        await request({action:'rebuild', source_id:sourceId}).catch(() => {});
+        element('feedback').textContent = 'Indexing resumed. Reload this page to show its rebuild button.';
+      }
+      refresh();
+    } catch (error) {
+      element('feedback').textContent = error.message;
+      button.disabled = false;
+    }
   }
   async function refresh() {
     clearTimeout(timer);
@@ -23,6 +69,11 @@
         busy ? 'Indexing · ' + s.queued + ' queued' : s.failed ? 'Idle · ' + s.failed + ' failed' : 'Idle';
       element('counts').textContent = 'Current or last batch · ' + s.queued + ' queued · ' +
         s.running + ' running · ' + s.built + ' built · ' + s.skipped + ' skipped · ' + s.failed + ' failed';
+      revision = s.revision;
+      list('failed', (s.failures || []).map(item => row(
+        item.name + ' — ' + item.reason, 'Stop indexing this source', item.source_id, 'no')));
+      list('ignored', (s.ignored || []).map(item => row(
+        item.name, 'Resume indexing', item.source_id, 'yes')));
       if (busy || panel.open) timer = setTimeout(refresh, busy ? 2500 : 15000);
     } catch (error) {
       if (id === sequence) element('summary').textContent = 'Status unavailable';
