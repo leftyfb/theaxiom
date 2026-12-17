@@ -111,8 +111,9 @@
       const element = document.getElementById(id);
       if (element) element.style.display = supported ? '' : 'none';
     }
+    // ZIM archives are searched through their own Kiwix index, so they get no note either.
     const note = document.getElementById('search-indexing-unsupported');
-    if (note) note.style.display = supported ? 'none' : '';
+    if (note) note.style.display = supported || format?.value === 'zim' ? 'none' : '';
   };
   document.getElementById('catalog-format')?.addEventListener('change', window.syncSearchIndexingField);
   const editorButton = document.getElementById('index-now-editor');

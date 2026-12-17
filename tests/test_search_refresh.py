@@ -186,9 +186,9 @@ def test_index_details_name_failed_and_excluded_sources(monkeypatch):
                 ("gone", first, "Removed source"), ("maps", first, "Excluded source")]
     failed, unindexed, revision = admin_api._search_index_details(failures)
     assert failed == [dict(source_id="manual", name="Field manual", reason="Timed out")]
-    assert [item["source_id"] for item in unindexed] == ["maps", "archive"]
+    # ZIM archives are searched through their own Kiwix index, so they are never listed as not indexed.
+    assert [item["source_id"] for item in unindexed] == ["maps"]
     assert unindexed[0]["reason"] == "Search indexing is turned off for this source"
-    assert unindexed[1]["reason"] == admin_api._UNSUPPORTED_REASONS["zim"]
     assert revision == "r1"
 
 
