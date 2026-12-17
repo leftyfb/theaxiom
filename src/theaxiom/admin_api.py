@@ -5115,7 +5115,6 @@ class AdminAPIHandler(BaseHTTPRequestHandler):
 
 
 _UNSUPPORTED_REASONS = {
-    "zim": "Offline archives (ZIM) are not indexed",
     "pmtiles": "Map files are not indexed",
     "kolibri": "Kolibri content is not indexed",
     "csv": "Structured data (CSV) is not indexed",
@@ -5149,6 +5148,9 @@ def _search_index_details(failures):
             continue
         sid = record["source_id"]
         title = (record.get("profile") or {}).get("title") or sid
+        if kind == "zim":
+            # ZIM archives have their own Kiwix index, which search already queries.
+            continue
         if kind not in {"pdf", "epub", "catalog"}:
             unindexed.append(dict(source_id=sid, name=title,
                                   reason=_UNSUPPORTED_REASONS.get(kind, "This format is not indexed")))
