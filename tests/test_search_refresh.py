@@ -188,3 +188,9 @@ def test_index_details_name_failed_and_excluded_sources(monkeypatch):
     assert failed == [dict(source_id="manual", name="Field manual", reason="Timed out")]
     assert ignored == [dict(source_id="maps", name="Maps")]
     assert revision == "r1"
+
+
+def test_time_limit_has_its_own_reason():
+    import signal
+    assert "time limit" in docs._reason(docs.subprocess.CalledProcessError(-signal.SIGXCPU, "x"))
+    assert "memory" in docs._reason(docs.subprocess.CalledProcessError(-9, "x"))

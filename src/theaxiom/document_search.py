@@ -4,6 +4,7 @@ import io
 import json
 import logging
 import os
+import signal
 import stat
 import subprocess
 import sys
@@ -48,10 +49,12 @@ def failures():
 def _reason(exc):
     """A short explanation that never includes paths, arguments or document text."""
     if isinstance(exc, subprocess.TimeoutExpired):
-        return "Text extraction timed out after 12 seconds; the file may be too large or complex"
+        return "Text extraction timed out; the document is very large or complex"
     if isinstance(exc, subprocess.CalledProcessError):
+        if exc.returncode == -signal.SIGXCPU:
+            return "Text extraction ran past its time limit; the document is very large or complex"
         if exc.returncode < 0:
-            return "Text extraction was stopped after exceeding its memory or time limit"
+            return "Text extraction was stopped; it may have used too much memory"
         return "Text could not be extracted; the file may be damaged, encrypted or unsupported"
     if isinstance(exc, subprocess.SubprocessError):
         return "Text extraction could not be started"
@@ -135,7 +138,7 @@ def _index(artifact, kind, target):
         completed = subprocess.run(
             [sys.executable, "-m", "theaxiom.document_search", kind],
             input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            timeout=12, check=True,
+            timeout=150, check=True,
         )
         extracted = json.loads(completed.stdout)
         if not isinstance(extracted, dict):
@@ -360,9 +363,9 @@ def _bound(texts, total):
 def _main():
     import resource
 
-    memory = 512 * 1024 * 1024
+    memory = 1024 * 1024 * 1024
     resource.setrlimit(resource.RLIMIT_AS, (memory, memory))
-    resource.setrlimit(resource.RLIMIT_CPU, (8, 8))
+    resource.setrlimit(resource.RLIMIT_CPU, (120, 120))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     kind = sys.argv[1]
     limit = pdf_source.MAX_STREAM_BYTES if kind == "pdf" else pdf_source.MAX_BYTES
