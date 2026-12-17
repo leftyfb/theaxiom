@@ -1845,7 +1845,8 @@ function nestedSummary(card, kind, text, percent) {
             <div><label for="catalog-publisher">Publisher</label><input id="catalog-publisher" name="publisher" maxlength="512"></div>
             <div><label for="catalog-edition">Edition / release</label><input id="catalog-edition" name="edition" maxlength="512"></div>
             <div><label for="catalog-language">Language</label><input id="catalog-language" name="language" maxlength="512"></div>
-\1            <div><label for="catalog-search-enabled">Search indexing</label><select id="catalog-search-enabled" name="search_enabled"><option value="">Default (enabled)</option><option value="yes">Enabled</option><option value="no">Disabled</option></select></div>
+            <div><label for="catalog-size">Expected size in bytes (candidate metadata)</label><input id="catalog-size" name="expected_size_bytes" inputmode="numeric" pattern="[1-9][0-9]{0,19}" maxlength="20"></div>
+            <div><label for="catalog-search-enabled">Search indexing</label><select id="catalog-search-enabled" name="search_enabled"><option value="">Default (enabled)</option><option value="yes">Enabled</option><option value="no">Disabled</option></select></div>
             <div class="editor-wide"><button class="button" type="button" id="index-now-editor">Index now</button> <span id="index-now-feedback" role="status"></span><p class="source-note">Rebuilds this source's document search index. Maps, archives and datasets are not indexed.</p></div>
             <div class="editor-wide"><label for="catalog-publisher-md5">Publisher MD5 (optional map checksum)</label><input id="catalog-publisher-md5" name="publisher_md5" pattern="[a-fA-F0-9]{32}" maxlength="32"></div>
             <div class="editor-wide"><label for="catalog-publisher-sha1">Publisher SHA-1 (optional ZIM checksum)</label><input id="catalog-publisher-sha1" name="publisher_sha1" pattern="[a-fA-F0-9]{40}" maxlength="40"></div>
