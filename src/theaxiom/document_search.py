@@ -203,6 +203,17 @@ def refresh(documents, shutdown, *, force=False):
         WORKER.release()
 
 
+def cancel(stems):
+    """Stop indexing: drop queued work and recorded failures for these document ids."""
+    with _changed:
+        for target in [target for target in _pending if target.stem in stems]:
+            del _pending[target]
+        for target in [target for target in _failed if target.stem in stems]:
+            del _failed[target]
+            _reasons.pop(target.stem, None)
+        _changed.notify()
+
+
 def schedule(artifact, kind, *, previous=None):
     """Coalesce publication events by source, retaining the latest pin."""
     if not artifact or kind not in {"pdf", "epub"}:

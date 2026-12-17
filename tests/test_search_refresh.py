@@ -184,9 +184,11 @@ def test_index_details_name_failed_and_excluded_sources(monkeypatch):
         filename=f"{sid}.{second}.epub", sha256=second, bytes=1))
     failures = [("manual", first, "Timed out"), ("novel", "c" * 64, "Older edition"),
                 ("gone", first, "Removed source"), ("maps", first, "Excluded source")]
-    failed, ignored, revision = admin_api._search_index_details(failures)
+    failed, unindexed, revision = admin_api._search_index_details(failures)
     assert failed == [dict(source_id="manual", name="Field manual", reason="Timed out")]
-    assert ignored == [dict(source_id="maps", name="Maps")]
+    assert [item["source_id"] for item in unindexed] == ["maps", "archive"]
+    assert unindexed[0]["reason"] == "Search indexing is turned off for this source"
+    assert unindexed[1]["reason"] == admin_api._UNSUPPORTED_REASONS["zim"]
     assert revision == "r1"
 
 
@@ -194,3 +196,19 @@ def test_time_limit_has_its_own_reason():
     import signal
     assert "time limit" in docs._reason(docs.subprocess.CalledProcessError(-signal.SIGXCPU, "x"))
     assert "memory" in docs._reason(docs.subprocess.CalledProcessError(-9, "x"))
+
+
+def test_cancel_drops_queued_and_failed_work_for_one_source(monkeypatch):
+    monkeypatch.setattr(docs, "_pending", {})
+    monkeypatch.setattr(docs, "_failed", {})
+    monkeypatch.setattr(docs, "_reasons", {})
+    one = dict(filename="manual.aaa.pdf", sha256="a", bytes=1)
+    two = dict(filename="other.bbb.pdf", sha256="b", bytes=1)
+    docs._pending[docs._path(one)] = (one, "pdf", False)
+    docs._pending[docs._path(two)] = (two, "pdf", False)
+    docs._failed[docs._path(one)] = "a"
+    docs._reasons["manual"] = "Timed out"
+    docs.cancel({"manual"})
+    assert list(docs._pending) == [docs._path(two)]
+    assert docs._failed == {} and "manual" not in docs._reasons
+
