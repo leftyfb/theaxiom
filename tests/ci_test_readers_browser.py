@@ -377,7 +377,8 @@ def exercise(browser, base, viewport_name, viewport, artifact_dir):
         expect(panel.locator("#index-confirm")).to_be_visible()
         panel.locator("#index-confirm").click()
         expect(panel.locator("#index-feedback")).to_contain_text("Rebuild requested")
-        expect(panel.locator("#index-summary")).to_have_text("Idle", timeout=30000)
+        # The summary also reports sources that are not indexed, so match the state prefix.
+        expect(panel.locator("#index-summary")).to_contain_text("Idle", timeout=30000)
         expect(panel.locator("#index-counts")).to_contain_text("2 built", timeout=30000)
         if panel.locator("#index-all").is_visible():
             panel.locator("summary").click()
