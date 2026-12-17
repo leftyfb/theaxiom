@@ -360,8 +360,18 @@ def exercise(browser, base, viewport_name, viewport, artifact_dir):
         panel = page.locator("#document-index-panel")
         # Background indexing can leave the panel already expanded, so a blind
         # summary click would collapse it. Toggle only to reach the wanted state.
-        if not panel.locator("#index-all").is_visible():
+        # The admin page can still be settling after login (layout changes at
+        # narrow widths, background status refreshes), so retry the toggle
+        # until the controls are actually visible instead of clicking once.
+        for _attempt in range(5):
+            if panel.locator("#index-all").is_visible():
+                break
+            page.wait_for_load_state("load")
             panel.locator("summary").click()
+            try:
+                expect(panel.locator("#index-all")).to_be_visible(timeout=2000)
+            except AssertionError:
+                continue
         expect(panel.locator("#index-all")).to_be_visible()
         panel.locator("#index-all").click()
         expect(panel.locator("#index-confirm")).to_be_visible()
