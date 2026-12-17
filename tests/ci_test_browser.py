@@ -740,6 +740,9 @@ def exercise(browser, base, name, viewport, artifacts):
 
         def progressive_results(query, sources, *, page, start_base):
             source_id = sources[0]["source_id"]
+            if query == "absent":
+                return [dict(source_id=source_id, status="ok", page=page,
+                             has_more=False, start_base=start_base, results=[])]
             progressive_calls.append((source_id, page))
             failed = source_id == "slow" and progressive_calls.count(("slow", 1)) == 1
             start = (page - 1) * 20 + 1
@@ -758,10 +761,13 @@ def exercise(browser, base, name, viewport, artifacts):
             expect(section.get_by_role("listitem")).to_have_count(4)
             retry = page.get_by_role("button", name="Retry Slow source")
             expect(retry).to_be_visible()
+            expect(page.locator('[data-source="slow"]')).to_be_hidden()
+            assert section.bounding_box()["y"] < retry.bounding_box()["y"]
             section.locator("summary").click()
             expect(section.get_by_role("link", name="matching result 1")).to_be_hidden()
             retry.click()
             expect(page.get_by_role("link", name="slow result 1")).to_be_visible()
+            expect(page.locator(".search-issues")).to_be_hidden()
             expect(section.get_by_role("link", name="matching result 1")).to_be_hidden()
             section.locator("summary").click()
             more = section.get_by_role("button", name="Show more from Matching source")
@@ -771,6 +777,9 @@ def exercise(browser, base, name, viewport, artifacts):
             expect(more).to_be_hidden()
             expect(page).to_have_url(base + "/search?q=water&mode=progressive")
             assert sorted(progressive_calls) == [("matching", 1), ("matching", 2), ("slow", 1), ("slow", 1)]
+            page.goto(base + "/search?q=absent&mode=progressive")
+            expect(page.get_by_text("No results found", exact=True)).to_be_visible()
+            expect(page.locator("#search-results section:visible")).to_have_count(0)
 
         # Browser navigation must not bypass the sign-in boundary.
         page.goto(base + "/admin/sources")

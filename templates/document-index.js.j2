@@ -1,0 +1,66 @@
+(() => {
+  const panel = document.getElementById('document-index-panel');
+  if (!panel) return;
+  const element = id => document.getElementById('index-' + id);
+  let timer, count, sequence = 0;
+  async function request(body) {
+    const response = await axiomFetch('/api/search-index', body ? {
+      method: 'POST', headers: {...(window.axiomCsrfHeaders?.() || {}), 'Content-Type':'application/json'},
+      body: JSON.stringify(body)
+    } : {cache:'no-store'});
+    const data = await axiomResponseJson(response);
+    if (!response.ok) throw new Error(data.error || 'Index request failed.');
+    return data;
+  }
+  async function refresh() {
+    clearTimeout(timer);
+    const id = ++sequence;
+    try {
+      const s = await request();
+      if (id !== sequence) return;
+      const busy = s.checking || s.running || s.queued;
+      element('summary').textContent = s.checking ? 'Checking existing indexes' :
+        busy ? 'Indexing · ' + s.queued + ' queued' : s.failed ? 'Idle · ' + s.failed + ' failed' : 'Idle';
+      element('counts').textContent = 'Current or last batch · ' + s.queued + ' queued · ' +
+        s.running + ' running · ' + s.built + ' built · ' + s.skipped + ' skipped · ' + s.failed + ' failed';
+      if (busy || panel.open) timer = setTimeout(refresh, busy ? 2500 : 15000);
+    } catch (error) {
+      if (id === sequence) element('summary').textContent = 'Status unavailable';
+    }
+  }
+  function reset() {
+    element('confirm').hidden = element('cancel').hidden = true;
+    element('all').hidden = false;
+    element('feedback').textContent = '';
+  }
+  async function submit(button, body, feedback) {
+    button.disabled = true;
+    feedback.textContent = 'Checking…';
+    try {
+      const result = await request(body);
+      if (body.action === 'preview') {
+        count = result.count;
+        feedback.textContent = count ? count + (count === 1 ? ' document selected.' : ' documents selected.') : 'No eligible documents.';
+        element('confirm').hidden = element('cancel').hidden = !count;
+        element('all').hidden = !!count;
+      } else {
+        reset();
+        feedback.textContent = 'Rebuild requested. See Document search indexes for progress.';
+        refresh();
+      }
+    } catch (error) {
+      reset();
+      feedback.textContent = error.message;
+    } finally { button.disabled = false; }
+  }
+  element('refresh').onclick = refresh;
+  panel.addEventListener('toggle', refresh);
+  element('all').onclick = event => submit(event.currentTarget, {action:'preview'}, element('feedback'));
+  element('cancel').onclick = reset;
+  element('confirm').onclick = event => submit(event.currentTarget, {action:'rebuild_all', count}, element('feedback'));
+  for (const button of document.querySelectorAll('[data-rebuild-index]')) {
+    button.onclick = () => submit(button, {action:'rebuild', source_id:button.closest('[data-source-id]').dataset.sourceId},
+      button.nextElementSibling);
+  }
+  refresh();
+})();

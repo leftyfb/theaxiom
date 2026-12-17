@@ -363,8 +363,12 @@ def _execute_job(job, payload, stopping, shutdown, *, catalog, acquire, progress
             if current != record:
                 raise ValueError("Catalog item configuration changed during transfer")
             fields.update(expected_size_bytes=str(artifact["bytes"]), sha256=artifact["sha256"])
+            reindex = replacing and kind == "pdf" and publication.load().get(sid)
             store.mutate("add" if record is None else "edit", sid, fields, latest["revision"],
                          activity_action="updated" if replacing else "downloaded", activity_trigger="batch")
+            if reindex:
+                from . import document_search
+                document_search.schedule(artifact, "pdf", previous=pin(record))
 
     if checking:
         old = pin(record)
@@ -425,9 +429,13 @@ def publish(provider, revision, item_id, enabled):
         # Individual publication is independent of batch checkbox state.
         # Use the original reviewed metadata, not a newly discovered edition.
         item = selected.get(item_id) or item_catalog.retained_items(provider).get(item_id)
-        if not item or not item["rights_confirmed"] or not _ready(pin(records(provider).get(sid)), verify=True):
+        artifact = pin(records(provider).get(sid))
+        if not item or not item["rights_confirmed"] or not _ready(artifact, verify=True):
             raise ValueError("Verified document with confirmed rights required")
     publication.save(sid, enabled)
+    if enabled and item["format"] == "pdf":
+        from . import document_search
+        document_search.schedule(artifact, "pdf")
 
 
 def publish_selected(provider, revision):
@@ -448,6 +456,9 @@ def publish_selected(provider, revision):
     for sid in ready:
         try:
             publication.save(sid, True)
+            if installed[sid]["configuration"]["format"] == "pdf":
+                from . import document_search
+                document_search.schedule(pin(installed[sid]), "pdf")
         except (OSError, ValueError):
             LOG.exception("Selected catalog publication stopped")
             return dict(published=published, already_published=already,
@@ -696,8 +707,7 @@ def search_items(route, query):
             return Page(matches[:MAX_RESULTS], has_more=True, partial=partial)
         if entry["record"]["configuration"]["format"] != "pdf":
             continue
-        # Search existing local indexes and schedule bounded extraction when
-        # needed; metadata results remain available for image-only maps.
+        # Background maintenance builds PDF indexes independently of queries.
         offset = 0
         while time.monotonic() < route["deadline"]:
             try:

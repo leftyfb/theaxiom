@@ -98,10 +98,6 @@ def exercise(browser, base, viewport_name, viewport, artifact_dir):
             from urllib.parse import urlencode
             page.goto(base + "/search?" + urlencode({"q": word}))
             link = page.get_by_role("link", name=caption, exact=True)
-            deadline = time.monotonic() + 25
-            while not link.count() and time.monotonic() < deadline:
-                page.wait_for_timeout(250)
-                page.reload()
             expect(link).to_have_attribute("href", path)
             link.click()
             if word == "beta":
@@ -361,6 +357,30 @@ def exercise(browser, base, viewport_name, viewport, artifact_dir):
         page.locator("#password").fill("fixture-password-not-production")
         page.locator("#submit").click()
         expect(page).to_have_url(base + "/admin")
+        panel = page.locator("#document-index-panel")
+        # Background indexing can leave the panel already expanded, so a blind
+        # summary click would collapse it. Toggle only to reach the wanted state.
+        # The admin page can still be settling after login (layout changes at
+        # narrow widths, background status refreshes), so retry the toggle
+        # until the controls are actually visible instead of clicking once.
+        for _attempt in range(5):
+            if panel.locator("#index-all").is_visible():
+                break
+            page.wait_for_load_state("load")
+            panel.locator("summary").click()
+            try:
+                expect(panel.locator("#index-all")).to_be_visible(timeout=2000)
+            except AssertionError:
+                continue
+        expect(panel.locator("#index-all")).to_be_visible()
+        panel.locator("#index-all").click()
+        expect(panel.locator("#index-confirm")).to_be_visible()
+        panel.locator("#index-confirm").click()
+        expect(panel.locator("#index-feedback")).to_contain_text("Rebuild requested")
+        expect(panel.locator("#index-summary")).to_have_text("Idle", timeout=30000)
+        expect(panel.locator("#index-counts")).to_contain_text("2 built", timeout=30000)
+        if panel.locator("#index-all").is_visible():
+            panel.locator("summary").click()
         for kind, data in (("pdf", pdf_fixture()), ("epub", epub_fixture())):
             sid = f"browser-upload-{viewport_name}-{kind}"
             page.locator("#source-add").click()
@@ -665,9 +685,19 @@ def main(lane="all"):
                                                "admin", PasswordStore(credential))
             server.acquisition_monitor = SimpleNamespace(snapshot=lambda: {"stale": False, "acquisitions": []})
             queue_shutdown = admin_api.acquisition_queue.start(admin_api._execute_batch_job)
+            # This fixture constructs the HTTP server without admin_api.main.
+            # Complete real startup indexing before the first (single) query.
+            indexed = threading.Event()
+
+            def startup_documents():
+                yield from admin_api._published_documents()
+                indexed.set()
+
+            stop_indexing = admin_api.library_search.document_search.start(startup_documents)
             worker = threading.Thread(target=server.serve_forever, daemon=True)
             worker.start()
             try:
+                assert indexed.wait(30), "Background document indexing did not finish"
                 with sync_playwright() as playwright:
                     browser = playwright.chromium.launch(headless=True)
                     try:
@@ -713,6 +743,7 @@ def main(lane="all"):
                     finally:
                         browser.close()
             finally:
+                stop_indexing()
                 queue_shutdown.set()
                 server.shutdown()
                 server.server_close()

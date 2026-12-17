@@ -45,3 +45,11 @@ The Sources page defaults to published first, verified downloaded second, and al
 In Administration → Sources, select installed, verified ZIMs and choose **Export ZIM verification manifest**. The JSON records the local archive filename, byte count, recorded SHA-256, edition, and catalog provenance and license notes. It is a metadata export. Archive copying and import verification are separate steps.
 
 Open **Library selections** and choose the manifest JSON to check its shape and compare it with local source IDs and recorded checksums. The preview leaves file verification, copying, and import to separate steps.
+
+## Search indexes
+
+Published PDFs and EPUBs open while their text is indexed. Publication, replacement and rollback queue background work. At startup the service checks existing documents once and skips current indexes. It does not periodically rescan the library.
+
+On **Sources**, expand **Document search indexes** to see the current or last batch, including queued, running, built, skipped and failed counts. For a single eligible source, open **Technical details** and choose **Rebuild search index**. To replace all document indexes, select **Rebuild all search indexes**, review the document count and choose **Start rebuild**. Existing indexes remain readable during extraction. Use this after a suspected indexing problem, not as routine maintenance.
+
+These controls cover searchable PDFs, EPUBs and published catalog PDFs. Kiwix archives and structured datasets use separate indexes. Image-only pages need a text layer for full-text matches.

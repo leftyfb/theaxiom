@@ -1,4 +1,3 @@
-<p id="search-status" role="status" class="search-wait"><span aria-hidden="true"></span>Searching library…</p>
 <noscript>
   <style>#search-status{display:none}</style>
   <p><a href="/search?{{ dict(selected, q=query)|urlencode }}">Load results in one page</a></p>
@@ -11,11 +10,14 @@
       <ol></ol>
       <button type="button" class="result-action" hidden>Show more from {{ source.name }}</button>
     </details>
-    <p class="result-status" role="status"></p>
-    <button type="button" class="result-retry" hidden>Retry {{ source.name }}</button>
   </section>
 {% endfor %}
 </div>
+<p id="search-status" role="status" class="search-wait"><span aria-hidden="true"></span>Searching library…</p>
+<details class="search-issues" hidden open>
+  <summary>Search incomplete</summary>
+  <ul id="search-notices"></ul>
+</details>
 <script>
 (() => {
   const status = document.getElementById('search-status');
@@ -32,11 +34,24 @@
   const previewSize = 4;
 
   const states = Array.from(container.children, section => ({
+    notice: document.createElement('li'),
+    name: section.querySelector('summary').textContent.trim(),
     section, page: 0, base: 1, waiting: false, buffer: [], hasMore: true,
     list: section.querySelector('ol'), count: section.querySelector('.result-count'),
-    more: section.querySelector('.result-action'), retry: section.querySelector('.result-retry'),
-    feedback: section.querySelector('.result-status')
+    more: section.querySelector('.result-action'), retry: document.createElement('button'),
+    feedback: document.createElement('span')
   }));
+
+  const notices = document.getElementById('search-notices');
+  function updateCoverage() {
+    const incomplete = states.some(item => item.feedback.textContent);
+    notices.parentElement.hidden = !incomplete;
+    if (remaining) return;
+    const empty = !incomplete && states.every(item => item.section.hidden);
+    status.classList.remove('search-wait');
+    status.textContent = empty ? 'No results found' : '';
+    status.hidden = !empty;
+  }
 
   function showMore(state) {
     for (const result of state.buffer.splice(0, previewSize)) {
@@ -55,7 +70,7 @@
     const shown = state.list.children.length;
     state.count.textContent = shown ? `· ${shown} shown` : '';
     state.more.hidden = !state.buffer.length && !state.hasMore;
-    state.section.hidden = false;
+    state.section.hidden = !shown;
   }
 
   async function load(state) {
@@ -82,17 +97,27 @@
         state.section.hidden = true;
       }
     } catch (error) {
-      state.section.hidden = false;
+      state.section.hidden = !state.list.children.length;
       state.more.hidden = true;
       state.feedback.textContent = error.message;
       state.retry.hidden = false;
     } finally {
+      state.notice.hidden = !state.feedback.textContent;
+      updateCoverage();
       state.waiting = false;
       state.more.disabled = state.retry.disabled = false;
     }
   }
 
   for (const state of states) {
+    state.notice.hidden = true;
+    state.retry.type = 'button';
+    state.retry.className = 'result-retry';
+    state.retry.textContent = 'Retry ' + state.name;
+    state.feedback.className = 'result-status';
+    state.feedback.setAttribute('role', 'status');
+    state.notice.append(state.name + ' — ', state.feedback, ' ', state.retry);
+    notices.append(state.notice);
     state.more.addEventListener('click', () => {
       if (state.buffer.length) showMore(state);
       else run(state);
@@ -131,10 +156,7 @@
       if (remaining) {
         status.lastChild.textContent = `Searching ${remaining} more ${remaining === 1 ? 'source' : 'sources'}…`;
       } else {
-        const empty = states.every(item => item.section.hidden);
-        status.classList.remove('search-wait');
-        status.textContent = empty ? 'No matching results.' : '';
-        status.hidden = !empty;
+        updateCoverage();
       }
     });
   }
